@@ -117,6 +117,7 @@ class FixtureWeather:
     def __init__(self) -> None:
         self.now = LOCK
         self.fail_observations = False
+        self.fail_site: str | None = None
 
     def fetch(self, url: str) -> bytes:
         request = urlsplit(url)
@@ -126,11 +127,12 @@ class FixtureWeather:
                 {"icaoId": site, "lat": 50.0, "lon": 14.0} for site in STATION_REGIONS
             ]).encode()
         if request.path.endswith("metar"):
-            if self.fail_observations:
+            sites = query["ids"][0].split(",")
+            if self.fail_observations or self.fail_site in sites:
                 raise OSError("provider unavailable")
             return _metar([
                 (site, self.now - self.now % (6 * HOUR), 10)
-                for site in query["ids"][0].split(",")
+                for site in sites
             ])
         times = list(range(LOCK, LOCK + 25 * HOUR, HOUR))
         names = [f"{variable}_{model}" for variable in VARIABLES
@@ -173,6 +175,10 @@ def test_workflow_state_resumes_and_preserves_a_failed_update(tmp_path: Path) ->
     assert after["paired_rows"] == 2 * len(STATION_REGIONS)
     assert after["candidates"] == []
     provider.now += HOUR
+    provider.fail_site = SITES[0]
+    partial = run_fixture()
+    assert partial["unavailable_observation_stations"] == list(SITES[:4])
+    assert partial["paired_rows"] == after["paired_rows"]
     provider.fail_observations = True
     before_call = state.read_bytes()
     with pytest.raises(OSError, match="provider unavailable"):

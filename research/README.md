@@ -235,6 +235,8 @@ and report. A failed collection leaves the previous checkpoint available. Dispat
 new run after a failure. If the checkpoint expired after 30 days or the cohort contract
 changed, manually dispatch with `start_new_history=true`. This opens a fresh history and
 leaves previous artifacts to their normal expiry.
+If an observation batch times out, the report names its unavailable stations and preserves
+other valid inputs. A run with no usable observations keeps the previous checkpoint.
 
 The collector uses the Open-Meteo model-family IDs from Selia Weather 0.7.37 and 57 named
 NOAA Aviation Weather Center stations. It handles Czechia and other populated regions and

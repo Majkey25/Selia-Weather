@@ -6,6 +6,7 @@ import json
 from collections.abc import Mapping, Sequence
 from datetime import UTC, datetime
 from math import isfinite
+from typing import cast
 from urllib.parse import urlencode
 from urllib.request import Request, urlopen
 from xml.etree import ElementTree
@@ -14,6 +15,7 @@ from ..align import station_distance_km
 from ..registry import JsonValue
 from ..rolling_calibration import HORIZONS, HOUR, MAX_LEAD_DAYS, VARIABLES
 from ..types import ForecastPoint
+from .official_runs import HttpResponse, download_http_with_retry
 from .probe import FORECAST_URL
 
 AWC_URL = "https://aviationweather.gov/api/data/"
@@ -42,14 +44,16 @@ ObservationRows = dict[tuple[str, int, str], float | None]
 
 
 def fetch(url: str) -> bytes:
+    return download_http_with_retry(
+        url, timeout=20, max_bytes=MAX_BYTES, open_url=_open_url, attempts=2,
+    )
+
+
+def _open_url(url: str, timeout: float) -> HttpResponse:
     request = Request(url, headers={
         "User-Agent": "SeliaWeatherCalibration/1.0 (https://github.com/Majkey25/Selia-Weather)",
     })
-    with urlopen(request, timeout=20) as response:
-        body = response.read(MAX_BYTES + 1)
-    if len(body) > MAX_BYTES:
-        raise ValueError("weather response exceeds byte limit")
-    return body
+    return cast(HttpResponse, urlopen(request, timeout=timeout))
 
 
 def station_url() -> str:

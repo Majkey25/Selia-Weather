@@ -15,6 +15,7 @@ from itertools import batched
 from pathlib import Path
 from time import time
 from typing import cast
+from urllib.error import HTTPError
 
 from .align import station_distance_km
 from .registry import JsonValue
@@ -120,8 +121,17 @@ def run(
 
         observation_count = 0
         observed_sites: set[str] = set()
+        unavailable_sites: list[str] = []
+        latest_error: OSError | None = None
         for batch in batched(STATION_REGIONS, 4):
-            body = get(observation_url(batch))
+            try:
+                body = get(observation_url(batch))
+            except OSError as error:
+                if isinstance(error, HTTPError) and error.code < 500:
+                    raise
+                unavailable_sites.extend(batch)
+                latest_error = error
+                continue
             checksum = _digest(body)
             observations = parse_observations(body, {site: points[site] for site in batch}, clock())
             connection.executemany("""
@@ -134,6 +144,8 @@ def run(
             observed_sites.update(site for (site, _, _), value in observations.items()
                                   if value is not None)
         if not forecast_count or not observation_count:
+            if latest_error is not None:
+                raise latest_error
             raise ValueError("calibration collection requires usable data from both providers")
 
         now = clock()
@@ -149,6 +161,7 @@ def run(
             "capture_reference": "provider_response_received",
             "collected_forecast_rows": forecast_count,
             "collected_observation_rows": observation_count,
+            "unavailable_observation_stations": cast(list[JsonValue], unavailable_sites),
             "observed_station_counts": {
                 region: len(observed_sites.intersection(sites)) for region, sites in COHORT.items()
             },

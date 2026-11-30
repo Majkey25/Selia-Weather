@@ -225,3 +225,49 @@ To write a review-only calibration candidate after a completed run, add
 `candidate-ensemble-weights.json` inside the new output directory. Do not copy this candidate into
 Android assets or a production Pages feed while `report.json` remains diagnostic or the source
 licence gate is blocked.
+
+## Rolling worldwide calibration
+
+[Rolling forecast calibration](https://github.com/Majkey25/Selia-Weather/actions/workflows/rolling-calibration.yml)
+collects public forecasts and independent aviation observations twice daily. GitHub Actions
+restores the latest uploaded checkpoint, validates its digest and saves the updated database
+and report. A failed collection leaves the previous checkpoint available. Dispatch a
+new run after a failure. If the checkpoint expired after 30 days or the cohort contract
+changed, manually dispatch with `start_new_history=true`. This opens a fresh history and
+leaves previous artifacts to their normal expiry.
+
+The collector uses the Open-Meteo model-family IDs from Selia Weather 0.7.37 and 57 named
+NOAA Aviation Weather Center stations. It handles Czechia and other populated regions and
+evaluates northern and southern Africa separately. Temperature and dew point use native,
+exact 00, 06, 12 and 18 UTC METAR reports. The scorer excludes off-hour reports, excessive
+station-coordinate discrepancies, maintenance flags and conflicting observations. The database
+records response receipt times and payload digests. It keeps the capture nearest each lead
+window's midpoint per station, valid hour and variable. Station coordinates are pinned on
+the first run. Subsequent catalog changes within 1 km do not move the forecast point.
+The checkpoint retains about 200 days of cases and candidate metadata.
+
+Each UTC month can freeze one new candidate per supported region, variable and lead range.
+Fitting uses up to 120 recent calendar days with at least 90 matched dates per enrolled
+station. The lead windows cover 0 to 24, 36 to 60, 108 to 132 and 288 to 312 hours after
+response receipt. Reports give the actually tested lead span and station coverage. A
+45-day prospective test begins after the forecast horizon has cleared. It uses only forecasts
+received after the freeze. At least five training stations must each have 30 usable test dates.
+The paired error must improve over today's model median in both halves of the test, with a
+positive lower bound on bootstrap improvement over seven-day blocks and at most 5% error
+degradation at any participating station. Missing weighted contributors use the existing
+median in the comparison. Candidate coverage below 80% is reported as insufficient holdout.
+
+The report uses `mode: shadow` and stores candidates in Actions artifacts. Android and the
+Pages forecast feed do not read these weights. The live model-family response lacks exact
+per-model initialization times and the calibrated serving feed only covers Czechia.
+A passed test here does not validate exact-run weights, other hours or other locations.
+Precipitation, wind, pressure and confidence calibration are outside this first experiment.
+
+To collect into a separate local checkpoint:
+
+```powershell
+uv run --project research --frozen python -m aladin_ensemble.run_rolling_calibration --state research/output/rolling/state.sqlite --report research/output/rolling/report.json
+```
+
+Inputs follow the [Open-Meteo non-commercial API terms](https://open-meteo.com/en/terms) and
+the [NOAA Aviation Weather Center API contract](https://aviationweather.gov/data/api/).

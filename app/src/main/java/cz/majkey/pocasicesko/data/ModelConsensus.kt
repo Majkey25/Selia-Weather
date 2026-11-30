@@ -5,6 +5,7 @@ import java.time.Instant
 import java.time.LocalDateTime
 import java.time.ZoneId
 import java.time.ZoneOffset
+import java.time.temporal.ChronoUnit
 import kotlin.math.atan2
 import kotlin.math.cos
 import kotlin.math.hypot
@@ -52,8 +53,19 @@ internal fun blendModelForecast(
         .map { it.removePrefix("temperature_2m_") }
         .sorted()
         .toList()
-    val sourceTimes = source.getJSONArray("time")
-    val diagnosticContributors = currentTemperatureContributors(root, source, sourceTimes, suffixes)
+    val sourceIndices = forecastTimeIndices(source.getJSONArray("time"))
+    val targetTimes = target.getJSONArray("time")
+    val targetIndices = forecastTimeIndices(targetTimes)
+    val current = root.getJSONObject("current")
+    val currentTime = runCatching { LocalDateTime.parse(current.getString("time")) }.getOrNull()
+    val currentHour = currentTime?.truncatedTo(ChronoUnit.HOURS)
+    val currentTargetIndex = targetIndices[currentHour]?.singleOrNull()
+    val sourceIndexForCurrentHour = sourceIndices[currentHour]?.singleOrNull()
+    val diagnosticContributors = if (currentTargetIndex == null || sourceIndexForCurrentHour == null) emptyList()
+    else suffixes.filter { suffix ->
+        source.optJSONArray("temperature_2m_$suffix").numberOrNull(sourceIndexForCurrentHour)
+            ?.let { value -> isValidModelValue("temperature_2m", value) } == true
+    }
     if (suffixes.size < MINIMUM_MODELS && (location == null || calibration == null)) {
         return ModelBlendResult(
             bestMatchJson,
@@ -63,12 +75,13 @@ internal fun blendModelForecast(
         )
     }
 
-    val sourceIndices = (0 until sourceTimes.length()).associateBy { sourceTimes.getString(it) }
-    val targetTimes = target.getJSONArray("time")
     target.put(PRECIPITATION_SPREAD_KEY, JSONArray(List(targetTimes.length()) { JSONObject.NULL }))
     target.put(MODEL_AGREEMENT_KEY, JSONArray(List(targetTimes.length()) { JSONObject.NULL }))
     target.put(SKY_SOURCE_MODEL_KEY, JSONArray(List(targetTimes.length()) { JSONObject.NULL }))
-    val currentTargetIndex = currentIndex(root, targetTimes)
+    val providerCodes = target.optJSONArray("weather_code")
+    val providerThunder = (0 until targetTimes.length()).mapNotNull { index ->
+        providerCodes.validDailyCode(index)?.takeIf { it in 95..99 }?.let { index to it }
+    }.toMap()
     val region = location?.let(::forecastRegionFor)
     // Open-Meteo writes every ISO timestamp using this response offset, not device timezone rules.
     val zone: ZoneId? = runCatching {
@@ -93,10 +106,10 @@ internal fun blendModelForecast(
     var calibratedValueCount = 0
     var blendedAny = false
     val precipitationBlendedIndices = mutableSetOf<Int>()
-    for (targetIndex in 0 until targetTimes.length()) {
-        val sourceIndex = sourceIndices[targetTimes.getString(targetIndex)] ?: continue
+    for ((localTime, indices) in targetIndices) {
+        val targetIndex = indices.singleOrNull() ?: continue
+        val sourceIndex = sourceIndices[localTime]?.singleOrNull() ?: continue
         val agreement = modelAgreement(source, suffixes, sourceIndex)
-        val localTime = LocalDateTime.parse(targetTimes.getString(targetIndex))
         var calibratedThisHour = false
         // Legacy responses without an offset cannot disambiguate daylight-saving transitions.
         val validTime = zone?.takeIf { it.rules.getValidOffsets(localTime).size == 1 }
@@ -159,8 +172,12 @@ internal fun blendModelForecast(
             ForecastFallbackReason.INSUFFICIENT_CONTRIBUTORS,
         )
     }
-    updateCurrent(root, target, targetTimes)
-    updateDaily(root, target, targetTimes, precipitationBlendedIndices)
+    targetIndices[currentTime]?.singleOrNull()?.takeIf { sourceIndexForCurrentHour != null }?.let { index ->
+        CURRENT_FIELDS.forEach { field ->
+            target.optJSONArray(field).numberOrNull(index)?.let { current.put(field, it) }
+        }
+    }
+    updateDaily(root, target, targetIndices, precipitationBlendedIndices, providerThunder)
     val appliedWeights = firstCalibration?.weights.orEmpty()
     val contributorIds = firstCalibration?.weights?.keys?.toList() ?: diagnosticContributors
     val calibrated = firstCalibration != null
@@ -182,22 +199,6 @@ internal fun blendModelForecast(
         calibrationVariable,
         calibratedValueCount,
     )
-}
-
-private fun currentTemperatureContributors(
-    root: JSONObject,
-    source: JSONObject,
-    sourceTimes: JSONArray,
-    suffixes: List<String>,
-): List<String> {
-    val currentHour = root.getJSONObject("current").getString("time").take(13)
-    val index = (0 until sourceTimes.length()).firstOrNull {
-        sourceTimes.getString(it).take(13) == currentHour
-    } ?: return emptyList()
-    return suffixes.filter { suffix ->
-        source.optJSONArray("temperature_2m_$suffix").numberOrNull(index)
-            ?.let { value -> isValidModelValue("temperature_2m", value) } == true
-    }
 }
 
 private fun modelAgreement(source: JSONObject, suffixes: List<String>, index: Int): HourlyModelAgreement? {
@@ -427,60 +428,72 @@ private fun majoritySkyCode(codes: List<Int>): Int? {
     return (0..3).firstOrNull { code -> codes.count { it == code } > codes.size / 2 }
 }
 
-private fun updateCurrent(root: JSONObject, hourly: JSONObject, times: JSONArray) {
-    val current = root.getJSONObject("current")
-    val currentTime = current.getString("time")
-    val index = (0 until times.length()).firstOrNull { times.getString(it) == currentTime }
-        ?: return
-    CURRENT_FIELDS.forEach { field ->
-        hourly.optJSONArray(field).numberOrNull(index)?.let { current.put(field, it) }
+private fun forecastTimeIndices(times: JSONArray): Map<LocalDateTime, List<Int>> = (0 until times.length())
+    .mapNotNull { index ->
+        runCatching { LocalDateTime.parse(times.getString(index)) }.getOrNull()
+            ?.takeIf { it.truncatedTo(ChronoUnit.HOURS) == it }?.let { it to index }
     }
-}
+    .groupBy({ it.first }, { it.second })
 
-private fun updateDaily(root: JSONObject, hourly: JSONObject, times: JSONArray, precipitationBlendedIndices: Set<Int>) {
+private fun updateDaily(
+    root: JSONObject,
+    hourly: JSONObject,
+    indicesByTime: Map<LocalDateTime, List<Int>>,
+    precipitationBlendedIndices: Set<Int>,
+    providerThunder: Map<Int, Int>,
+) {
     val daily = root.getJSONObject("daily")
     val days = daily.getJSONArray("time")
-    val intervalEnds = (0 until times.length()).associateBy { LocalDateTime.parse(times.getString(it)) }
     for (dayIndex in 0 until days.length()) {
-        val date = days.getString(dayIndex)
-        val indices = (0 until times.length()).filter { times.getString(it).startsWith(date) }
-        if (indices.isEmpty()) continue
-        val start = LocalDateTime.parse("${date}T00:00")
-        // Preceding-hour totals end at 01:00 through next midnight; the API uses a fixed UTC offset even across DST.
-        val precipitationIndices = (1L..24L).mapNotNull { intervalEnds[start.plusHours(it)] }
-        val completePrecipitationDay = precipitationIndices.size == 24
-        daily.putAt("temperature_2m_max", dayIndex, hourly.values("temperature_2m", indices).maxOrNull())
-        daily.putAt("temperature_2m_min", dayIndex, hourly.values("temperature_2m", indices).minOrNull())
-        daily.putAt("apparent_temperature_max", dayIndex, hourly.values("apparent_temperature", indices).maxOrNull())
-        daily.putAt("apparent_temperature_min", dayIndex, hourly.values("apparent_temperature", indices).minOrNull())
+        val start = LocalDateTime.parse("${days.getString(dayIndex)}T00:00")
+        // The provider uses a fixed response offset, even across DST. Gusts and rain end at 01:00 through next midnight.
+        val instants = (0L..23L).mapNotNull { indicesByTime[start.plusHours(it)]?.singleOrNull() }
+        val intervalEnds = (1L..24L).mapNotNull { indicesByTime[start.plusHours(it)]?.singleOrNull() }
+        for (field in listOf("temperature_2m", "apparent_temperature")) {
+            val values = hourly.dailyValues(field, instants)
+            daily.putDailyExtreme("${field}_max", dayIndex, values, maximum = true)
+            daily.putDailyExtreme("${field}_min", dayIndex, values, maximum = false)
+        }
         listOf("precipitation", "rain", "snowfall").forEach { field ->
-            val sum = hourly.values(field, precipitationIndices)
-                .takeIf { completePrecipitationDay && it.size == 24 }?.sum()
-            if (field == "precipitation" && sum != null && precipitationIndices.any { it in precipitationBlendedIndices }) {
+            val sum = hourly.completeDailyValues(field, intervalEnds)?.sum()
+            if (field == "precipitation" && sum != null && intervalEnds.any { it in precipitationBlendedIndices }) {
                 // Provider wet duration does not describe the blended precipitation inputs.
                 daily.optJSONArray("precipitation_hours")?.put(dayIndex, JSONObject.NULL)
             }
-            if (field != "precipitation" && precipitationIndices.any { it in precipitationBlendedIndices }) {
+            if (field != "precipitation" && intervalEnds.any { it in precipitationBlendedIndices }) {
                 daily.optJSONArray("${field}_sum")?.put(dayIndex, sum ?: JSONObject.NULL)
             } else {
                 daily.putAt("${field}_sum", dayIndex, sum)
             }
         }
-        daily.putAt(
-            "precipitation_probability_max",
-            dayIndex,
-            hourly.values("precipitation_probability", precipitationIndices)
-                .takeIf { completePrecipitationDay && it.size == 24 }?.maxOrNull(),
-        )
-        daily.putAt("wind_speed_10m_max", dayIndex, hourly.values("wind_speed_10m", indices).filter { it >= 0 }.maxOrNull())
-        daily.putAt("wind_gusts_10m_max", dayIndex, hourly.values("wind_gusts_10m", indices).filter { it >= 0 }.maxOrNull())
-        daily.putAt("wind_direction_10m_dominant", dayIndex, hourly.windDirection(indices))
-        val codes = hourly.values("weather_code", indices).map(Double::roundToInt)
-        daily.putAt("weather_code", dayIndex, codes.maxByOrNull(::weatherSeverity))
+        daily.putDailyExtreme("precipitation_probability_max", dayIndex,
+            hourly.dailyValues("precipitation_probability", intervalEnds), maximum = true)
+        daily.putDailyExtreme("wind_speed_10m_max", dayIndex, hourly.dailyValues("wind_speed_10m", instants), maximum = true)
+        daily.putDailyExtreme("wind_gusts_10m_max", dayIndex, hourly.dailyValues("wind_gusts_10m", intervalEnds), maximum = true)
+        daily.putAt("wind_direction_10m_dominant", dayIndex, hourly.windDirection(instants))
+
+        if (instants.size == 24 && intervalEnds.size == 24) {
+            val codes = hourly.optJSONArray("weather_code")
+            val firstDayCode = codes.validDailyCode(instants.first())
+            val lastIntervalCode = codes.validDailyCode(intervalEnds.last())
+            val sharedCodes = instants.drop(1).mapNotNull { codes.validDailyCode(it) }
+            val complete = firstDayCode != null && lastIntervalCode != null && sharedCodes.size == 23
+            val providerCode = daily.optJSONArray("weather_code").validDailyCode(dayIndex)
+            val intervalThunder = intervalEnds.mapNotNull(providerThunder::get)
+            if (complete || providerCode != null || intervalThunder.isNotEmpty()) {
+                // Sky and fog are instantaneous. Precipitation codes describe the preceding hour.
+                val candidates = sharedCodes + listOfNotNull(firstDayCode?.takeIf { it < 51 }, lastIntervalCode?.takeIf { it >= 51 })
+                // Keep known provider thunder in the day whose interval contains it.
+                val providerFallback = providerCode.takeUnless { complete }
+                daily.putAt("weather_code", dayIndex,
+                    (intervalThunder + listOfNotNull(providerFallback) + candidates).maxByOrNull(::weatherSeverity))
+            }
+        }
     }
 }
 
 private fun JSONObject.windDirection(indices: List<Int>): Int? {
+    if (indices.size != 24) return null
     val speeds = optJSONArray("wind_speed_10m") ?: return null
     val directions = optJSONArray("wind_direction_10m") ?: return null
     val vectors = indices.mapNotNull { index ->
@@ -489,14 +502,33 @@ private fun JSONObject.windDirection(indices: List<Int>): Int? {
         if (speed < 0 || direction !in 0.0..360.0) return@mapNotNull null
         speed to Math.toRadians(direction)
     }
-    if (vectors.isEmpty()) return null
+    if (vectors.size != 24) return null
     val east = vectors.sumOf { (speed, angle) -> speed * sin(angle) }
     val north = vectors.sumOf { (speed, angle) -> speed * cos(angle) }
     return ((Math.toDegrees(atan2(east, north)) + 360.0) % 360.0).roundToInt() % 360
 }
 
-private fun JSONObject.values(field: String, indices: List<Int>): List<Double> =
-    optJSONArray(field)?.let { array -> indices.mapNotNull(array::numberOrNull) }.orEmpty()
+private fun JSONObject.dailyValues(field: String, indices: List<Int>): List<Double> {
+    val values = optJSONArray(field) ?: return emptyList()
+    return indices.mapNotNull { values.numberOrNull(it)?.takeIf { value -> isValidModelValue(field, value) } }
+}
+
+private fun JSONObject.completeDailyValues(field: String, indices: List<Int>): List<Double>? =
+    dailyValues(field, indices).takeIf { it.size == 24 }
+
+private fun JSONObject.putDailyExtreme(field: String, index: Int, samples: List<Double>, maximum: Boolean) {
+    if (samples.isEmpty()) return
+    // With missing samples, keep the provider's daily extreme unless a known hour extends it.
+    val values = if (samples.size == 24) samples else {
+        val provider = optJSONArray(field).numberOrNull(index) ?: return
+        samples + provider
+    }
+    putAt(field, index, if (maximum) values.maxOrNull() else values.minOrNull())
+}
+
+private fun JSONArray?.validDailyCode(index: Int): Int? = numberOrNull(index)
+    ?.takeIf { it == it.toInt().toDouble() && conditionFor(it.toInt()).kind != WeatherKind.UNKNOWN }
+    ?.toInt()
 
 private fun JSONObject.putAt(field: String, index: Int, value: Number?) {
     if (value != null) optJSONArray(field)?.put(index, value)
@@ -548,14 +580,9 @@ private fun weightedModelValue(
     return null
 }
 
-private fun currentIndex(root: JSONObject, times: JSONArray): Int? {
-    val currentHour = root.getJSONObject("current").getString("time").take(13)
-    return (0 until times.length()).firstOrNull { times.getString(it).take(13) == currentHour }
-}
-
 private fun isValidModelValue(field: String, value: Double): Boolean = when {
     field in NON_NEGATIVE_FIELDS -> value >= 0
-    field == "relative_humidity_2m" || field.startsWith("cloud_cover") -> value in 0.0..100.0
+    field == "precipitation_probability" || field == "relative_humidity_2m" || field.startsWith("cloud_cover") -> value in 0.0..100.0
     field == "weather_code" -> value == value.toInt().toDouble() && value.toInt() in MODEL_WEATHER_CODES
     else -> true
 }
@@ -580,7 +607,7 @@ private data class WindVector(val speed: Double, val angle: Double)
 
 private fun weatherSeverity(code: Int): Int = 10 * when (code) {
     in 95..99 -> 7
-    in 71..77, 85, 86 -> 6
+    in 68..77, in 83..86 -> 6
     in 51..67, in 80..82 -> 5
     45, 48 -> 4
     3 -> 3
@@ -588,8 +615,8 @@ private fun weatherSeverity(code: Int): Int = 10 * when (code) {
     1 -> 1
     else -> 0
 } + when (code) {
-    53, 63, 73, 81 -> 1
-    55, 57, 65, 67, 75, 82, 86 -> 2
+    53, 63, 73, 81, 96, 97 -> 1
+    55, 57, 65, 67, 69, 75, 82, 84, 86, 99 -> 2
     else -> 0
 }
 

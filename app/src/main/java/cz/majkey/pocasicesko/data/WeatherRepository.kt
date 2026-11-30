@@ -23,6 +23,7 @@ import java.time.ZoneId
 import java.time.temporal.ChronoUnit
 import java.util.Locale
 import java.util.concurrent.CancellationException
+import java.util.concurrent.atomic.AtomicLong
 import kotlin.math.roundToInt
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
@@ -230,10 +231,13 @@ class WeatherRepository(context: Context) {
     suspend fun fetchForecast(
         location: CzechLocation,
         onProgress: (suspend (WeatherSnapshot) -> Unit)? = null,
-    ): WeatherSnapshot = withContext(Dispatchers.IO) {
-        fetchForecastAndPersist(location, onProgress) {
-            ensureActive()
-            ensureForecastThreadActive()
+    ): WeatherSnapshot {
+        val requestSequence = beginForecastRequest()
+        return withContext(Dispatchers.IO) {
+            fetchForecastAndPersist(location, onProgress, requestSequence) {
+                ensureActive()
+                ensureForecastThreadActive()
+            }
         }
     }
 
@@ -245,6 +249,7 @@ class WeatherRepository(context: Context) {
     private suspend fun fetchForecastAndPersist(
         location: CzechLocation,
         onProgress: (suspend (WeatherSnapshot) -> Unit)?,
+        requestSequence: Long,
         checkActive: () -> Unit,
     ): WeatherSnapshot = coroutineScope {
         checkActive()
@@ -360,13 +365,27 @@ class WeatherRepository(context: Context) {
             JSONObject(blend.json).putForecastCalculation(observedCalculation).toString(), observedCurrent,
         )
         val snapshot = modelSnapshot.copy(current = observedCurrent, calculation = observedCalculation)
-        synchronized(PERSISTENCE_LOCK) {
-            checkActive()
-            if (location.matches(lastLocation())) {
-                persist(location, correctedJson, snapshot)
-                WeatherWidgetProvider.updateAll(appContext)
-            }
+        publishForecast(requestSequence, location, correctedJson, snapshot, checkActive)
+    }
+
+    internal fun beginForecastRequest(): Long = FORECAST_SEQUENCE.incrementAndGet()
+
+    internal fun publishForecast(
+        requestSequence: Long,
+        location: CzechLocation,
+        json: String,
+        snapshot: WeatherSnapshot,
+        checkActive: () -> Unit,
+    ): WeatherSnapshot = synchronized(PERSISTENCE_LOCK) {
+        checkActive()
+        if (!location.matches(lastLocation())) return@synchronized snapshot
+        // A newer same-place forecast already supplied the cache and widgets. Return it to UI and alert callers too.
+        if (requestSequence < persistedForecastSequence) {
+            cachedForecast(location)?.let { return@synchronized it }
         }
+        persist(location, json, snapshot)
+        persistedForecastSequence = requestSequence
+        WeatherWidgetProvider.updateAll(appContext)
         snapshot
     }
 
@@ -474,6 +493,8 @@ class WeatherRepository(context: Context) {
 
     companion object {
         private val PERSISTENCE_LOCK = Any()
+        private val FORECAST_SEQUENCE = AtomicLong()
+        private var persistedForecastSequence = 0L
 
         internal fun forecastUri(location: CzechLocation): Uri = Uri.parse(forecastUrl(location))
 

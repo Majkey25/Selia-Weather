@@ -13,6 +13,7 @@ import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.assert
+import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.captureToImage
 import androidx.compose.ui.test.junit4.v2.createComposeRule
@@ -77,10 +78,67 @@ class ForecastLayoutTest {
         val confidence = hourlyForecastConfidence(selected, null, LocalDateTime.parse(selected.time), 0)
         compose.setContent { TestSurface { ForecastConfidenceBadge(confidence, units) } }
         compose.onNode(hasClickAction()).performClick()
-        compose.onNodeWithText(context.getString(R.string.confidence_models, 5)).assertIsDisplayed()
+        compose.onNodeWithText(context.resources.getQuantityString(R.plurals.confidence_sky_models, 5, 5)).assertIsDisplayed()
         assertEquals(cz.majkey.pocasicesko.data.ConfidenceLevel.LIMITED, confidence.level)
         compose.onNodeWithText(context.getString(R.string.confidence_missing))
             .performScrollTo().assertIsDisplayed()
+    }
+
+    @Test
+    fun dayConfidenceExplainsTheLowHourAndKeepsModelEvidenceByTime() {
+        val sky = listOf("chmi_aladin_seamless", "icon_seamless", "gfs_seamless").map { id ->
+            HourlyModelInput(id, 20.0, 10.0, 180.0, 0.0, 0, 0.0)
+        }
+        val rain = sky.dropLast(1) + sky.last().copy(modelId = "ecmwf_ifs025")
+        val agreement = HourlyModelAgreement(3, 0.0, 0.0, 0.0, 3, 0, 0.0, 0.0, WeatherKind.CLEAR,
+            modelInputs = sky)
+        val start = LocalDateTime.parse(hour(10).time).toLocalDate().atStartOfDay()
+        val hours = (0L..23L).map { offset ->
+            val shown = hour(10).copy(time = start.plusHours(offset).toString(), weatherCode = 0)
+            val evidence = if (offset == 15L) agreement.copy(cloudRangePercent = 70.0) else agreement
+            shown.copy(modelAgreement = evidence)
+        }
+        val rainByStart = hours.associate { hour ->
+            hour.time to hour.copy(modelAgreement = agreement.copy(modelInputs = rain), precipitation = 0.0)
+        }
+        val confidence = cz.majkey.pocasicesko.data.dailyForecastConfidence(day.date, hours, rainByStart, start, 0)
+        compose.setContent { TestSurface { ForecastConfidenceBadge(confidence, units) } }
+        compose.onNode(hasClickAction()).performClick()
+        val title = context.getString(R.string.confidence_label, context.getString(R.string.confidence_low_hours_spoken, 1, 24))
+        compose.onAllNodesWithText(title).assertCountEquals(1)
+        compose.onNodeWithText("15:00").assertIsDisplayed()
+        compose.onNodeWithText(context.getString(R.string.confidence_conflict_clouds), substring = true).assertIsDisplayed()
+        compose.onNodeWithText(context.resources.getQuantityString(R.plurals.confidence_precipitation_models, 3, 3)).performScrollTo().assertIsDisplayed()
+        val model = compose.onNodeWithText("ECMWF IFS").performScrollTo().assertIsDisplayed().fetchSemanticsNode()
+        val speech = model.config[SemanticsProperties.Text].map { it.text }
+        assertTrue(context.getString(R.string.confidence_sky_unavailable) in speech)
+        assertTrue(speech.any { it.contains(context.getString(R.string.precipitation)) })
+        val skyOnly = compose.onNodeWithText("NOAA GFS seamless", substring = true).performScrollTo().fetchSemanticsNode()
+        assertTrue(skyOnly.config[SemanticsProperties.Text].any { it.text.contains(context.getString(R.string.unavailable)) })
+    }
+
+    @Test
+    fun anEntireLowConfidenceDayExplainsTheReasonWithoutListingAllHours() {
+        val start = LocalDate.parse(day.date).atStartOfDay()
+        val agreement = HourlyModelAgreement(5, 1.0, 2.0, 10.0, 5, 0, 0.0, 0.0, WeatherKind.CLEAR)
+        val hours = (0L..24L).map { offset ->
+            val evidence = if (offset == 0L) agreement.copy(cloudRangePercent = 70.0) else agreement
+            hour(10).copy(time = start.plusHours(offset).toString(), weatherCode = 0, precipitation = 0.0, modelAgreement = evidence)
+        }
+        val confidence = cz.majkey.pocasicesko.data.dailyForecastConfidence(day.date, hours,
+            hourlyPrecipitationByStart(hours), start.minusHours(168), 0)
+        assertEquals(24, confidence.lowHours.size)
+        compose.setContent {
+            val density = LocalDensity.current
+            CompositionLocalProvider(LocalDensity provides Density(density.density, 2f)) {
+                TestSurface { ForecastConfidenceBadge(confidence, units) }
+            }
+        }
+        compose.onNode(hasClickAction()).performClick()
+        compose.onNodeWithText(context.getString(R.string.confidence_long_range)).assertIsDisplayed()
+        compose.onNodeWithText(context.getString(R.string.confidence_conflict_clouds), substring = true).assertIsDisplayed()
+        compose.onNodeWithText("00:00").assertDoesNotExist()
+        compose.onNodeWithText("01:00, 02:00", substring = true).assertDoesNotExist()
     }
 
     @Test

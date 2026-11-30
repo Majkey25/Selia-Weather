@@ -557,7 +557,9 @@ class ModelConsensusTest {
 
     @Test
     fun blendsContinuousValuesAndDerivesConditionsLocally() {
-        val result = blendModelForecast(BASE, MODELS)
+        val provider = JSONObject(BASE)
+        provider.getJSONObject("daily").getJSONArray("temperature_2m_min").put(0, 8)
+        val result = blendModelForecast(provider.toString(), MODELS)
         val root = JSONObject(result.json)
         val current = root.getJSONObject("current")
         val hourly = root.getJSONObject("hourly")
@@ -573,11 +575,12 @@ class ModelConsensusTest {
         assertEquals(0, hourly.getJSONArray("wind_direction_10m").getInt(0))
         assertEquals(0, hourly.getJSONArray("precipitation_probability").getInt(1))
         assertEquals(61, hourly.getJSONArray("weather_code").getInt(1))
-        assertEquals(22.0, daily.getJSONArray("temperature_2m_max").getDouble(0), 0.0)
-        assertEquals(20.0, daily.getJSONArray("temperature_2m_min").getDouble(0), 0.0)
-        // Two hourly intervals cannot replace a complete provider daily total.
+        assertEquals(99.0, daily.getJSONArray("temperature_2m_max").getDouble(0), 0.0)
+        assertEquals(8.0, daily.getJSONArray("temperature_2m_min").getDouble(0), 0.0)
+        assertEquals(3, daily.getJSONArray("weather_code").getInt(0))
+        // Two hourly intervals cannot replace a complete provider day.
         assertEquals(0.0, daily.getJSONArray("precipitation_sum").getDouble(0), 0.0)
-        assertEquals(180, daily.getJSONArray("wind_direction_10m_dominant").getInt(0))
+        assertEquals(90, daily.getJSONArray("wind_direction_10m_dominant").getInt(0))
         assertEquals(ForecastCalculationMode.DIAGNOSTIC_MEDIAN, result.mode)
         assertEquals(listOf("a", "b", "c"), result.contributorIds)
         assertEquals(null, result.fallbackReason)
@@ -1561,17 +1564,143 @@ class ModelConsensusTest {
     fun dailyIntensityDoesNotDependOnTheOrderOfHourlyWeather() {
         for ((codes, expected) in listOf(listOf(61, 65) to 65, listOf(71, 75) to 75,
             listOf(80, 65) to 65, listOf(63, 82) to 82, listOf(63, 67) to 67,
-            listOf(73, 86) to 86, listOf(53, 57) to 57)) {
+            listOf(73, 86) to 86, listOf(53, 57) to 57, listOf(95, 99) to 99)) {
             for (ordered in listOf(codes, codes.reversed())) {
-                val models = JSONObject(MODELS)
+                val models = fullHourlyDay(MODELS)
                 for (suffix in listOf("a", "b", "c")) {
-                    models.getJSONObject("hourly").put("weather_code_$suffix", JSONArray(ordered))
-                    models.getJSONObject("hourly").put("precipitation_$suffix", JSONArray(listOf(1.0, 1.0)))
+                    models.getJSONObject("hourly").put("weather_code_$suffix", JSONArray(listOf(0) + ordered + List(22) { 0 }))
+                    models.getJSONObject("hourly").put("precipitation_$suffix", JSONArray(List(25) { 1.0 }))
                 }
-                val result = JSONObject(blendModelForecast(BASE, models.toString()).json)
+                val result = JSONObject(blendModelForecast(fullHourlyDay(BASE).toString(), models.toString()).json)
                 assertEquals(ordered.toString(), expected,
                     result.getJSONObject("daily").getJSONArray("weather_code").getInt(0))
             }
+        }
+    }
+
+    @Test
+    fun intervalExtremesBelongToTheDayTheyEndAndProviderHazardsSurvive() {
+        val models = fullHourlyDay(MODELS).getJSONObject("hourly")
+        val base = fullHourlyDay(BASE)
+        val hourly = base.getJSONObject("hourly")
+        hourly.getJSONArray("wind_gusts_10m").put(0, 99.0).put(24, 60.0)
+        hourly.getJSONArray("weather_code").put(0, 99).put(24, 65)
+        for (suffix in listOf("a", "b", "c")) {
+            models.remove("wind_gusts_10m_$suffix")
+            models.getJSONArray("weather_code_$suffix").put(0, 99).put(24, 65)
+            models.getJSONArray("precipitation_$suffix").put(0, 1.0).put(24, 1.0)
+        }
+        val source = JSONObject().put("hourly", models).toString()
+        val daily = JSONObject(blendModelForecast(base.toString(), source).json).getJSONObject("daily")
+        assertEquals(60.0, daily.getJSONArray("wind_gusts_10m_max").getDouble(0), 0.0)
+        assertEquals(65, daily.getJSONArray("weather_code").getInt(0))
+
+        base.getJSONObject("daily").getJSONArray("weather_code").put(0, 99)
+        val previousDayOnly = JSONObject(blendModelForecast(base.toString(), source).json).getJSONObject("daily")
+        assertEquals(65, previousDayOnly.getJSONArray("weather_code").getInt(0))
+
+        hourly.getJSONArray("weather_code").put(4, 99)
+        val hazardous = JSONObject(blendModelForecast(base.toString(), source).json).getJSONObject("daily")
+        assertEquals(99, hazardous.getJSONArray("weather_code").getInt(0))
+    }
+
+    @Test
+    fun displayedHazardsAndProbabilitySurviveUnrelatedMissingOrInvalidHourlyValues() {
+        val base = fullHourlyDay(BASE)
+        val target = base.getJSONObject("hourly")
+        target.getJSONArray("weather_code").put(5, -1).put(24, 99)
+        target.getJSONArray("cloud_cover").put(5, JSONObject.NULL)
+        target.getJSONArray("precipitation").put(24, 1.0)
+        target.getJSONArray("precipitation_probability").put(5, 101).put(6, 90)
+        val models = fullHourlyDay(MODELS)
+        val source = models.getJSONObject("hourly")
+        for (suffix in listOf("a", "b", "c")) {
+            source.getJSONArray("weather_code_$suffix").put(5, JSONObject.NULL).put(24, 61)
+            source.getJSONArray("cloud_cover_$suffix").put(5, JSONObject.NULL)
+            source.getJSONArray("precipitation_$suffix").put(24, 0.5)
+        }
+        val result = JSONObject(blendModelForecast(base.toString(), models.toString()).json)
+        assertEquals(-1, result.getJSONObject("hourly").getJSONArray("weather_code").getInt(5))
+        assertEquals(61, result.getJSONObject("hourly").getJSONArray("weather_code").getInt(24))
+        val daily = result.getJSONObject("daily")
+        assertEquals(99, daily.getJSONArray("weather_code").getInt(0))
+        assertEquals(90, daily.getJSONArray("precipitation_probability_max").getInt(0))
+    }
+
+    @Test
+    fun hourlyModelJoinRequiresOneTimestampEvenWithEquivalentIsoSpellings() {
+        val models = JSONObject(MODELS)
+        val source = models.getJSONObject("hourly")
+        source.getJSONArray("time").put(0, "2026-08-29T19:00:00")
+        val unique = JSONObject(blendModelForecast(BASE, models.toString()).json).getJSONObject("hourly")
+        assertEquals(22.0, unique.getJSONArray("temperature_2m").getDouble(0), 0.0)
+
+        source.getJSONArray("time").put("2026-08-29T19:00")
+        val duplicate = blendModelForecast(BASE, models.toString())
+        val result = JSONObject(duplicate.json).getJSONObject("hourly")
+        assertEquals(99.0, result.getJSONArray("temperature_2m").getDouble(0), 0.0)
+        assertTrue(result.getJSONArray(MODEL_AGREEMENT_KEY).isNull(0))
+        assertEquals(20.0, result.getJSONArray("temperature_2m").getDouble(1), 0.0)
+    }
+
+    @Test
+    fun currentConditionsUseOnlyAnUnambiguousExactHourlyTimestamp() {
+        val base = JSONObject(BASE)
+        val current = base.getJSONObject("current")
+        current.put("time", "2026-08-29T19:00").put("temperature_2m", 31)
+        val hourly = base.getJSONObject("hourly")
+        hourly.getJSONArray("time").put(0, "2026-08-29T19:00:00")
+        hourly.getJSONArray("temperature_2m").put(0, 17)
+        val unique = blendModelForecast(base.toString(), MODELS)
+        assertEquals(22.0, JSONObject(unique.json).getJSONObject("current").getDouble("temperature_2m"), 0.0)
+        assertEquals(listOf("a", "b", "c"), unique.contributorIds)
+
+        val duplicatedModelHour = JSONObject(MODELS)
+        duplicatedModelHour.getJSONObject("hourly").getJSONArray("time").put("2026-08-29T19:00:00")
+        val sourceConflict = blendModelForecast(base.toString(), duplicatedModelHour.toString())
+        assertEquals(31.0, JSONObject(sourceConflict.json).getJSONObject("current").getDouble("temperature_2m"), 0.0)
+        assertTrue(sourceConflict.contributorIds.isEmpty())
+
+        hourly.getJSONArray("time").put("2026-08-29T19:00")
+        hourly.getJSONArray("temperature_2m").put(40)
+        val duplicate = blendModelForecast(base.toString(), MODELS)
+        val result = JSONObject(duplicate.json)
+        assertEquals(31.0, result.getJSONObject("current").getDouble("temperature_2m"), 0.0)
+        assertEquals(20.0, result.getJSONObject("hourly").getJSONArray("temperature_2m").getDouble(1), 0.0)
+        assertTrue(duplicate.contributorIds.isEmpty())
+    }
+
+    @Test
+    fun dayUsesEachMetricOnlyWhenAllItsHourlyValuesAreValidAndUnique() {
+        val base = fullHourlyDay(BASE)
+        val models = fullHourlyDay(MODELS)
+        base.getJSONObject("daily").getJSONArray("temperature_2m_min").put(0, 8.0)
+        base.getJSONObject("hourly").getJSONArray("wind_gusts_10m").put(4, JSONObject.NULL)
+        base.getJSONObject("daily").getJSONArray("wind_gusts_10m_max").put(0, 40.0)
+        listOf("a", "b", "c").forEach { suffix ->
+            models.getJSONObject("hourly").getJSONArray("wind_gusts_10m_$suffix").put(4, JSONObject.NULL)
+        }
+        val daily = JSONObject(blendModelForecast(base.toString(), models.toString()).json).getJSONObject("daily")
+        assertEquals(22.0, daily.getJSONArray("temperature_2m_min").getDouble(0), 0.0)
+        assertEquals(40.0, daily.getJSONArray("wind_gusts_10m_max").getDouble(0), 0.0)
+        listOf("a", "b", "c").forEach { suffix ->
+            models.getJSONObject("hourly").getJSONArray("wind_gusts_10m_$suffix").put(5, 60.0)
+        }
+        val strongerGust = JSONObject(blendModelForecast(base.toString(), models.toString()).json).getJSONObject("daily")
+        assertEquals(60.0, strongerGust.getJSONArray("wind_gusts_10m_max").getDouble(0), 0.0)
+
+        base.getJSONObject("hourly").getJSONArray("time").put(4, "2026-08-29T03:00:00")
+        val ambiguous = JSONObject(blendModelForecast(base.toString(), models.toString()).json).getJSONObject("daily")
+        assertEquals(8.0, ambiguous.getJSONArray("temperature_2m_min").getDouble(0), 0.0)
+    }
+
+    private fun fullHourlyDay(json: String): JSONObject = JSONObject(json).also { root ->
+        val hourly = root.getJSONObject("hourly")
+        hourly.keys().asSequence().toList().forEach { field ->
+            val first = hourly.getJSONArray(field).opt(0)
+            val values = if (field == "time") List(25) { LocalDate.parse("2026-08-29").atStartOfDay().plusHours(it.toLong()).toString() }
+            else List(25) { first }
+            hourly.put(field, JSONArray(values))
         }
     }
 

@@ -64,7 +64,11 @@ internal const val MODEL_AGREEMENT_KEY = "_selia_model_agreement"
 internal const val SKY_SOURCE_MODEL_KEY = "_selia_sky_source_model"
 internal enum class ConfidenceLevel { HIGH, MODERATE, LOW, LIMITED }
 internal enum class ConfidenceReason { AGREEMENT, DISAGREEMENT, LONG_RANGE, FETCH_AGE, MISSING_MODELS, PARTIAL_DAY, HISTORICAL, UNKNOWN_CONDITION }
-internal enum class ForecastDisagreement { TEMPERATURE, WIND, CLOUDS, CONDITIONS, RAIN_OCCURRENCE, RAIN_AMOUNT, DISPLAYED_CONDITION, DISPLAYED_PRECIPITATION }
+internal enum class ForecastDisagreement {
+    TEMPERATURE, WIND, CLOUDS, CONDITIONS, RAIN_OCCURRENCE, RAIN_AMOUNT, DISPLAYED_CONDITION,
+    DISPLAYED_PRECIPITATION, DISPLAYED_PRECIPITATION_OCCURRENCE,
+}
+internal data class LowConfidenceHour(val time: String, val reason: ConfidenceReason, val disagreements: List<ForecastDisagreement>)
 internal data class ForecastConfidence(
     val level: ConfidenceLevel,
     val reason: ConfidenceReason,
@@ -77,6 +81,8 @@ internal data class ForecastConfidence(
     val disagreements: List<ForecastDisagreement> = emptyList(),
     val skySourceModelId: String? = null,
     val shownConditionTime: String? = null,
+    val lowHours: List<LowConfidenceHour> = emptyList(),
+    val evidenceIsDay: Boolean = true,
 )
 
 internal fun hourlyForecastConfidence(
@@ -98,17 +104,21 @@ internal fun hourlyForecastConfidence(
     if (time < localNow.minusHours(1)) return ForecastConfidence(ConfidenceLevel.LIMITED, ConfidenceReason.HISTORICAL,
         modelCount = hour.modelAgreement?.modelCount ?: 0, evidence = hour.modelAgreement,
         precipitationEvidence = precipitationHour?.modelAgreement, validTime = hour.time,
-        skySourceModelId = skySourceModelId, shownConditionTime = shownConditionTime)
+        skySourceModelId = skySourceModelId, shownConditionTime = shownConditionTime, evidenceIsDay = hour.isDay)
     val evidence = hour.modelAgreement ?: return ForecastConfidence(ConfidenceLevel.LIMITED, ConfidenceReason.MISSING_MODELS,
         validTime = hour.time, skySourceModelId = skySourceModelId, shownConditionTime = shownConditionTime)
     val rain = precipitationHour?.modelAgreement ?: return ForecastConfidence(ConfidenceLevel.LIMITED, ConfidenceReason.MISSING_MODELS,
         modelCount = evidence.modelCount, evidence = evidence, validTime = hour.time,
-        skySourceModelId = skySourceModelId, shownConditionTime = shownConditionTime)
+        skySourceModelId = skySourceModelId, shownConditionTime = shownConditionTime, evidenceIsDay = hour.isDay)
     if (!precipitationHour.precipitation.isFinite() || precipitationHour.precipitation < 0) {
         return ForecastConfidence(ConfidenceLevel.LIMITED, ConfidenceReason.MISSING_MODELS)
     }
     val count = minOf(evidence.modelCount, rain.modelCount)
     val wetShare = rain.wetModelCount.toDouble() / rain.modelCount
+    val wetConsensus = wetShare >= 0.8
+    val dryConsensus = wetShare <= 0.2
+    val displayedWet = precipitationHour.precipitation > 0
+    val occurrenceMismatch = (displayedWet && dryConsensus) || (!displayedWet && wetConsensus)
     val dominantGroup = evidence.modelInputs.takeIf { it.isNotEmpty() }
         ?.groupingBy { it.conditionGroup }?.eachCount()?.entries
         ?.sortedBy { it.key.first.ordinal }?.maxByOrNull { it.value }
@@ -130,14 +140,15 @@ internal fun hourlyForecastConfidence(
         if (evidence.windRangeKmh > 25) add(ForecastDisagreement.WIND)
         if (evidence.cloudRangePercent > 60) add(ForecastDisagreement.CLOUDS)
         if (conditionShare < 0.6 && !skyAgreement) add(ForecastDisagreement.CONDITIONS)
-        if (wetShare > 0.2 && wetShare < 0.8) add(ForecastDisagreement.RAIN_OCCURRENCE)
+        if (!wetConsensus && !dryConsensus) add(ForecastDisagreement.RAIN_OCCURRENCE)
         if (rainfallConflict) add(ForecastDisagreement.RAIN_AMOUNT)
         if (strongMismatch) add(ForecastDisagreement.DISPLAYED_CONDITION)
-        if (wetMismatch) add(ForecastDisagreement.DISPLAYED_PRECIPITATION)
+        if (occurrenceMismatch) add(ForecastDisagreement.DISPLAYED_PRECIPITATION_OCCURRENCE)
+        else if (wetMismatch) add(ForecastDisagreement.DISPLAYED_PRECIPITATION)
     }
     val conflicting = disagreements.isNotEmpty()
     val agreeing = count >= 5 && evidence.temperatureRangeCelsius <= 2 && evidence.windRangeKmh <= 10 &&
-        evidence.cloudRangePercent <= 25 && (conditionShare >= 0.8 || skyAgreement) && (wetShare <= 0.2 || wetShare >= 0.8)
+        evidence.cloudRangePercent <= 25 && (conditionShare >= 0.8 || skyAgreement) && (wetConsensus || dryConsensus)
     val (level, reason) = when {
         fetchedAgeMillis > Duration.ofHours(12).toMillis() -> ConfidenceLevel.LOW to ConfidenceReason.FETCH_AGE
         lead > 168 -> ConfidenceLevel.LOW to ConfidenceReason.LONG_RANGE
@@ -151,8 +162,13 @@ internal fun hourlyForecastConfidence(
         else -> ConfidenceLevel.MODERATE to ConfidenceReason.AGREEMENT
     }
     return ForecastConfidence(level, reason, count, evidence, validTime = hour.time, precipitationEvidence = rain,
-        disagreements = disagreements, skySourceModelId = skySourceModelId, shownConditionTime = shownConditionTime)
+        disagreements = disagreements, skySourceModelId = skySourceModelId, shownConditionTime = shownConditionTime,
+        evidenceIsDay = hour.isDay)
 }
+
+internal fun forecastHoursByDate(hourly: List<HourlyWeather>): Map<String, List<HourlyWeather>> = hourly
+    .mapNotNull { hour -> runCatching { LocalDateTime.parse(hour.time) }.getOrNull()?.let { it.toLocalDate().toString() to hour } }
+    .groupBy({ it.first }, { it.second })
 
 internal fun dailyForecastConfidence(
     date: String,
@@ -173,11 +189,15 @@ internal fun dailyForecastConfidence(
         val time = runCatching { LocalDateTime.parse(it.time) }.getOrNull()
         time != null && time.toLocalDate() == localNow.toLocalDate() && time.hour == localNow.hour
     }
-    val ratings = hourly.filter { hour ->
+    val hoursByTime = hourly.mapNotNull { hour ->
         val time = runCatching { LocalDateTime.parse(hour.time) }.getOrNull()
-        time != null && time.toLocalDate() == day && time.hour >= firstHour
-    }.distinctBy { it.time }.map { hour ->
-        val shownCurrent = currentHour?.takeIf { hour.time.take(13) == localNow.toString().take(13) }
+        if (time == null || time.toLocalDate() != day || time.hour < firstHour || time.minute != 0 || time.second != 0 || time.nano != 0) null
+        else time to hour
+    }.groupBy({ it.first }, { it.second })
+    val ratings = (firstHour..23).mapNotNull { slot ->
+        val time = day.atTime(slot, 0)
+        val hour = hoursByTime[time]?.singleOrNull() ?: return@mapNotNull null
+        val shownCurrent = currentHour?.takeIf { time.toLocalDate() == localNow.toLocalDate() && slot == localNow.hour }
         hourlyForecastConfidence(hour, precipitationByStart[hour.time], localNow, fetchedAgeMillis,
             conditionFor(shownCurrent?.weatherCode ?: hour.weatherCode, shownCurrent?.isDay ?: hour.isDay),
             if (shownCurrent != null) currentSkyModelId else hour.skySourceModelId,
@@ -186,13 +206,17 @@ internal fun dailyForecastConfidence(
     val covered = ratings.filter { it.level != ConfidenceLevel.LIMITED }
     if (historical) return ratings.filter { it.evidence != null }.minByOrNull { it.validTime.orEmpty() }
         ?: ForecastConfidence(ConfidenceLevel.LIMITED, ConfidenceReason.HISTORICAL)
+    val lowHours = covered.mapNotNull { rating ->
+        rating.validTime?.takeIf { rating.level == ConfidenceLevel.LOW }
+            ?.let { LowConfidenceHour(it, rating.reason, rating.disagreements) }
+    }
     if (covered.size * 4 < expected * 3) return ForecastConfidence(ConfidenceLevel.LIMITED, ConfidenceReason.PARTIAL_DAY,
-        coveredHours = covered.size, expectedHours = expected)
+        coveredHours = covered.size, expectedHours = expected, lowHours = lowHours)
     val leastCertain = covered.maxByOrNull { it.level.ordinal }
         ?: return ForecastConfidence(ConfidenceLevel.LIMITED, ConfidenceReason.MISSING_MODELS)
     return if (covered.size < expected && leastCertain.level == ConfidenceLevel.HIGH) {
         leastCertain.copy(level = ConfidenceLevel.MODERATE, reason = ConfidenceReason.PARTIAL_DAY, coveredHours = covered.size, expectedHours = expected)
-    } else leastCertain.copy(coveredHours = covered.size, expectedHours = expected)
+    } else leastCertain.copy(coveredHours = covered.size, expectedHours = expected, lowHours = lowHours)
 }
 
 internal fun HourlyModelAgreement.toJson(): JSONObject = JSONObject().put("schema_version", 2)

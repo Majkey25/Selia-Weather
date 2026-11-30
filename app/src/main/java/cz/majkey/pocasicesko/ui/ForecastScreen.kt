@@ -97,6 +97,7 @@ import cz.majkey.pocasicesko.data.ForecastConfidence
 import cz.majkey.pocasicesko.data.ConfidenceLevel
 import cz.majkey.pocasicesko.data.ConfidenceReason
 import cz.majkey.pocasicesko.data.dailyForecastConfidence
+import cz.majkey.pocasicesko.data.forecastHoursByDate
 import cz.majkey.pocasicesko.data.hourlyForecastConfidence
 import cz.majkey.pocasicesko.data.conditionFor
 import cz.majkey.pocasicesko.data.skyConditionTime
@@ -170,9 +171,10 @@ internal fun ForecastScreen(
     val currentDate = localNow?.toLocalDate()?.toString()
     val currentDayIndex = forecastStartIndex(snapshot.daily, currentDate)
     val precipitationByStart = remember(snapshot.hourly) { hourlyPrecipitationByStart(snapshot.hourly) }
+    val hoursByDate = remember(snapshot.hourly) { forecastHoursByDate(snapshot.hourly) }
     val fetchedAge = System.currentTimeMillis() - snapshot.updatedAtEpochMillis
     val dailyConfidence = remember(snapshot, localNow) {
-        snapshot.daily.associate { it.date to dailyForecastConfidence(it.date, snapshot.hourly, precipitationByStart, localNow, fetchedAge,
+        snapshot.daily.associate { it.date to dailyForecastConfidence(it.date, hoursByDate[it.date].orEmpty(), precipitationByStart, localNow, fetchedAge,
             snapshot.current, snapshot.calculation?.currentSkyModelId, snapshot.utcOffsetSeconds) }
     }
     var selectedDayIndex by rememberSaveable(location.latitude, location.longitude) { mutableStateOf<Int?>(null) }
@@ -255,6 +257,7 @@ internal fun ForecastScreen(
             current = snapshot.current,
             currentSkyModelId = snapshot.calculation?.currentSkyModelId,
             utcOffsetSeconds = snapshot.utcOffsetSeconds,
+            confidenceByDay = dailyConfidence,
         )
     }
     if (showDetails) {
@@ -835,7 +838,10 @@ internal fun DailyRow(
             )
             val rating = confidence ?: ForecastConfidence(ConfidenceLevel.LIMITED, ConfidenceReason.MISSING_MODELS)
             Box(Modifier.weight(1f), contentAlignment = Alignment.CenterEnd) {
-                ConfidenceRating(rating.level, text = "")
+                val summary = confidenceLowHoursLabel(rating)
+                if (summary != null) ConfidenceRating(rating.level, text = summary,
+                    description = stringResource(R.string.confidence_label, confidenceLowHoursLabel(rating, short = false) ?: summary))
+                else ConfidenceRating(rating.level, text = "")
             }
         }
     }
@@ -855,6 +861,7 @@ internal fun DayDetailSheet(
     current: CurrentWeather? = null,
     currentSkyModelId: String? = null,
     utcOffsetSeconds: Int? = null,
+    confidenceByDay: Map<String, ForecastConfidence> = emptyMap(),
 ) {
     if (days.isEmpty()) return
     val latestLocalNow = rememberUpdatedState(localNow)
@@ -946,8 +953,9 @@ internal fun DayDetailSheet(
                             modifier = Modifier.padding(bottom = 12.dp),
                         )
                         DayAvailableDetails(day, units, locale)
-                        ForecastConfidenceBadge(dailyForecastConfidence(day.date, hourly, precipitationByStart, dayNow,
-                            System.currentTimeMillis() - updatedAtEpochMillis, current, currentSkyModelId, utcOffsetSeconds), units)
+                        val confidence = confidenceByDay[day.date] ?: dailyForecastConfidence(day.date, hours, precipitationByStart, dayNow,
+                            System.currentTimeMillis() - updatedAtEpochMillis, current, currentSkyModelId, utcOffsetSeconds)
+                        ForecastConfidenceBadge(confidence, units)
                     }
                     itemsIndexed(hours, key = { index, hour -> "${hour.time}-$index" }) { _, hour ->
                         val hourNow = latestLocalNow.value
@@ -1018,7 +1026,8 @@ internal fun DayDetailSheet(
                                     "${stringResource(R.string.feels_like)} " +
                                         "${hour.apparentTemperature?.takeIf(Double::isFinite)?.let(units::temperature) ?: stringResource(R.string.unavailable)} · " +
                                         (precipitationHour?.let {
-                                            "${it.precipitationProbability?.let { chance -> "$chance%" } ?: "—"} · ${units.precipitation(it.precipitation)}"
+                                            val chance = it.precipitationProbability?.let { chance -> "$chance%" } ?: "—"
+                                            "${stringResource(R.string.precipitation_probability)} $chance · ${units.precipitation(it.precipitation)}"
                                         }
                                             ?: "${stringResource(R.string.precipitation)} ${stringResource(R.string.unavailable)}") + " · " +
                                         (forecastSnowfallLabel(precipitationHour?.snowfall, units)?.let { "$it · " } ?: "") +

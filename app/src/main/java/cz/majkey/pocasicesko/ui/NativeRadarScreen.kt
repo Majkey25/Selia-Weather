@@ -25,6 +25,12 @@ import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.LiveRegionMode
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.liveRegion
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.setProgress
+import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
@@ -322,12 +328,13 @@ internal fun NativeRadarScreen(
                     }
                 }
                 if (failed) Text(stringResource(R.string.native_radar_failed), style = MaterialTheme.typography.bodySmall,
-                    color = colors.error)
+                    color = colors.error, modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite })
                 if (frames.size > 1) {
-                    Slider(value = frameIndex.toFloat(), onValueChange = { playing = false; frameIndex = it.toInt().coerceIn(frames.indices) },
-                        valueRange = 0f..frames.lastIndex.toFloat(), steps = (frames.size - 2).coerceAtLeast(0),
-                        track = { SliderDefaults.Track(it, drawStopIndicator = null, drawTick = { _, _ -> }) },
-                        modifier = Modifier.fillMaxWidth().testTag("radar-timeline"))
+                    val frameTime = frames.getOrNull(frameIndex)?.let { timeFormat.format(it.validTime) }
+                    RadarTimelineSlider(frameIndex, frames.lastIndex, frameTime) {
+                        playing = false
+                        frameIndex = it
+                    }
                     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                         Text(timeFormat.format(frames.first().validTime), Modifier.weight(1f).testTag("radar-range-start"), style = MaterialTheme.typography.labelSmall)
                         Text(timeFormat.format(frames.last().validTime), Modifier.weight(1f).testTag("radar-range-end"), style = MaterialTheme.typography.labelSmall,
@@ -354,6 +361,29 @@ internal fun NativeRadarScreen(
             }
         }
     }
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+internal fun RadarTimelineSlider(frameIndex: Int, lastFrameIndex: Int, frameTime: String?, onFrameSelected: (Int) -> Unit) {
+    val timelineLabel = stringResource(R.string.native_radar_select_time)
+    Slider(
+        value = frameIndex.toFloat(),
+        onValueChange = { onFrameSelected(it.roundToInt().coerceIn(0, lastFrameIndex)) },
+        valueRange = 0f..lastFrameIndex.toFloat(),
+        steps = lastFrameIndex - 1,
+        track = { SliderDefaults.Track(it, drawStopIndicator = null, drawTick = { _, _ -> }) },
+        modifier = Modifier.fillMaxWidth().testTag("radar-timeline").semantics {
+            contentDescription = timelineLabel
+            if (frameTime != null) stateDescription = frameTime
+            // Material treats zero intermediate steps as continuous and sends fractional adjustments.
+            if (lastFrameIndex == 1) setProgress { requested ->
+                if (requested !in 0f..1f || requested == frameIndex.toFloat()) return@setProgress false
+                onFrameSelected(1 - frameIndex)
+                true
+            }
+        },
+    )
 }
 
 private suspend fun radarBitmap(url: String): Bitmap {

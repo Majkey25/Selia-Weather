@@ -13,12 +13,11 @@
     <string name="confidence_missing">Pro toto období není dost úplných podkladů z modelů.</string>
     <string name="confidence_partial_day">Dost podkladů pro porovnání má jen část tohoto dne.</string>
     <string name="confidence_historical">Minulé modelové hodnoty neověřují tehdejší předpověď. Podklady níže platí pro uvedený čas, ne pro celý den. Pro porovnání jiné hodiny ji otevřete.</string>
-    <string name="confidence_models">Porovnáno %1$d úplných modelových podkladů</string>
     <string name="confidence_temperature_spread">Rozpětí teplot · %1$s</string>
     <string name="confidence_wind_spread">Rozpětí větru · %1$s</string>
     <string name="confidence_cloud_spread">Rozpětí oblačnosti · %1$d%%</string>
     <string name="confidence_day_coverage">Porovnáno %1$d z %2$d zbývajících hodin</string>
-    <string name="confidence_day_method">Hodnocení dne určuje nejméně jistá porovnaná hodina.</string>
+    <string name="confidence_day_method">Hodnocení dne určuje nejnižší hodnocení hodiny. Chybějící hodiny ho mohou snížit.</string>
     <string name="confidence_method">Porovnává shodu modelů, předstih, stáří stažení a zobrazený stav počasí. Aktuální stav může zahrnovat hlášení blízkých stanic; přesnost jejich měření zde není hodnocena. Nejde o pravděpodobnost přesnosti. Modely se mohou shodnout a přesto se mýlit; stáří modelových běhů není dostupné.</string>
     <string name="confidence_conflict_temperature">Předpovědi teplot se liší o více než 5 °C.</string>
     <string name="confidence_conflict_wind">Modelové vektory větru se liší o více než 25 km/h.</string>
@@ -34,4 +33,20 @@
     <string name="forecast_current_sky_source">Zdroj aktuální modelové oblohy</string>
     <string name="confidence_time_support">Obloha, teplota a vítr platí pro zobrazený čas. Úhrny srážek pokrývají interval předpovědi. Jde o předpovědi, ne měření v tomto bodě.</string>
     <string name="confidence_unknown_condition">Z dostupných údajů nelze určit stav oblohy. Nejde o potvrzený rozpor s modely.</string>
+    <string name="confidence_low_hours">Nízká v %1$d/%2$d h</string>
+    <plurals name="confidence_sky_models">
+        <item quantity="one">Teplota, oblačnost a vítr · %1$d model</item>
+        <item quantity="few">Teplota, oblačnost a vítr · %1$d modely</item>
+        <item quantity="many">Teplota, oblačnost a vítr · %1$d modelu</item>
+        <item quantity="other">Teplota, oblačnost a vítr · %1$d modelů</item>
+    </plurals>
+    <plurals name="confidence_precipitation_models">
+        <item quantity="one">Interval srážek · %1$d model</item>
+        <item quantity="few">Interval srážek · %1$d modely</item>
+        <item quantity="many">Interval srážek · %1$d modelu</item>
+        <item quantity="other">Interval srážek · %1$d modelů</item>
+    </plurals>
+    <string name="confidence_sky_unavailable">Teplota, oblačnost a vítr nejsou k dispozici</string>
+    <string name="confidence_conflict_displayed_occurrence">Předpověď uvádí srážky, když většina modelů čeká sucho, nebo sucho, když většina modelů čeká srážky.</string>
+    <string name="confidence_low_hours_spoken">Nízká během %1$d z %2$d hodin</string>
 </resources>

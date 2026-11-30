@@ -1,5 +1,11 @@
 # Changelog
 
+## [0.7.36] - 2026-11-30
+
+- Show which forecast hours have low confidence and why. Distinguish model agreement from rain chance.
+- Use the correct local day for rain, gusts, and thunderstorms near midnight. Preserve newer saved forecasts when refreshes overlap.
+- Announce the selected radar time and let screen reader users step between two available frames.
+
 ## [0.7.35] - 2026-11-27
 
 - Recenter the radar immediately when Android animations are disabled.

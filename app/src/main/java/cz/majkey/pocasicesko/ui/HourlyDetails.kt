@@ -424,7 +424,7 @@ internal fun ExpandedHourDetails(
             Text(stringResource(R.string.precipitation_help), fontSize = 13.sp, lineHeight = 18.sp)
         }
         if (showForecastHelp) {
-            confidence?.let { ForecastModelComparison(it, units, displayIsDay) }
+            confidence?.let { ForecastModelComparison(it, units) }
             precipitationHour?.precipitationSpread?.let { spread ->
                 val minimum = units.precipitation(spread.minimumMm)
                 val maximum = units.precipitation(spread.maximumMm)

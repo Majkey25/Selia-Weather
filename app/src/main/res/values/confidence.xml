@@ -31,6 +31,7 @@
     <string name="confidence_model_values_missing">Per-model comparison is unavailable for this hour. Some inputs may be missing or from different runs.</string>
     <string name="confidence_regional_sky">Sky conditions use %1$s in this hour. This selection applies only within the next 48 hours and never overrides precipitation or other phenomena. It is not based on validated local accuracy weights.</string>
     <string name="forecast_current_sky_source">Current model sky source</string>
+    <string name="confidence_aladin_coverage">ČHMÚ ALADIN forecasts up to three days from its run. For later times, this series uses ECMWF IFS HRES.</string>
     <string name="confidence_time_support">Sky, temperature and wind refer to the displayed time. Precipitation totals cover the forecast interval. These are forecasts, not measurements at this point.</string>
     <string name="confidence_unknown_condition">The sky condition cannot be assessed from the available data. This is not a confirmed disagreement with the models.</string>
     <string name="confidence_low_hours">Low in %1$d/%2$d hours</string>

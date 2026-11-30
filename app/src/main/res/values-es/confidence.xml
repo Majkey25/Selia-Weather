@@ -31,6 +31,7 @@
     <string name="confidence_model_values_missing">No se pueden comparar los modelos para esta hora. Pueden faltar datos o proceder de distintas ejecuciones.</string>
     <string name="confidence_regional_sky">El cielo en esta hora se basa en %1$s. Esta selección solo se aplica a las próximas 48 horas y no sustituye la precipitación ni otros fenómenos. No se basa en ponderaciones de precisión local validadas.</string>
     <string name="forecast_current_sky_source">Fuente del cielo actual del modelo</string>
+    <string name="confidence_aladin_coverage">ČHMÚ ALADIN pronostica hasta tres días desde el inicio del modelo. Para fechas posteriores, esta serie usa ECMWF IFS HRES.</string>
     <string name="confidence_time_support">Cielo, temperatura y viento corresponden a la hora mostrada. Los totales de precipitación cubren el intervalo de previsión. Son previsiones, no mediciones en este punto.</string>
     <string name="confidence_unknown_condition">Los datos disponibles no permiten determinar el estado del cielo. Esto no confirma una discrepancia con los modelos.</string>
     <string name="confidence_low_hours">Baja en %1$d/%2$d h</string>

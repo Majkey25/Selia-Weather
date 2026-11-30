@@ -31,6 +31,7 @@
     <string name="confidence_model_values_missing">Les modèles ne peuvent pas être comparés pour cette heure. Certaines données peuvent manquer ou provenir de cycles différents.</string>
     <string name="confidence_regional_sky">Le ciel à cette heure est basé sur %1$s. Cette sélection ne concerne que les prochaines 48 heures et ne remplace ni les précipitations ni les autres phénomènes. Elle ne repose pas sur des pondérations locales de précision validées.</string>
     <string name="forecast_current_sky_source">Source du ciel actuel du modèle</string>
+    <string name="confidence_aladin_coverage">ČHMÚ ALADIN fournit des prévisions jusqu’à trois jours après le lancement du modèle. Pour les échéances suivantes, cette série utilise ECMWF IFS HRES.</string>
     <string name="confidence_time_support">Ciel, température et vent correspondent à l’heure affichée. Les cumuls de précipitations couvrent l’intervalle de prévision. Ce sont des prévisions, pas des mesures à ce point.</string>
     <string name="confidence_unknown_condition">Les données disponibles ne permettent pas de déterminer l’état du ciel. Cela ne confirme pas un désaccord avec les modèles.</string>
     <string name="confidence_low_hours">Faible sur %1$d/%2$d h</string>

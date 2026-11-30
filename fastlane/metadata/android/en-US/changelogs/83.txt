@@ -1,0 +1,1 @@
+A clearer sun icon at small sizes. Forecast details explain when the Czech ALADIN series switches to ECMWF IFS HRES. Retired BOM forecast data is no longer requested.

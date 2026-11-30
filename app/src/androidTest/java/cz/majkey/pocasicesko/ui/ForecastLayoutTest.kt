@@ -109,7 +109,7 @@ class ForecastLayoutTest {
         compose.onNodeWithText("15:00").assertIsDisplayed()
         compose.onNodeWithText(context.getString(R.string.confidence_conflict_clouds), substring = true).assertIsDisplayed()
         compose.onNodeWithText(context.resources.getQuantityString(R.plurals.confidence_precipitation_models, 3, 3)).performScrollTo().assertIsDisplayed()
-        val model = compose.onNodeWithText("ECMWF IFS").performScrollTo().assertIsDisplayed().fetchSemanticsNode()
+        val model = compose.onNodeWithText("ECMWF IFS 0.25°").performScrollTo().assertIsDisplayed().fetchSemanticsNode()
         val speech = model.config[SemanticsProperties.Text].map { it.text }
         assertTrue(context.getString(R.string.confidence_sky_unavailable) in speech)
         assertTrue(speech.any { it.contains(context.getString(R.string.precipitation)) })
@@ -213,6 +213,7 @@ class ForecastLayoutTest {
         compose.onNodeWithText(context.getString(R.string.precipitation_help)).performScrollTo().performClick()
         compose.onNodeWithText(context.getString(R.string.confidence_conflict_clouds), substring = true)
             .performScrollTo().assertIsDisplayed()
+        assertTextFits(context.getString(R.string.confidence_aladin_coverage))
         compose.onNodeWithText("ČHMÚ ALADIN seamless", substring = true).performScrollTo().assertIsDisplayed()
         compose.onNodeWithText("DWD ICON seamless", substring = true).performScrollTo().assertIsDisplayed()
         compose.onNodeWithText("NOAA GFS seamless", substring = true).performScrollTo().assertIsDisplayed()

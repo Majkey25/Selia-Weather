@@ -1,5 +1,10 @@
 # Changelog
 
+## [0.7.37] - 2026-11-30
+
+- Redraw the forecast sun with a solid center and rounded rays that stay distinct in small icons.
+- Explain when the Czech ALADIN series switches to ECMWF IFS HRES and stop requesting retired BOM forecast data.
+
 ## [0.7.36] - 2026-11-30
 
 - Show which forecast hours have low confidence and why. Distinguish model agreement from rain chance.

@@ -124,7 +124,12 @@ internal fun ForecastModelComparison(confidence: ForecastConfidence, units: Weat
             Text(stringResource(R.string.confidence_model_values_missing), style = MaterialTheme.typography.bodySmall)
         } else {
             Text(stringResource(R.string.confidence_model_values), style = MaterialTheme.typography.titleSmall)
-            for (modelId in inputs.keys + rain.keys) {
+            val modelIds = inputs.keys + rain.keys
+            if ("chmi_aladin_seamless" in modelIds) {
+                Text(stringResource(R.string.confidence_aladin_coverage), style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant)
+            }
+            for (modelId in modelIds) {
                 HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
                 Column(Modifier.semantics(mergeDescendants = true) { }, verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     val input = inputs[modelId]
@@ -185,7 +190,7 @@ internal fun confidenceLowHoursLabel(confidence: ForecastConfidence, short: Bool
 internal fun forecastModelName(id: String): String = when (id) {
     "chmi_aladin_seamless" -> "ČHMÚ ALADIN seamless"
     "icon_seamless" -> "DWD ICON seamless"
-    "ecmwf_ifs025" -> "ECMWF IFS"
+    "ecmwf_ifs025" -> "ECMWF IFS 0.25°"
     "ecmwf_aifs025_single" -> "ECMWF AIFS"
     "gfs_seamless" -> "NOAA GFS seamless"
     "gem_seamless" -> "ECCC GEM seamless"

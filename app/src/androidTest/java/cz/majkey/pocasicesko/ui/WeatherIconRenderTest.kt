@@ -112,7 +112,8 @@ class WeatherIconRenderTest {
                 assertTrue("Composite sun stays yellow for code=$code dark=$night", image.containsColor(sunYellow))
             }
             val smallSun = compose.onNodeWithContentDescription("small-sun").captureToImage().asAndroidBitmap()
-            assertTrue("Small sun stays yellow in dark=$night", smallSun.containsColor(sunYellow))
+            assertEquals("Small sun has a filled yellow center in dark=$night", sunYellow,
+                smallSun.getPixel(smallSun.width / 2, smallSun.height / 2))
             for (isDay in listOf(true, false)) for (kind in WeatherKind.entries) {
                 val image = compose.onNodeWithContentDescription("symbol-$kind-$isDay").captureToImage().asAndroidBitmap()
                 if (isDay && kind == WeatherKind.CLEAR) {

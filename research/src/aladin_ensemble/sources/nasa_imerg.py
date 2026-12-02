@@ -1,7 +1,7 @@
 from __future__ import annotations
 
 import re
-from collections.abc import Iterator
+from collections.abc import Iterable, Iterator
 from datetime import UTC, datetime, timedelta
 from math import cos, isclose, isfinite, radians
 from numbers import Real
@@ -72,7 +72,7 @@ def iter_imerg_observations(
         )
         for first_column in range(0, len(longitudes), block_longitudes):
             values = cast(
-                NDArray[np.float32],
+                Iterable[NDArray[np.float32]],
                 dataset[0, first_column : first_column + block_longitudes, :],
             )
             for block_column, longitude_values in enumerate(values):

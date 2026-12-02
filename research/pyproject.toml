@@ -17,6 +17,7 @@ dev = [
     "pyright==1.1.414",
     "pytest==9.2.0",
     "ruff==0.17.5",
+    "ty==1.0.0",
 ]
 
 [build-system]
@@ -42,6 +43,9 @@ extraPaths = ["src"]
 reportMissingTypeStubs = false
 venvPath = "."
 venv = ".venv"
+
+[tool.ty.src]
+include = ["src", "tests"]
 
 [tool.setuptools.packages.find]
 where = ["src"]

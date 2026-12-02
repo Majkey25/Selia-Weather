@@ -6,7 +6,7 @@ from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
 from math import isfinite
 from pathlib import Path
-from typing import Literal, cast
+from typing import Literal
 
 from aladin_ensemble.evaluate import SegmentEvaluation
 from aladin_ensemble.export import ModelContract
@@ -133,22 +133,16 @@ def export_runtime_artifact(artifact: RuntimeArtifact) -> bytes:
         "expires_at": _iso(artifact.expires_at),
         "generated_at": _iso(artifact.generated_at),
         "model_contract_hash": artifact.model_contract_hash,
-        "models": cast(
-            list[JsonValue],
-            [
-                {
-                    "maximum_run_age_hours": model.maximum_run_age_hours,
-                    "model_id": model.model_id,
-                    "resolution_km": _number(model.resolution_km),
-                }
-                for model in artifact.models
-            ],
-        ),
+        "models": [
+            {
+                "maximum_run_age_hours": model.maximum_run_age_hours,
+                "model_id": model.model_id,
+                "resolution_km": _number(model.resolution_km),
+            }
+            for model in artifact.models
+        ],
         "schema_version": artifact.schema_version,
-        "segments": cast(
-            list[JsonValue],
-            [_segment_payload(segment) for segment in artifact.segments],
-        ),
+        "segments": [_segment_payload(segment) for segment in artifact.segments],
     }
     serialized = json.dumps(payload, ensure_ascii=False, separators=(",", ":"), sort_keys=True)
     return (serialized + "\n").encode()
@@ -172,7 +166,7 @@ def _segment_payload(segment: RuntimeCalibrationSegment) -> dict[str, JsonValue]
         "selector": {
             "maximum_lead_hours": selector.maximum_lead_hours,
             "minimum_lead_hours": selector.minimum_lead_hours,
-            "months": cast(list[JsonValue], list(selector.months)),
+            "months": list(selector.months),
             "region": selector.region,
             "variable": selector.variable,
         },

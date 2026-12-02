@@ -2,7 +2,7 @@ from __future__ import annotations
 
 import hashlib
 import re
-from collections.abc import Iterator
+from collections.abc import Iterable, Iterator
 from dataclasses import dataclass
 from datetime import UTC, datetime
 from math import isfinite
@@ -75,7 +75,7 @@ def iter_merge1h_observations(
             raise ValueError("MERGE1h data shape does not match ODIM metadata")
         for first_row in range(0, contract.ysize, block_rows):
             block = cast(
-                NDArray[np.float64],
+                Iterable[NDArray[np.float64]],
                 typed_dataset[first_row : first_row + block_rows, :],
             )
             for block_row, values in enumerate(block):

@@ -269,10 +269,7 @@ def _segment_payload(segment: ArtifactSegment) -> dict[str, JsonValue]:
         "weights": dict(sorted(weights.items())),
     }
     if segment.fallback_regions:
-        payload["fallback_regions"] = cast(
-            list[JsonValue],
-            list(segment.fallback_regions),
-        )
+        payload["fallback_regions"] = list(segment.fallback_regions)
     return payload
 
 
@@ -319,15 +316,9 @@ def _precipitation_segment_payload(
         "selector": _selector_payload(segment.selector),
     }
     if segment.occurrence_fallback_regions:
-        payload["occurrence_fallback_regions"] = cast(
-            list[JsonValue],
-            list(segment.occurrence_fallback_regions),
-        )
+        payload["occurrence_fallback_regions"] = list(segment.occurrence_fallback_regions)
     if segment.amount_fallback_regions:
-        payload["amount_fallback_regions"] = cast(
-            list[JsonValue],
-            list(segment.amount_fallback_regions),
-        )
+        payload["amount_fallback_regions"] = list(segment.amount_fallback_regions)
     return payload
 
 

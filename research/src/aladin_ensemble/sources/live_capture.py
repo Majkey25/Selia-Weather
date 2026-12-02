@@ -372,7 +372,7 @@ def capture(
         "model_initialization_time": None, "lead_reference": "capture_completed",
         "source_url": url, "source_sha256": checksum,
         "raw_path": f"raw/{checksum}.json",
-        "values": cast(list[JsonValue], [asdict(record) for record in records]),
+        "values": [asdict(record) for record in records],
         "truth": None, "calibration_eligible": False,
     }
     body = (json.dumps(manifest, sort_keys=True, separators=(",", ":")) + "\n").encode()

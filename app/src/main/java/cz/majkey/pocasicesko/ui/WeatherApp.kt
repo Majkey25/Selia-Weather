@@ -114,6 +114,8 @@ import androidx.compose.ui.res.painterResource
 import cz.majkey.pocasicesko.data.CzechLocation
 import cz.majkey.pocasicesko.data.DeviceLocationRepository
 import cz.majkey.pocasicesko.data.HistoryArchive
+import cz.majkey.pocasicesko.data.TemperatureOutlookPoint
+import cz.majkey.pocasicesko.data.TemperatureOutlookRange
 import cz.majkey.pocasicesko.data.LocationPermissionException
 import cz.majkey.pocasicesko.data.LocationMode
 import cz.majkey.pocasicesko.data.SystemLocationDisabledException
@@ -146,6 +148,7 @@ import androidx.lifecycle.LifecycleOwner
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.repeatOnLifecycle
 import java.time.Instant
+import java.time.YearMonth
 import java.time.Duration
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -487,6 +490,7 @@ fun WeatherApp(
                         location = location,
                         measurementSystem = measurementSystem,
                         loadHistory = repository::fetchHistory,
+                        loadTemperatureOutlook = repository::fetchTemperatureOutlook,
                         padding = padding,
                         onSearch = { showLocationSearch = true },
                         onRetry = { reloadKey++ },
@@ -743,6 +747,7 @@ private fun WeatherDestination(
     location: CzechLocation,
     measurementSystem: MeasurementSystem,
     loadHistory: suspend (CzechLocation) -> HistoryArchive,
+    loadTemperatureOutlook: suspend (CzechLocation, TemperatureOutlookRange, YearMonth) -> List<TemperatureOutlookPoint>,
     padding: PaddingValues,
     onSearch: () -> Unit,
     onRetry: () -> Unit,
@@ -779,6 +784,7 @@ private fun WeatherDestination(
             refreshError = state.refreshError,
             measurementSystem = measurementSystem,
             loadHistory = loadHistory,
+            loadTemperatureOutlook = loadTemperatureOutlook,
             onSearch = onSearch,
             onRefresh = onRetry,
             onSettings = onSettings,

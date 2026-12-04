@@ -1,0 +1,27 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="temperature_outlook">Výhled teplot</string>
+    <string name="temperature_outlook_days">%1$d dní</string>
+    <string name="temperature_outlook_mean">Denní průměrná teplota (%1$s)</string>
+    <string name="temperature_outlook_median">Medián</string>
+    <string name="temperature_outlook_middle" formatted="false">Prostředních 50 %</string>
+    <string name="temperature_outlook_range">Celé rozpětí</string>
+    <string name="temperature_outlook_explanation">Pásma ukazují, jak se jednotlivé scénáře liší. Skutečná teplota může být i mimo toto rozpětí.</string>
+    <string name="temperature_outlook_source">Ansámbl ECMWF IFS přes Open-Meteo</string>
+    <string name="temperature_outlook_show_values">Zobrazit hodnoty</string>
+    <string name="temperature_outlook_hide_values">Skrýt hodnoty</string>
+    <string name="temperature_outlook_coverage">Výhled je dostupný pro %1$d z %2$d dní.</string>
+    <string name="temperature_outlook_unavailable">Výhled teplot se nepodařilo načíst.</string>
+    <string name="temperature_outlook_day_values">Medián %1$s. Prostřední polovina %2$s až %3$s. Celé rozpětí %4$s až %5$s. Počet scénářů %6$d.</string>
+    <string name="temperature_outlook_six_months">6 měsíců</string>
+    <string name="temperature_outlook_year">1 rok</string>
+    <string name="temperature_outlook_monthly_mean">Měsíční průměrná teplota (%1$s)</string>
+    <string name="temperature_outlook_season_explanation">Oblastní sezónní výhled na tento měsíc a následujících pět. Pásma ukazují, jak se mezi scénáři liší měsíční průměry.</string>
+    <string name="temperature_outlook_climate_explanation">Klimatický přehled pro následujících 12 kalendářních měsíců. Každý bod ukazuje, jak se průměr daného měsíce lišil v letech 1991 až 2020.</string>
+    <string name="temperature_outlook_ec46_source">Ansámbl ECMWF EC46 přes Open-Meteo</string>
+    <string name="temperature_outlook_season_source">Ansámbl ECMWF SEAS5 přes Open-Meteo</string>
+    <string name="temperature_outlook_climate_source">NASA POWER MERRA-2, období 1991 až 2020</string>
+    <string name="temperature_outlook_month_coverage">Výhled je dostupný pro %1$d z %2$d měsíců.</string>
+    <string name="temperature_outlook_period_unavailable">Pro toto období je k dispozici příliš málo dat.</string>
+    <string name="temperature_outlook_climate_values">Medián %1$s. Prostřední polovina %2$s až %3$s. Celé rozpětí %4$s až %5$s. Počet let %6$d.</string>
+</resources>

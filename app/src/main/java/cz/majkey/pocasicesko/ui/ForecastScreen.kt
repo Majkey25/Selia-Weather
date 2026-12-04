@@ -30,6 +30,7 @@ import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowRight
+import androidx.compose.material.icons.automirrored.rounded.ShowChart
 import androidx.compose.material.icons.rounded.AcUnit
 import androidx.compose.material.icons.rounded.Air
 import androidx.compose.material.icons.rounded.Compress
@@ -93,6 +94,8 @@ import cz.majkey.pocasicesko.data.HourlyWeather
 import cz.majkey.pocasicesko.data.WeatherKind
 import cz.majkey.pocasicesko.data.WeatherSnapshot
 import cz.majkey.pocasicesko.data.WeatherWarningsResult
+import cz.majkey.pocasicesko.data.TemperatureOutlookPoint
+import cz.majkey.pocasicesko.data.TemperatureOutlookRange
 import cz.majkey.pocasicesko.data.ForecastConfidence
 import cz.majkey.pocasicesko.data.ConfidenceLevel
 import cz.majkey.pocasicesko.data.ConfidenceReason
@@ -106,6 +109,7 @@ import cz.majkey.pocasicesko.units.WeatherUnitFormatter
 import java.time.Instant
 import java.time.LocalDate
 import java.time.LocalDateTime
+import java.time.YearMonth
 import java.time.ZoneOffset
 import java.time.temporal.ChronoUnit
 import java.time.ZoneId
@@ -158,6 +162,7 @@ internal fun ForecastScreen(
     refreshError: String?,
     measurementSystem: MeasurementSystem,
     loadHistory: suspend (CzechLocation) -> HistoryArchive,
+    loadTemperatureOutlook: suspend (CzechLocation, TemperatureOutlookRange, YearMonth) -> List<TemperatureOutlookPoint>,
     onSearch: () -> Unit,
     onRefresh: () -> Unit,
     onSettings: () -> Unit,
@@ -181,6 +186,7 @@ internal fun ForecastScreen(
     var selectedHourTime by rememberSaveable(location.latitude, location.longitude) { mutableStateOf<String?>(null) }
     var showDetails by rememberSaveable(location.latitude, location.longitude) { mutableStateOf(false) }
     var openHistory by rememberSaveable(location.latitude, location.longitude) { mutableStateOf(false) }
+    var showOutlook by rememberSaveable(location.latitude, location.longitude) { mutableStateOf(false) }
     Box(Modifier.fillMaxSize()) {
         LazyColumn(
             modifier = Modifier
@@ -228,6 +234,10 @@ internal fun ForecastScreen(
             item {
                 WeatherPanel {
                     Column {
+                        WeatherDetailAction(R.string.temperature_outlook, Icons.AutoMirrored.Rounded.ShowChart) {
+                            showOutlook = true
+                        }
+                        HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
                         WeatherDetailAction {
                             openHistory = false
                             showDetails = true
@@ -271,10 +281,21 @@ internal fun ForecastScreen(
             onDismiss = { showDetails = false },
         )
     }
+    if (showOutlook) {
+        val date = localNow?.toLocalDate()
+            ?: snapshot.daily.getOrNull(currentDayIndex)?.date?.let { runCatching { LocalDate.parse(it) }.getOrNull() }
+            ?: LocalDate.now(ZoneOffset.UTC)
+        TemperatureOutlookSheet(location, YearMonth.from(date), units, loadTemperatureOutlook,
+            onDismiss = { showOutlook = false })
+    }
 }
 
 @Composable
-private fun WeatherDetailAction(label: Int = R.string.open_weather_details, onClick: () -> Unit) {
+private fun WeatherDetailAction(
+    label: Int = R.string.open_weather_details,
+    icon: ImageVector = if (label == R.string.history_title) Icons.Rounded.History else Icons.Rounded.Info,
+    onClick: () -> Unit,
+) {
     Surface(
         onClick = onClick,
         modifier = Modifier.fillMaxWidth().heightIn(min = 56.dp),
@@ -284,7 +305,7 @@ private fun WeatherDetailAction(label: Int = R.string.open_weather_details, onCl
             modifier = Modifier.padding(horizontal = 16.dp, vertical = 16.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            Icon(if (label == R.string.history_title) Icons.Rounded.History else Icons.Rounded.Info,
+            Icon(icon,
                 contentDescription = null, modifier = Modifier.padding(end = 12.dp).size(22.dp),
                 tint = MaterialTheme.colorScheme.onSurfaceVariant)
             Text(

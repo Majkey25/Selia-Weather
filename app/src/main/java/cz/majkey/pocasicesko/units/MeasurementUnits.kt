@@ -34,7 +34,13 @@ class WeatherUnitFormatter(
     private val system: MeasurementSystem,
     private val locale: Locale,
 ) {
+    internal val temperatureSymbol: String
+        get() = if (system == MeasurementSystem.METRIC) "°C" else "°F"
+
     fun temperature(celsius: Double): String = "${temperatureValue(celsius).roundToInt()}°"
+
+    internal fun preciseTemperature(celsius: Double): String =
+        String.format(locale, "%.1f°", temperatureValue(celsius))
 
     fun temperatureDifference(celsius: Double): String = when (system) {
         MeasurementSystem.METRIC -> String.format(locale, "%.1f°C", celsius)

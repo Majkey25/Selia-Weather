@@ -1,5 +1,9 @@
 # Changelog
 
+## [0.7.38] - 2026-12-04
+
+- Add a temperature outlook under the daily forecast with 7-, 14-, and 28-day scenario ranges, a six-month seasonal outlook, and a 12-month climate reference.
+
 ## [0.7.37] - 2026-11-30
 
 - Redraw the forecast sun with a solid center and rounded rays that stay distinct in small icons.

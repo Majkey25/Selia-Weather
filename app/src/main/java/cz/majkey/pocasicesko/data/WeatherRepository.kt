@@ -19,6 +19,7 @@ import java.net.URL
 import java.nio.charset.StandardCharsets
 import java.time.Instant
 import java.time.LocalDateTime
+import java.time.YearMonth
 import java.time.ZoneId
 import java.time.temporal.ChronoUnit
 import java.util.Locale
@@ -243,6 +244,14 @@ class WeatherRepository(context: Context) {
 
     internal suspend fun fetchHistory(location: CzechLocation): HistoryArchive =
         historyRepository.fetch(location)
+
+    internal suspend fun fetchTemperatureOutlook(
+        location: CzechLocation,
+        range: TemperatureOutlookRange,
+        month: YearMonth,
+    ): List<TemperatureOutlookPoint> = runInterruptible(Dispatchers.IO) {
+        parseTemperatureOutlook(request(temperatureOutlookUrl(location, range, month)), range, month)
+    }
 
     fun fetchForecastBlocking(location: CzechLocation): WeatherSnapshot = runBlocking { fetchForecast(location) }
 

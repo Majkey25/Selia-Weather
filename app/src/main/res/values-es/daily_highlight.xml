@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="daily_drizzle_and_rain">Llovizna y lluvia</string>
+    <string name="daily_drizzle_and_snow">Llovizna y nieve</string>
+    <string name="daily_rain_and_snow">Lluvia y nieve</string>
+    <string name="daily_drizzle_rain_and_snow">Llovizna, lluvia y nieve</string>
+    <string name="daily_mostly_overcast">Mayormente cubierto</string>
+</resources>

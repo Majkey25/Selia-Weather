@@ -444,11 +444,17 @@ private fun updateDaily(
 ) {
     val daily = root.getJSONObject("daily")
     val days = daily.getJSONArray("time")
+    val dailyProviderThunder = JSONArray()
     for (dayIndex in 0 until days.length()) {
         val start = LocalDateTime.parse("${days.getString(dayIndex)}T00:00")
         // The provider uses a fixed response offset, even across DST. Gusts and rain end at 01:00 through next midnight.
         val instants = (0L..23L).mapNotNull { indicesByTime[start.plusHours(it)]?.singleOrNull() }
         val intervalEnds = (1L..24L).mapNotNull { indicesByTime[start.plusHours(it)]?.singleOrNull() }
+        val intervalThunder = intervalEnds.mapNotNull(providerThunder::get)
+        // Zero records that the only known provider thunder belongs to the hour before midnight.
+        val previousThunder = indicesByTime[start]?.singleOrNull()?.let(providerThunder::get)
+        val timedThunder = intervalThunder.maxOrNull() ?: 0.takeIf { previousThunder != null }
+        timedThunder?.let { dailyProviderThunder.put(dayIndex, it) }
         for (field in listOf("temperature_2m", "apparent_temperature")) {
             val values = hourly.dailyValues(field, instants)
             daily.putDailyExtreme("${field}_max", dayIndex, values, maximum = true)
@@ -479,7 +485,6 @@ private fun updateDaily(
             val sharedCodes = instants.drop(1).mapNotNull { codes.validDailyCode(it) }
             val complete = firstDayCode != null && lastIntervalCode != null && sharedCodes.size == 23
             val providerCode = daily.optJSONArray("weather_code").validDailyCode(dayIndex)
-            val intervalThunder = intervalEnds.mapNotNull(providerThunder::get)
             if (complete || providerCode != null || intervalThunder.isNotEmpty()) {
                 // Sky and fog are instantaneous. Precipitation codes describe the preceding hour.
                 val candidates = sharedCodes + listOfNotNull(firstDayCode?.takeIf { it < 51 }, lastIntervalCode?.takeIf { it >= 51 })
@@ -490,6 +495,7 @@ private fun updateDaily(
             }
         }
     }
+    if (dailyProviderThunder.length() > 0) daily.put(DAILY_PROVIDER_THUNDER_CODE_KEY, dailyProviderThunder)
 }
 
 private fun JSONObject.windDirection(indices: List<Int>): Int? {

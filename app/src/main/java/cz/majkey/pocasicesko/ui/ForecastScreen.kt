@@ -73,6 +73,7 @@ import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.heading
@@ -88,6 +89,7 @@ import androidx.compose.ui.res.stringResource
 import cz.majkey.pocasicesko.R
 import cz.majkey.pocasicesko.data.CzechLocation
 import cz.majkey.pocasicesko.data.CurrentWeather
+import cz.majkey.pocasicesko.data.DailyPrecipitation
 import cz.majkey.pocasicesko.data.DailyWeather
 import cz.majkey.pocasicesko.data.HistoryArchive
 import cz.majkey.pocasicesko.data.HourlyWeather
@@ -768,9 +770,19 @@ internal fun DailyRow(
     confidence: ForecastConfidence? = null,
 ) {
     val condition = conditionFor(day.displayWeatherCode)
-    val conditionLabel = stringResource(condition.labelResource())
-    val hazardLabel = if (conditionFor(day.weatherCode).kind == WeatherKind.STORM && condition.kind != WeatherKind.STORM)
-        " · " + stringResource(conditionFor(day.weatherCode).labelResource()) else ""
+    val (label, icon) = when (day.displayPrecipitation) {
+        DailyPrecipitation.DRIZZLE_AND_RAIN -> R.string.daily_drizzle_and_rain to R.drawable.ic_weather_daily_drizzle_rain
+        DailyPrecipitation.DRIZZLE_AND_SNOW -> R.string.daily_drizzle_and_snow to R.drawable.ic_weather_daily_drizzle_snow
+        DailyPrecipitation.RAIN_AND_SNOW -> R.string.daily_rain_and_snow to R.drawable.ic_weather_rain_snow
+        DailyPrecipitation.DRIZZLE_RAIN_AND_SNOW ->
+            R.string.daily_drizzle_rain_and_snow to R.drawable.ic_weather_daily_drizzle_rain_snow
+        DailyPrecipitation.UNSPECIFIED -> R.string.precipitation to R.drawable.ic_weather_rain
+        null -> condition.labelResource() to null
+    }
+    val conditionLabel = stringResource(label)
+    val hazardCodes = day.displayHazardCodes.filter { it != day.displayWeatherCode || day.displayPrecipitation != null }
+    val hazardLabel = hazardCodes.map { stringResource(conditionFor(it).labelResource()) }.distinct()
+        .joinToString(separator = "") { " · " + it }
     val locale = LocalConfiguration.current.locales[0]
     Column(
         modifier = Modifier
@@ -795,20 +807,37 @@ internal fun DailyRow(
                     lineHeight = 16.sp,
                 )
             }
-            WeatherIcon(
-                kind = condition.kind,
-                conditionKey = condition.key,
-                weatherCode = condition.weatherCode,
-                isDay = true,
-                contentDescription = conditionLabel,
-                modifier = Modifier.size(27.dp),
-            )
-            Text(
-                text = conditionLabel,
-                modifier = Modifier.weight(1.5f).padding(horizontal = 8.dp),
-                fontSize = 14.sp,
-                lineHeight = 20.sp,
-            )
+            if (icon == null) {
+                WeatherIcon(
+                    kind = condition.kind,
+                    conditionKey = condition.key,
+                    weatherCode = condition.weatherCode,
+                    isDay = true,
+                    contentDescription = null,
+                    modifier = Modifier.size(27.dp),
+                )
+            } else {
+                Icon(
+                    painterResource(icon),
+                    contentDescription = null,
+                    modifier = Modifier.size(27.dp),
+                    tint = weatherIconTint(
+                        if (day.displayPrecipitation == DailyPrecipitation.RAIN_AND_SNOW) WeatherKind.SNOW else WeatherKind.RAIN,
+                        LocalWeatherAppearance.current,
+                    ),
+                )
+            }
+            Column(Modifier.weight(1.5f).padding(horizontal = 8.dp)) {
+                Text(conditionLabel, fontSize = 14.sp, lineHeight = 20.sp)
+                if (day.displayMostlyOvercast) {
+                    Text(
+                        stringResource(R.string.daily_mostly_overcast),
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        fontSize = 11.sp,
+                        lineHeight = 16.sp,
+                    )
+                }
+            }
             Column(horizontalAlignment = Alignment.End) {
                 Text(
                     text = units.temperature(day.temperatureMin),

@@ -41,6 +41,7 @@ import androidx.compose.ui.unit.dp
 import androidx.test.platform.app.InstrumentationRegistry
 import cz.majkey.pocasicesko.R
 import cz.majkey.pocasicesko.data.CurrentWeather
+import cz.majkey.pocasicesko.data.DailyPrecipitation
 import cz.majkey.pocasicesko.data.DailyWeather
 import cz.majkey.pocasicesko.data.HourlyWeather
 import cz.majkey.pocasicesko.data.HourlyModelAgreement
@@ -376,11 +377,37 @@ class ForecastLayoutTest {
 
     @Test
     fun dailyValuesFitAtLargeFontInNarrowWidth() {
-        compose.setContent { TestSurface { DailyRow(day.copy(displayWeatherCode = 2, snowfallSum = 4.2), true, units, {}) } }
+        compose.setContent {
+            TestSurface {
+                DailyRow(day.copy(displayWeatherCode = 2, displayHazardCodes = listOf(95), snowfallSum = 4.2), true, units, {})
+            }
+        }
         assertTextFits("123.4 mm", substring = true)
         assertTextFits("${context.getString(R.string.snowfall)} 4.2 cm")
         assertTextFits(context.getString(R.string.feels_like), substring = true)
         assertTextFits(context.getString(R.string.condition_storm), substring = true)
+    }
+
+    @Test
+    fun dayShowsMixedPrecipitationCloudCoverAndHazardInTheSameRowAtLargeFont() {
+        val mixedDay = day.copy(
+            displayWeatherCode = 51,
+            displayPrecipitation = DailyPrecipitation.DRIZZLE_RAIN_AND_SNOW,
+            displayMostlyOvercast = true,
+            displayHazardCodes = listOf(56, 95),
+            precipitationProbability = 100,
+        )
+        compose.setContent { TestSurface { DailyRow(mixedDay, true, units, {}) } }
+        assertTextFits(context.getString(R.string.daily_drizzle_rain_and_snow))
+        assertTextFits(context.getString(R.string.daily_mostly_overcast))
+        assertTextFits(context.getString(R.string.condition_light_freezing_drizzle), substring = true)
+        assertTextFits("100%", substring = true)
+    }
+
+    @Test
+    fun dailyRowDoesNotRepeatProviderStormWhenItBelongsToThePreviousDay() {
+        compose.setContent { TestSurface { DailyRow(day.copy(displayWeatherCode = 3), true, units, {}) } }
+        compose.onNodeWithText(context.getString(R.string.condition_storm), substring = true).assertDoesNotExist()
     }
 
     @Test

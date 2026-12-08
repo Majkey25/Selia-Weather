@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="daily_drizzle_and_rain">Drizzle and rain</string>
+    <string name="daily_drizzle_and_snow">Drizzle and snow</string>
+    <string name="daily_rain_and_snow">Rain and snow</string>
+    <string name="daily_drizzle_rain_and_snow">Drizzle, rain and snow</string>
+    <string name="daily_mostly_overcast">Mostly overcast</string>
+</resources>

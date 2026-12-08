@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="daily_drizzle_and_rain">Bruine et pluie</string>
+    <string name="daily_drizzle_and_snow">Bruine et neige</string>
+    <string name="daily_rain_and_snow">Pluie et neige</string>
+    <string name="daily_drizzle_rain_and_snow">Bruine, pluie et neige</string>
+    <string name="daily_mostly_overcast">Ciel le plus souvent couvert</string>
+</resources>

@@ -1598,6 +1598,7 @@ class ModelConsensusTest {
         base.getJSONObject("daily").getJSONArray("weather_code").put(0, 99)
         val previousDayOnly = JSONObject(blendModelForecast(base.toString(), source).json).getJSONObject("daily")
         assertEquals(65, previousDayOnly.getJSONArray("weather_code").getInt(0))
+        assertEquals(0, previousDayOnly.getJSONArray(DAILY_PROVIDER_THUNDER_CODE_KEY).getInt(0))
 
         hourly.getJSONArray("weather_code").put(4, 99)
         val hazardous = JSONObject(blendModelForecast(base.toString(), source).json).getJSONObject("daily")
@@ -1624,6 +1625,7 @@ class ModelConsensusTest {
         assertEquals(61, result.getJSONObject("hourly").getJSONArray("weather_code").getInt(24))
         val daily = result.getJSONObject("daily")
         assertEquals(99, daily.getJSONArray("weather_code").getInt(0))
+        assertEquals(99, daily.getJSONArray(DAILY_PROVIDER_THUNDER_CODE_KEY).getInt(0))
         assertEquals(90, daily.getJSONArray("precipitation_probability_max").getInt(0))
     }
 

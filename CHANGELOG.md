@@ -1,5 +1,9 @@
 # Changelog
 
+## [0.7.39] - 2026-12-08
+
+- Show sustained drizzle, rain and snow in the daily forecast, including overnight periods. Combine precipitation types when several are expected and show when the day is mostly overcast.
+
 ## [0.7.38] - 2026-12-04
 
 - Add a temperature outlook under the daily forecast with 7-, 14-, and 28-day scenario ranges, a six-month seasonal outlook, and a 12-month climate reference.

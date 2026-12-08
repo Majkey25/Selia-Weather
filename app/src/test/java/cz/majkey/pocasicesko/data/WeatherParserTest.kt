@@ -76,14 +76,14 @@ class WeatherParserTest {
     }
 
     @Test
-    fun dailyIconUsesDaytimeMajorityWithoutLosingOvernightRainEvidence() {
+    fun dailyIconShowsSustainedOvernightRainAndKeepsProviderTotals() {
         val root = JSONObject(VALID_FORECAST)
         val hours = root.getJSONObject("hourly")
         for (key in hours.keys().asSequence().toList()) {
             val original = hours.getJSONArray(key)
             hours.put(key, JSONArray((0..23).map { hour -> when (key) {
                 "time" -> "2026-08-24T%02d:00".format(hour)
-                "weather_code" -> if (hour < 5) 61 else 2
+                "weather_code" -> if (hour in 1..5) 61 else 2
                 "is_day" -> if (hour in 6..19) 1 else 0
                 "precipitation" -> if (hour in 1..5) 0.4 else 0.0
                 else -> original.get(0)
@@ -92,13 +92,13 @@ class WeatherParserTest {
         root.getJSONObject("daily").getJSONArray("weather_code").put(0, 61)
         root.getJSONObject("daily").getJSONArray("precipitation_sum").put(0, 2.0)
         val day = WeatherParser.parseForecast(root.toString(), 123L).daily.single()
-        assertEquals(2, day.displayWeatherCode)
+        assertEquals(61, day.displayWeatherCode)
         assertEquals(61, day.weatherCode)
         assertEquals(2.0, day.precipitationSum, 0.0)
         hours.getJSONArray("weather_code").put(12, 95)
-        assertEquals(2, WeatherParser.parseForecast(root.toString(), 123L).daily.single().displayWeatherCode)
-        for (hour in 6..19) hours.getJSONArray("weather_code").put(hour, 61)
-        assertEquals(61, WeatherParser.parseForecast(root.toString(), 123L).daily.single().displayWeatherCode)
+        val storm = WeatherParser.parseForecast(root.toString(), 123L).daily.single()
+        assertEquals(61, storm.displayWeatherCode)
+        assertEquals(listOf(95), storm.displayHazardCodes)
     }
 
     @Test

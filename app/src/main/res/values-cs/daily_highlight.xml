@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="daily_drizzle_and_rain">Mrholení a déšť</string>
+    <string name="daily_drizzle_and_snow">Mrholení a sněžení</string>
+    <string name="daily_rain_and_snow">Déšť a sněžení</string>
+    <string name="daily_drizzle_rain_and_snow">Mrholení, déšť a sněžení</string>
+    <string name="daily_mostly_overcast">Převážně zataženo</string>
+</resources>

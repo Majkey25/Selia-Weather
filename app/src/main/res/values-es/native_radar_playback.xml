@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="native_radar_kind_model">Modelo</string>
+    <string name="native_radar_window_max">Máx</string>
+    <string name="native_radar_window_hours_a11y">Próximas %1$d horas</string>
+    <string name="native_radar_smoothed_a11y">Movimiento suavizado entre las horas de la fuente</string>
+    <string name="native_radar_smoothing_note">Las marcas de la línea de tiempo son las horas que ofrece la fuente. Durante la reproducción, el mapa funde las horas vecinas para que el movimiento se vea fluido. El símbolo ≈ indica una imagen estimada entre dos horas del modelo.</string>
+</resources>

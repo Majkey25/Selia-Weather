@@ -45,9 +45,13 @@ enum class NativeRadarSource(
     val style: String,
 ) {
     GDPS("Environment and Climate Change Canada", "GDPS", 6, "GDPS_15km_Precip-Accum6h", "PRECIPMM-LINEAR"),
+    GDPS_HOURLY("Environment and Climate Change Canada", "GDPS", 1, "GDPS_15km_Precip-Accum1h", "PRECIPMM-LINEAR"),
+    GDPS_CLOUDS("Environment and Climate Change Canada", "GDPS", 0, "GDPS_15km_TotalCloudCover", "CLOUD"),
     EUROPE("Deutscher Wetterdienst", "ICON-EU", 1, "Icon-eu_reg00625_fd_sl_TOTPREC01H", "icon-eu_reg00625_fd_sl_totprec01h_lawa"),
     GLOBAL("Deutscher Wetterdienst", "ICON", 6, "Icon_reg025_fd_sl_TOTPREC06H", "icon_reg025_fd_sl_totprec06h_wmc_isoarea"),
-    RAINVIEWER("RainViewer", "RainViewer", 0, "", ""),
+    RAINVIEWER("RainViewer", "RainViewer", 0, "", "");
+
+    internal val isGeomet: Boolean get() = this == GDPS || this == GDPS_HOURLY || this == GDPS_CLOUDS
 }
 
 data class NativeRadarBounds(val south: Double, val west: Double, val north: Double, val east: Double) {
@@ -111,11 +115,25 @@ class NativeRadarData internal constructor(
         mode: NativeRadarMode,
         viewport: NativeRadarBounds,
         now: Instant = Instant.now(),
+        forecastSource: NativeRadarSource = NativeRadarSource.GDPS,
     ): NativeRadarResult {
+        require(forecastSource.isGeomet)
         currentCoroutineContext().ensureActive()
-        var source = if (mode == NativeRadarMode.OBSERVED) NativeRadarSource.RAINVIEWER else NativeRadarSource.GDPS
+        var source = if (mode == NativeRadarMode.OBSERVED) NativeRadarSource.RAINVIEWER else forecastSource
         return try {
             withTimeoutOrNull(fetchTimeoutMillis) {
+                if (source == NativeRadarSource.GDPS_HOURLY) {
+                    // Leave time for the established forecast sources if hourly data is unavailable.
+                    val hourly = try {
+                        withTimeoutOrNull(7_500) { load(NativeRadarSource.GDPS_HOURLY, now, ::probe) }
+                    } catch (error: Exception) {
+                        currentCoroutineContext().ensureActive()
+                        if (error is CancellationException && error !is TimeoutCancellationException) throw error
+                        null
+                    }
+                    if (hourly != null) return@withTimeoutOrNull NativeRadarResult.Success(hourly)
+                    source = NativeRadarSource.GDPS
+                }
                 var probesRemaining = 4
                 suspend fun verify(frame: NativeRadarFrame): Boolean {
                     requireAvailable(probesRemaining > 0)
@@ -166,13 +184,13 @@ class NativeRadarData internal constructor(
             val parsed = try {
                 parseNativeRadarForecast(xml, source, now)
             } catch (error: RadarDataException) {
-                if (error.reason != NativeRadarFailure.STALE || source == NativeRadarSource.GDPS) throw error
+                if (error.reason != NativeRadarFailure.STALE || source.isGeomet) throw error
                 xml = metadata(NativeRadarUrls.alternateCapabilities(source))
                 parseNativeRadarForecast(xml, source, now)
             }
             val firstAvailable = verify(parsed.frames.first())
             if (firstAvailable && verify(parsed.frames.last())) parsed else {
-                requireAvailable(source != NativeRadarSource.GDPS)
+                requireAvailable(!source.isGeomet)
                 val previous = try {
                     parseNativeRadarForecast(xml, source, now, beforeRun = parsed.frames.first().run)
                 } catch (_: RadarDataException) {
@@ -218,7 +236,7 @@ class NativeRadarData internal constructor(
 object NativeRadarUrls {
     const val rainViewerCoverageTemplate = "$RAINVIEWER_HOST/v2/coverage/0/256/{z}/{x}/{y}/0/0_0.png"
 
-    fun capabilities(source: NativeRadarSource): String = if (source == NativeRadarSource.GDPS) {
+    fun capabilities(source: NativeRadarSource): String = if (source.isGeomet) {
         "${endpoint(source)}?service=WMS&version=1.3.0&request=GetCapabilities&layer=${source.layer}"
     } else {
         "${endpoint(source).removeSuffix("/ows")}/wms?service=WMS&version=1.3.0&request=GetCapabilities"
@@ -252,7 +270,7 @@ object NativeRadarUrls {
     private fun mapUrl(frame: NativeRadarFrame, bbox: String, width: Int, height: Int): String {
         require(frame.source != NativeRadarSource.RAINVIEWER && width in 1..2048 && height in 1..2048)
         // GeoMet rejects fractional seconds; DWD requires its millisecond timestamp spelling.
-        fun time(value: Instant): String = if (frame.source == NativeRadarSource.GDPS) value.toString()
+        fun time(value: Instant): String = if (frame.source.isGeomet) value.toString()
             else RADAR_TIME_FORMAT.format(value)
         return "${endpoint(frame.source)}?" + query(
             "service" to "WMS", "request" to "GetMap", "version" to "1.3.0",
@@ -261,17 +279,17 @@ object NativeRadarUrls {
             "width" to width.toString(), "height" to height.toString(),
             "time" to time(frame.validTime),
             "dim_reference_time" to time(requireNotNull(frame.run)),
-        ) + "&bbox=$bbox" + if (frame.source == NativeRadarSource.GDPS) "&interpolation=true" else ""
+        ) + "&bbox=$bbox" + if (frame.source.isGeomet) "&interpolation=true" else ""
     }
 
     private fun endpoint(source: NativeRadarSource): String {
         require(source != NativeRadarSource.RAINVIEWER)
-        if (source == NativeRadarSource.GDPS) return "https://geo.weather.gc.ca/geomet"
+        if (source.isGeomet) return "https://geo.weather.gc.ca/geomet"
         return "https://maps.dwd.de/geoserver/dwd/${source.layer}/ows"
     }
 
     private fun wmsLayer(source: NativeRadarSource): String =
-        if (source == NativeRadarSource.GDPS) source.layer else "dwd:${source.layer}"
+        if (source.isGeomet) source.layer else "dwd:${source.layer}"
 
     private fun query(vararg values: Pair<String, String>): String = values.joinToString("&") { (key, value) ->
         "$key=${URLEncoder.encode(value, Charsets.UTF_8.name())}"
@@ -342,9 +360,9 @@ internal fun parseNativeRadarForecast(
         it.getAttribute("name") == name
     }.also { require(it.getAttribute("units") == "ISO8601") { "Invalid forecast dimension."
     } }
-    if (source == NativeRadarSource.GDPS) {
+    if (source.isGeomet) {
         require(beforeRun == null)
-        return parseGdpsRadarForecast(root, layer, dimension("reference_time"), dimension("time"), now)
+        return parseGdpsRadarForecast(root, layer, dimension("reference_time"), dimension("time"), source, now)
     }
     val reference = dimension("REFERENCE_TIME")
     val defaultRun = radarInstant(reference.getAttribute("default"))
@@ -395,11 +413,12 @@ private fun parseGdpsRadarForecast(
     layer: Element,
     reference: Element,
     timeDimension: Element,
+    source: NativeRadarSource,
     now: Instant,
 ): NativeRadarSnapshot {
-    require(layer.radarChildren("Title").singleOrNull()?.textContent?.trim() ==
-        "GDPS - Precipitation - 6-hour accumulation [mm]") { "Unexpected GDPS accumulation units."
-    }
+    val expectedTitle = if (source == NativeRadarSource.GDPS_CLOUDS) "GDPS - Total cloud cover [%]"
+        else "GDPS - Precipitation - ${source.accumulationHours}-hour accumulation [mm]"
+    require(layer.radarChildren("Title").singleOrNull()?.textContent?.trim() == expectedTitle) { "Unexpected GDPS quantity or units." }
     val domain = reference.textContent.trim().split('/')
     require(domain.size == 3 && domain[2] == "PT12H") { "Invalid GDPS reference domain."
     }
@@ -413,9 +432,12 @@ private fun parseGdpsRadarForecast(
     }
     requireFresh(run <= now && run >= now.minusSeconds(MAX_GDPS_RUN_AGE_SECONDS), "Stale GDPS forecast run.")
     val times = timeDimension.textContent.trim().split(',').map { radarInstant(it.trim()) }
-    require(timeDimension.getAttribute("nearestValue") == "0" && times.size in 3..80 &&
+    val gridSeconds = if (source == NativeRadarSource.GDPS) 21600L else 3600L
+    val maxFrames = if (source == NativeRadarSource.GDPS) 80 else 180
+    require(timeDimension.getAttribute("nearestValue") == "0" && times.size in 3..maxFrames &&
         times.zipWithNext().all { (first, second) -> first < second } && times.all {
-            it > run && it <= run.plusSeconds(240 * 3600) && (it.epochSecond - run.epochSecond) % 21600 == 0L
+            (it > run || source == NativeRadarSource.GDPS_CLOUDS && it == run) && it <= run.plusSeconds(240 * 3600) &&
+                (it.epochSecond - run.epochSecond) % gridSeconds == 0L
         }) { "Invalid GDPS six-hour time domain."
     }
     val boxes = root.getElementsByTagNameNS("http://www.opengis.net/wms", "BoundingBox")
@@ -425,10 +447,10 @@ private fun parseGdpsRadarForecast(
             it.getAttribute("maxy").toDoubleOrNull() == 180.0
     }) { "Missing GDPS global bounds."
     }
-    val frames = times.filter { it > now }.map { NativeRadarFrame(it, run, NativeRadarSource.GDPS) }
-    requireAvailable(frames.size >= 3 && frames.first().validTime <= now.plusSeconds(21600) &&
+    val frames = times.filter { it > now }.map { NativeRadarFrame(it, run, source) }
+    requireAvailable(frames.size >= 3 && frames.first().validTime <= now.plusSeconds(gridSeconds) &&
         frames.last().validTime >= now.plusSeconds(MIN_FORECAST_SECONDS))
-    return NativeRadarSnapshot(NativeRadarMode.FORECAST, NativeRadarSource.GDPS, immutableFrames(frames), WORLD_BOUNDS, now)
+    return NativeRadarSnapshot(NativeRadarMode.FORECAST, source, immutableFrames(frames), WORLD_BOUNDS, now)
 }
 
 private fun NativeRadarSnapshot.usableAt(now: Instant): NativeRadarSnapshot? {
@@ -438,7 +460,7 @@ private fun NativeRadarSnapshot.usableAt(now: Instant): NativeRadarSnapshot? {
         frames.filter { it.validTime >= now.minusSeconds(7200) }
     } else {
         val run = frames.first().run ?: return null
-        val maxRunAge = if (source == NativeRadarSource.GDPS) MAX_GDPS_RUN_AGE_SECONDS else MAX_RUN_AGE_SECONDS
+        val maxRunAge = if (source.isGeomet) MAX_GDPS_RUN_AGE_SECONDS else MAX_RUN_AGE_SECONDS
         if (run > now || run < now.minusSeconds(maxRunAge) || horizon < now.plusSeconds(MIN_FORECAST_SECONDS)) return null
         frames.filter { it.validTime > now }
     }

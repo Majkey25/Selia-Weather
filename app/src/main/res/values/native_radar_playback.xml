@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="native_radar_kind_radar" translatable="false">Radar</string>
+    <string name="native_radar_kind_model">Model</string>
+    <string name="native_radar_window_max">Max</string>
+    <string name="native_radar_window_hours_a11y">Next %1$d hours</string>
+    <string name="native_radar_smoothed_a11y">Motion smoothed between source times</string>
+    <string name="native_radar_smoothing_note">Marks on the timeline are the times the source provides. During playback the map blends neighbouring times so the motion looks smooth. The ≈ symbol marks an estimated image between model times.</string>
+</resources>

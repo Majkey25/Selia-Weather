@@ -12,4 +12,11 @@
     <string name="native_radar_failed">Snímek není dostupný. Zkuste to znovu nebo vyberte jiný čas.</string>
     <string name="native_radar_model_note">Budoucnost · modelový úhrn za interval končící v uvedený čas</string>
     <string name="native_radar_observed_note">Naměřené srážky · RainViewer · zastíněné oblasti nemají radarové pokrytí</string>
+    <string name="native_radar_duration_hours">%1$d h</string>
+    <string name="native_radar_full_range">Celá předpověď</string>
+    <string name="native_radar_speed">Rychlost přehrávání</string>
+    <string name="native_radar_speed_minutes">%1$d min/s</string>
+    <string name="native_radar_speed_hours">%1$d h/s</string>
+    <string name="native_radar_clouds">Oblačnost</string>
+    <string name="native_radar_cloud_note">Modelová předpověď · oblačnost v uvedený čas</string>
 </resources>

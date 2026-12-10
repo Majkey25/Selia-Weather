@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="native_radar_kind_model">Modèle</string>
+    <string name="native_radar_window_max">Max</string>
+    <string name="native_radar_window_hours_a11y">Prochaines %1$d heures</string>
+    <string name="native_radar_smoothed_a11y">Mouvement lissé entre les heures de la source</string>
+    <string name="native_radar_smoothing_note">Les repères de la frise sont les heures fournies par la source. Pendant la lecture, la carte fond les heures voisines pour un mouvement fluide. Le symbole ≈ indique une image estimée entre deux heures du modèle.</string>
+</resources>

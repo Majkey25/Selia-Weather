@@ -172,6 +172,44 @@ class NativeRadarDataTest {
     }
 
     @Test
+    fun detailedGeometLayersKeepPublishedTimesAndSeparateCloudsFromPrecipitation() {
+        val modelRun = run.minusSeconds(21600)
+        val hourly = (1..84).map { modelRun.plusSeconds(it * 3600L) }
+        val tail = (87..144 step 3).map { modelRun.plusSeconds(it * 3600L) }
+        for (source in listOf(NativeRadarSource.GDPS_HOURLY, NativeRadarSource.GDPS_CLOUDS)) {
+            val times = if (source == NativeRadarSource.GDPS_CLOUDS) listOf(modelRun) + hourly + tail else hourly + tail
+            val xml = geometCapabilities(modelRun, times, source)
+            val parsed = parseNativeRadarForecast(xml, source, now)
+            assertEquals(times.filter { it > now }, parsed.frames.map { it.validTime })
+            assertTrue(parsed.frames.all { it.source == source && it.accumulationHours == source.accumulationHours })
+            val url = URLDecoder.decode(NativeRadarUrls.wmsViewport(parsed.frames.first(), prague, 768, 384), "UTF-8")
+            assertTrue(url.contains("layers=${source.layer}&styles=${source.style}"))
+            assertTrue(url.contains("time=2026-11-02T11:00:00Z&dim_reference_time=2026-11-02T00:00:00Z"))
+        }
+    }
+
+    @Test
+    fun missingHourlyLayerFallsBackToSixHourPrecipitationButCloudsStaySeparate() = runBlocking<Unit> {
+        val requests = mutableListOf<String>()
+        val provider = NativeRadarData { url, _ ->
+            requests += url
+            when {
+                url.contains(NativeRadarSource.GDPS_HOURLY.layer) || url.contains(NativeRadarSource.GDPS_CLOUDS.layer) ->
+                    throw IOException("Layer unavailable.")
+                url.contains("GetCapabilities") -> geometCapabilities().toByteArray()
+                else -> PNG
+            }
+        }
+        val forecast = provider.fetch(NativeRadarMode.FORECAST, prague, now, NativeRadarSource.GDPS_HOURLY)
+        assertEquals(NativeRadarSource.GDPS, (forecast as NativeRadarResult.Success).snapshot.source)
+        assertEquals(4, requests.size)
+        requests.clear()
+        val clouds = provider.fetch(NativeRadarMode.FORECAST, prague, now, NativeRadarSource.GDPS_CLOUDS)
+        assertEquals(NativeRadarSource.GDPS_CLOUDS, (clouds as NativeRadarResult.Failure).source)
+        assertEquals(1, requests.size)
+    }
+
+    @Test
     fun missingTailCapsHorizonAtVerifiedMiddleWithAtMostThreeProbes() = runBlocking<Unit> {
         var probes = 0
         val provider = NativeRadarData { url, _ ->
@@ -443,14 +481,16 @@ class NativeRadarDataTest {
     private fun geometCapabilities(
         modelRun: Instant = run.minusSeconds(21600),
         times: List<Instant> = (1..40).map { modelRun.plusSeconds(it * 21600L) },
+        source: NativeRadarSource = NativeRadarSource.GDPS,
     ): String = """<WMS_Capabilities xmlns="http://www.opengis.net/wms" version="1.3.0"><Capability><Layer>
         <BoundingBox CRS="EPSG:4326" minx="-90" miny="-180" maxx="90" maxy="180"/>
-        <Layer><Name>GDPS_15km_Precip-Accum6h</Name><Title>GDPS - Precipitation - 6-hour accumulation [mm]</Title>
+        <Layer><Name>${source.layer}</Name><Title>${if (source == NativeRadarSource.GDPS_CLOUDS) "GDPS - Total cloud cover [%]"
+            else "GDPS - Precipitation - ${source.accumulationHours}-hour accumulation [mm]"}</Title>
         <EX_GeographicBoundingBox><westBoundLongitude>-180.075</westBoundLongitude><eastBoundLongitude>179.925</eastBoundLongitude>
         <southBoundLatitude>-90.075</southBoundLatitude><northBoundLatitude>90.75</northBoundLatitude></EX_GeographicBoundingBox>
         <Dimension name="time" units="ISO8601" nearestValue="0">${times.joinToString(",")}</Dimension>
         <Dimension name="reference_time" units="ISO8601" default="$modelRun">${modelRun.minusSeconds(36 * 3600)}/$modelRun/PT12H</Dimension>
-        <Style><Name>PRECIPMM-LINEAR</Name></Style></Layer></Layer></Capability></WMS_Capabilities>"""
+        <Style><Name>${source.style}</Name></Style></Layer></Layer></Capability></WMS_Capabilities>"""
 
     private fun manifest(times: List<Instant>): String = JSONObject().put("host", "https://tilecache.rainviewer.com")
         .put("radar", JSONObject().put("past", JSONArray(times.mapIndexed { index, time ->

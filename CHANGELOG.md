@@ -1,5 +1,10 @@
 # Changelog
 
+## [0.7.40] - 2026-12-10
+
+- Add forecast radar windows for 6, 24 and 72 hours with independent playback speeds and a cloud-cover layer.
+- Play each available frame in the 6- and 24-hour windows, with smoother movement between model frames and a compact map controller.
+
 ## [0.7.39] - 2026-12-08
 
 - Show sustained drizzle, rain and snow in the daily forecast, including overnight periods. Combine precipitation types when several are expected and show when the day is mostly overcast.

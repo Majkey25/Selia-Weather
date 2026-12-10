@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="native_radar_kind_model">Modell</string>
+    <string name="native_radar_window_max">Max</string>
+    <string name="native_radar_window_hours_a11y">Nächste %1$d Stunden</string>
+    <string name="native_radar_smoothed_a11y">Bewegung zwischen Zeiten der Quelle geglättet</string>
+    <string name="native_radar_smoothing_note">Markierungen auf der Zeitleiste sind die Zeiten, die die Quelle liefert. Beim Abspielen blendet die Karte benachbarte Zeiten ineinander, damit die Bewegung flüssig wirkt. Das Zeichen ≈ kennzeichnet ein geschätztes Bild zwischen zwei Modellzeitpunkten.</string>
+</resources>

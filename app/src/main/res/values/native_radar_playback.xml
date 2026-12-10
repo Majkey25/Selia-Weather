@@ -13,4 +13,6 @@
     <string name="native_radar_chmi_observed_note">ČHMÚ radar measurements at five-minute intervals. The image decorations have been removed. Transparent areas outside coverage have no radar data.</string>
     <string name="native_radar_chmi_nowcast_note">ČHMÚ extrapolates radar echoes for up to one hour, with frames every ten minutes. The image decorations have been removed. Transparent areas outside coverage have no radar data.</string>
     <string name="native_radar_chmi_aladin_note">Hourly precipitation totals from the ČHMÚ ALADIN model. Each image shows the hour ending at the displayed time. Open ČHMÚ below for the colour scale.</string>
+    <string name="native_radar_available_hours">Available %1$d h</string>
+    <string name="native_radar_chmi_aladin_clouds_note">Hourly cloud cover from the ČHMÚ ALADIN model. The ČHMÚ colour scale uses eighths of the sky.</string>
 </resources>

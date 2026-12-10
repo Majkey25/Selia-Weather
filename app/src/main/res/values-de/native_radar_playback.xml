@@ -12,4 +12,6 @@
     <string name="native_radar_chmi_observed_note">Radarmessungen des ČHMÚ im Fünfminutentakt. Beschriftungen und Rahmen wurden entfernt. Außerhalb der Abdeckung liegen keine Radardaten vor.</string>
     <string name="native_radar_chmi_nowcast_note">ČHMÚ berechnet die Bewegung der Radarechos bis zu einer Stunde im Voraus, mit Bildern alle zehn Minuten. Beschriftungen und Rahmen wurden entfernt. Außerhalb der Abdeckung liegen keine Radardaten vor.</string>
     <string name="native_radar_chmi_aladin_note">Stündliche Niederschlagssummen aus dem ALADIN-Modell des ČHMÚ. Jedes Bild zeigt die Stunde bis zur angezeigten Zeit. Die Farbskala steht im ČHMÚ-Link unten.</string>
+    <string name="native_radar_available_hours">%1$d Std. verfügbar</string>
+    <string name="native_radar_chmi_aladin_clouds_note">Stündliche Bewölkung aus dem ALADIN-Modell des ČHMÚ. Die Farbskala des ČHMÚ gibt den bedeckten Anteil in Achteln an.</string>
 </resources>

@@ -12,4 +12,6 @@
     <string name="native_radar_chmi_observed_note">Radarová měření ČHMÚ v pětiminutových intervalech. Popisky a rámečky původního snímku jsou odstraněné. Mimo pokrytí nejsou radarová data.</string>
     <string name="native_radar_chmi_nowcast_note">ČHMÚ odhaduje pohyb srážek až na hodinu dopředu ve snímcích po deseti minutách. Popisky a rámečky původního snímku jsou odstraněné. Mimo pokrytí nejsou radarová data.</string>
     <string name="native_radar_chmi_aladin_note">Hodinové úhrny srážek z modelu ALADIN ČHMÚ. Každý snímek ukazuje hodinu končící zobrazeným časem. Barevnou stupnici najdete v odkazu ČHMÚ níže.</string>
+    <string name="native_radar_available_hours">K dispozici %1$d h</string>
+    <string name="native_radar_chmi_aladin_clouds_note">Hodinová oblačnost z modelu ALADIN ČHMÚ. Barevná stupnice ČHMÚ udává pokrytí v osminách oblohy.</string>
 </resources>

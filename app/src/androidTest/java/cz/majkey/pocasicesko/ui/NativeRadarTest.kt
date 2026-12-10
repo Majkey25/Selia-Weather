@@ -151,6 +151,46 @@ class NativeRadarTest {
         compose.waitUntil(20_000) { shownTime() != firstPrediction && hasLabel(prediction) }
     }
 
+    @Test fun czechForecastRangesLoadAndPlayRealSourceTimes() {
+        val context = compose.activity
+        compose.setContent {
+            WeatherTheme(config = AppearanceConfig()) {
+                NativeRadarScreen(CzechLocation("Prague", "", 50.0755, 14.4378, "CZ"))
+            }
+        }
+        val timeline = compose.onNodeWithTag("radar-timeline")
+        val play = compose.onNodeWithTag("radar-play")
+        fun shownTime() = compose.onNodeWithTag("radar-frame-time").fetchSemanticsNode()
+            .config[SemanticsProperties.Text].joinToString { it.text }
+        fun progress() = compose.onAllNodesWithTag("radar-timeline").fetchSemanticsNodes()
+            .singleOrNull()?.config?.get(SemanticsProperties.ProgressBarRangeInfo)
+        fun verifyRange(label: String, minimumSteps: Int, maximumSteps: Int) {
+            val start = android.os.SystemClock.elapsedRealtime()
+            compose.onNodeWithContentDescription(label).performClick()
+            compose.waitUntil(30_000) {
+                progress()?.let { it.range.endInclusive in minimumSteps.toFloat()..maximumSteps.toFloat() } == true &&
+                    shownTime() == timeline.fetchSemanticsNode().config[SemanticsProperties.StateDescription]
+            }
+            val steps = progress()!!.range.endInclusive
+            val loaded = android.os.SystemClock.elapsedRealtime()
+            val first = shownTime()
+            play.performClick()
+            compose.waitUntil(15_000) { shownTime() != first && progress()?.current != 0f }
+            val advanced = android.os.SystemClock.elapsedRealtime()
+            play.performClick()
+            timeline.performSemanticsAction(SemanticsActions.SetProgress) { assertTrue(it(steps)) }
+            compose.waitUntil(15_000) {
+                shownTime() == timeline.fetchSemanticsNode().config[SemanticsProperties.StateDescription]
+            }
+            android.util.Log.i("SeliaRadarRanges", "$label steps=$steps loadMs=${loaded - start} advanceMs=${advanced - loaded}")
+        }
+        verifyRange(context.getString(R.string.native_radar_window_hours_a11y, 6), 6, 6)
+        verifyRange(context.getString(R.string.native_radar_window_hours_a11y, 72), 10, 72)
+        verifyRange(context.getString(R.string.native_radar_full_range), 7, 100)
+        compose.onNodeWithContentDescription(context.getString(R.string.native_radar_clouds)).performClick()
+        verifyRange(context.getString(R.string.native_radar_window_hours_a11y, 6), 6, 6)
+    }
+
     @Test fun nativeMapLoadsForecastAndObservedPlaybackWithoutAWebView() {
         val context = compose.activity
         val appearance = mutableStateOf(AppearanceConfig(mode = AppearanceMode.LIGHT))

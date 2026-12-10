@@ -170,6 +170,12 @@ internal fun RadarPlaybackPanel(
         DateTimeFormatter.ofPattern(if (remote) "EEE d MMM · HH:mm z" else "EEE d MMM · HH:mm", locale).withZone(zone)
     }
     val forecast = mode == NativeRadarMode.FORECAST
+    val availableHours = remember(forecast, frames, range, source) {
+        if (forecast && range.hours > 1 && frames.size > 1 && frames.first().source == source) {
+            Duration.between(frames.first().validTime, frames.last().validTime).toHours().toInt()
+                .takeIf { it < range.hours }
+        } else null
+    }
     // The caller's loading flag drops between its load phases; the selection the map has not drawn yet does not.
     val pending = frames.getOrNull(frameIndex)?.let { it.validTime != shownTime } == true
     val waiting = !failed && (loading || !ready || pending)
@@ -215,7 +221,7 @@ internal fun RadarPlaybackPanel(
                 IconButton(onClick = onShowKey) { Icon(Icons.Rounded.Info, stringResource(R.string.native_radar_key)) }
             }
             if (frames.size > 1) {
-                RadarTimeline(frames, frameIndex.coerceIn(0, frames.lastIndex), zone, timeFormat, onSeek)
+                RadarTimeline(frames, frameIndex.coerceIn(0, frames.lastIndex), zone, timeFormat, availableHours, onSeek)
             } else if (frames.isEmpty() && (waiting || failed)) RadarTimelinePlaceholder()
             // Forecast-only choices come first, so the mode and speed line stays put when the mode changes.
             FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -306,13 +312,14 @@ private fun RadarSourceLine(forecast: Boolean, showClouds: Boolean, source: Nati
         source == null -> stringResource(
             if (forecast && showClouds) R.string.native_radar_clouds else R.string.native_radar_precipitation)
         source == NativeRadarSource.GDPS_CLOUDS -> "${source.modelName} · ${stringResource(R.string.native_radar_clouds)} %"
+        source == NativeRadarSource.CHMI_ALADIN_CLOUDS -> "${source.modelName} · ${stringResource(R.string.native_radar_clouds)}"
         source == NativeRadarSource.CHMI_OBSERVED -> "${source.modelName} · ${stringResource(R.string.native_radar_chmi_measured_step)}"
         source == NativeRadarSource.CHMI_NOWCAST -> "${source.modelName} · ${stringResource(R.string.native_radar_chmi_forecast_step)}"
         source.accumulationHours > 0 -> "${source.modelName} · mm / ${source.accumulationHours} h"
         else -> source.modelName
     }
     FlowRow(Modifier.semantics(mergeDescendants = true) {}, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-        if (source != NativeRadarSource.CHMI_ALADIN) {
+        if (source?.isAladin != true) {
             Text(stringResource(if (forecast && source != NativeRadarSource.CHMI_NOWCAST) R.string.native_radar_kind_model
                 else R.string.native_radar_kind_radar),
                 style = style, color = color, fontWeight = FontWeight.SemiBold)
@@ -329,6 +336,7 @@ private fun RadarTimeline(
     frameIndex: Int,
     zone: ZoneId,
     timeFormat: DateTimeFormatter,
+    availableHours: Int?,
     onSeek: (Int) -> Unit,
 ) {
     val colors = MaterialTheme.colorScheme
@@ -384,6 +392,12 @@ private fun RadarTimeline(
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
             Text(edgeFormat.format(frames.first().validTime), Modifier.weight(1f).testTag("radar-range-start"),
                 style = MaterialTheme.typography.labelSmall, color = colors.onSurfaceVariant)
+            if (availableHours != null) {
+                val description = stringResource(R.string.native_radar_available_hours, availableHours)
+                Text(stringResource(R.string.native_radar_duration_hours, availableHours),
+                    modifier = Modifier.clearAndSetSemantics { contentDescription = description },
+                    style = MaterialTheme.typography.labelSmall, color = colors.onSurfaceVariant, maxLines = 1)
+            }
             Text(edgeFormat.format(frames.last().validTime), Modifier.weight(1f).testTag("radar-range-end"),
                 style = MaterialTheme.typography.labelSmall, color = colors.onSurfaceVariant, textAlign = TextAlign.End)
         }

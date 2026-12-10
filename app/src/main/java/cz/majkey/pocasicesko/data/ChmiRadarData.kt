@@ -11,16 +11,14 @@ import java.util.Base64
 import java.util.Locale
 import kotlin.math.abs
 import kotlinx.coroutines.CancellationException
-import kotlinx.coroutines.async
-import kotlinx.coroutines.coroutineScope
 import org.json.JSONObject
 
 private const val CHMI_RADAR_ROOT = "https://opendata.chmi.cz/meteorology/weather/radar/composite/"
 private const val OBSERVATIONS = CHMI_RADAR_ROOT + "pseudocappi2km/png/"
 private const val NOWCASTS = CHMI_RADAR_ROOT + "fct_pseudocappi2km/png/"
 internal const val CHMI_RADAR_LEGEND = "https://opendata.chmi.cz/meteorology/weather/radar/scl/scl-dbz-mmh.png"
-private const val ALADIN_INDEX = "https://data-provider.chmi.cz/api/map/init/pocasi.srazky"
-private const val ALADIN_IMAGES = "https://data-provider.chmi.cz/api/data/forecast/aladin/srazky/"
+private const val ALADIN_INDEX = "https://data-provider.chmi.cz/api/map/init/pocasi."
+private const val ALADIN_IMAGES = "https://data-provider.chmi.cz/api/data/forecast/aladin/"
 private const val INDEX_BYTES = 512 * 1024
 private const val IMAGE_BYTES = 256 * 1024
 private const val TAR_BYTES = 2 * 1024 * 1024
@@ -48,7 +46,7 @@ internal class ChmiRadarData(private val fetch: suspend (String, Int) -> ByteArr
     // Keep the preceding run available while the renderer switches to the newest one.
     private val nowcasts = LinkedHashMap<Instant, Map<Instant, ByteArray>>()
     private var latestObservation: Pair<Instant, ByteArray>? = null
-    private var aladinEndpoints = emptyMap<NativeRadarFrame, ByteArray>()
+    private val firstAladinImages = mutableMapOf<NativeRadarSource, Pair<NativeRadarFrame, ByteArray>>()
 
     suspend fun observations(now: Instant): NativeRadarSnapshot {
         val frames = chmiObservationTimes(fetch(OBSERVATIONS, INDEX_BYTES).decodeToString(), now)
@@ -90,15 +88,14 @@ internal class ChmiRadarData(private val fetch: suspend (String, Int) -> ByteArr
         throw IOException("No complete recent ČHMÚ nowcast.")
     }
 
-    suspend fun aladinDay(now: Instant): NativeRadarSnapshot = coroutineScope {
-        val snapshot = parseChmiAladinDay(fetch(ALADIN_INDEX, 64 * 1024).decodeToString(), now)
+    suspend fun aladinForecast(source: NativeRadarSource, now: Instant): NativeRadarSnapshot {
+        val index = fetch(ALADIN_INDEX + aladinLayer(source), 64 * 1024).decodeToString()
+        val snapshot = parseChmiAladinForecast(index, now, source)
         val first = snapshot.frames.first()
-        val last = snapshot.frames.last()
-        val start = async { frameBytes(first) }
-        val end = frameBytes(last)
-        val beginning = start.await()
-        synchronized(this@ChmiRadarData) { aladinEndpoints = mapOf(first to beginning, last to end) }
-        snapshot
+        val image = frameBytes(first)
+        // A late image at the end of the run must not suppress the usable forecast.
+        synchronized(this) { firstAladinImages[source] = first to image }
+        return snapshot
     }
 
     suspend fun frameBytes(frame: NativeRadarFrame): ByteArray = when (frame.source) {
@@ -108,12 +105,15 @@ internal class ChmiRadarData(private val fetch: suspend (String, Int) -> ByteArr
         )
         NativeRadarSource.CHMI_NOWCAST -> synchronized(nowcasts) { nowcasts[frame.run]?.get(frame.validTime) }
             ?: throw IOException("The ČHMÚ nowcast frame has expired.")
-        NativeRadarSource.CHMI_ALADIN -> synchronized(this) { aladinEndpoints[frame] } ?: aladinBytes(frame.validTime)
+        NativeRadarSource.CHMI_ALADIN, NativeRadarSource.CHMI_ALADIN_CLOUDS ->
+            synchronized(this) { firstAladinImages[frame.source]?.takeIf { it.first == frame }?.second }
+                ?: aladinBytes(frame)
         else -> error("Expected a ČHMÚ frame.")
     }
 
-    private suspend fun aladinBytes(time: Instant): ByteArray {
-        val data = JSONObject(fetch(ALADIN_IMAGES + aladinFormat.format(time), 512 * 1024).decodeToString()).getString("img")
+    private suspend fun aladinBytes(frame: NativeRadarFrame): ByteArray {
+        val url = "$ALADIN_IMAGES${aladinLayer(frame.source)}/${aladinFormat.format(frame.validTime)}"
+        val data = JSONObject(fetch(url, 512 * 1024).decodeToString()).getString("img")
         val prefix = "data:image/png;base64,"
         require(data.startsWith(prefix))
         return Base64.getDecoder().decode(data.removePrefix(prefix)).also { requireChmiPng(it, ALADIN_WIDTH, ALADIN_HEIGHT) }
@@ -129,15 +129,21 @@ internal fun chmiRadarDataPixel(x: Int, y: Int, color: Int): Int {
 internal fun CzechLocation.chmiRadarCandidate(): Boolean = isInCzechia() ||
     (countryCode.isNullOrBlank() && latitude in 48.45..51.2 && longitude in 11.9..19.0)
 
-/** Use the first 25 actual hourly model images, including both endpoints of the next 24 hours. */
-internal fun parseChmiAladinDay(json: String, now: Instant): NativeRadarSnapshot {
+private fun aladinLayer(source: NativeRadarSource): String = when (source) {
+    NativeRadarSource.CHMI_ALADIN -> "srazky"
+    NativeRadarSource.CHMI_ALADIN_CLOUDS -> "oblacnost"
+    else -> error("Expected a ČHMÚ ALADIN product.")
+}
+
+internal fun parseChmiAladinForecast(json: String, now: Instant, source: NativeRadarSource): NativeRadarSnapshot {
     val config = JSONObject(json)
-    require(config.getString("id") == "pocasi.srazky")
+    val layerId = aladinLayer(source)
+    require(config.getString("id") == "pocasi.$layerId")
     fun JSONObject.objects(key: String): List<JSONObject> = getJSONArray(key).let { array ->
         (0 until array.length()).map(array::getJSONObject)
     }
-    val layer = config.objects("layers").single { it.getString("id") == "srazky" }
-    require(layer.getString("dataRefBase") == ALADIN_IMAGES && layer.getString("type") == "image" &&
+    val layer = config.objects("layers").single { it.getString("id") == layerId }
+    require(layer.getString("dataRefBase") == "$ALADIN_IMAGES$layerId/" && layer.getString("type") == "image" &&
         layer.getString("projection") == "EPSG:3857")
     val coverage = config.objects("boundingBoxes").single { it.getString("id") == layer.getString("boundingBox") }
     require(listOf(
@@ -149,11 +155,12 @@ internal fun parseChmiAladinDay(json: String, now: Instant): NativeRadarSnapshot
     require(run <= now && run >= now.minusSeconds(12 * 3600) && run.epochSecond % 21600L == 0L)
     val times = layer.objects("dataParts").map {
         LocalDateTime.parse(it.getString("dataRef"), aladinFormat).toInstant(ZoneOffset.UTC)
-    }.filter { it > now }.take(25)
-    require(times.size == 25 && times.first() <= now.plusSeconds(3600) &&
+    }.filter { it > now }
+    require(times.size in 2..72 && times.first() <= now.plusSeconds(3600) &&
+        times.last() <= run.plusSeconds(72 * 3600) &&
         times.zipWithNext().all { (from, to) -> to == from.plusSeconds(3600) })
-    return NativeRadarSnapshot(NativeRadarMode.FORECAST, NativeRadarSource.CHMI_ALADIN,
-        times.map { NativeRadarFrame(it, run, NativeRadarSource.CHMI_ALADIN) }, chmiRadarCoverage, now)
+    return NativeRadarSnapshot(NativeRadarMode.FORECAST, source,
+        times.map { NativeRadarFrame(it, run, source) }, chmiRadarCoverage, now)
 }
 
 internal fun chmiObservationTimes(index: String, now: Instant): List<Instant> =

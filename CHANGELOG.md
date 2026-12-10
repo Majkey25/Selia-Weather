@@ -1,5 +1,11 @@
 # Changelog
 
+## [0.7.42] - 2026-12-10
+
+- Use hourly ČHMÚ ALADIN precipitation and cloud images for Czech forecast maps. Show the available duration when it is shorter than the selected window.
+- Recover from slow forecast sources and missing or unreadable images across playback ranges.
+- Smooth transitions between hourly images and keep the timeline in step with the map.
+
 ## [0.7.41] - 2026-12-10
 
 - Prepare radar frames before their playback step, keep the current image visible during loading, and reduce flashes in the radar map and controls.

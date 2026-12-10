@@ -12,4 +12,6 @@
     <string name="native_radar_chmi_observed_note">Mesures radar du ČHMÚ toutes les cinq minutes. Les légendes et bordures de l’image ont été retirées. En dehors de la zone couverte, les données radar sont absentes.</string>
     <string name="native_radar_chmi_nowcast_note">Le ČHMÚ extrapole le déplacement des échos radar jusqu’à une heure, avec une image toutes les dix minutes. Les légendes et bordures ont été retirées. En dehors de la zone couverte, les données radar sont absentes.</string>
     <string name="native_radar_chmi_aladin_note">Cumuls horaires de précipitations du modèle ALADIN du ČHMÚ. Chaque image couvre l’heure qui se termine à l’heure affichée. Le lien du ČHMÚ mène à l’échelle de couleurs.</string>
+    <string name="native_radar_available_hours">%1$d h disponibles</string>
+    <string name="native_radar_chmi_aladin_clouds_note">Nébulosité horaire du modèle ALADIN du ČHMÚ. L’échelle de couleurs du ČHMÚ indique la couverture en huitièmes du ciel.</string>
 </resources>

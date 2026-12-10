@@ -12,4 +12,6 @@
     <string name="native_radar_chmi_observed_note">Mediciones de radar del ČHMÚ cada cinco minutos. Se han eliminado los rótulos y marcos de la imagen. Fuera de la cobertura no hay datos de radar.</string>
     <string name="native_radar_chmi_nowcast_note">El ČHMÚ extrapola el movimiento de los ecos del radar hasta una hora, con imágenes cada diez minutos. Se han eliminado los rótulos y marcos. Fuera de la cobertura no hay datos de radar.</string>
     <string name="native_radar_chmi_aladin_note">Totales horarios de precipitación del modelo ALADIN del ČHMÚ. Cada imagen muestra la hora que termina en el tiempo indicado. La escala de colores está en el enlace del ČHMÚ.</string>
+    <string name="native_radar_available_hours">%1$d h disponibles</string>
+    <string name="native_radar_chmi_aladin_clouds_note">Nubosidad horaria del modelo ALADIN del ČHMÚ. La escala de colores del ČHMÚ indica la cobertura en octavos del cielo.</string>
 </resources>

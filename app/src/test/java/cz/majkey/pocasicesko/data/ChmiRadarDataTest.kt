@@ -107,7 +107,8 @@ class ChmiRadarDataTest {
     }
 
     @Test fun aladinUsesExactHourlyMapsAndRejectsAnAdvertisedGapOrChangedExtent() {
-        val dataRefs = (12..23).map { "20261210${it}00" } + (0..23).map { "20261211${"%02d".format(Locale.ROOT, it)}00" }
+        val start = Instant.parse("2026-12-10T12:00:00Z")
+        val dataRefs = (0..72).map { format.format(start.plusSeconds(it * 3600L)).replace(".", "") }
         val config = """
             {"id":"pocasi.srazky",
              "timelines":[{"id":"hourly","startTime":"2026-12-10T12:00:00Z"}],
@@ -116,16 +117,21 @@ class ChmiRadarDataTest {
                  "boundingBox":"main","dataRefBase":"https://data-provider.chmi.cz/api/data/forecast/aladin/srazky/",
                  "dataParts":[${dataRefs.joinToString(",") { """{"dataRef":"$it"}""" }}]}]}
         """.trimIndent()
-        val forecast = parseChmiAladinDay(config, now)
+        val forecast = parseChmiAladinForecast(config, now, NativeRadarSource.CHMI_ALADIN)
         assertEquals(NativeRadarSource.CHMI_ALADIN, forecast.source)
-        assertEquals(25, forecast.frames.size)
+        assertEquals(68, forecast.frames.size)
         assertEquals(Instant.parse("2026-12-10T17:00:00Z"), forecast.frames.first().validTime)
-        assertEquals(Instant.parse("2026-12-11T17:00:00Z"), forecast.horizon)
+        assertEquals(Instant.parse("2026-12-13T12:00:00Z"), forecast.horizon)
+        val clouds = parseChmiAladinForecast(
+            config.replace("srazky", "oblacnost"), now, NativeRadarSource.CHMI_ALADIN_CLOUDS,
+        )
+        assertEquals(0, clouds.source.accumulationHours)
+        assertEquals(forecast.frames.map { it.validTime }, clouds.frames.map { it.validTime })
         assertThrows(IllegalArgumentException::class.java) {
-            parseChmiAladinDay(config.replace("""{"dataRef":"202612101800"},""", ""), now)
+            parseChmiAladinForecast(config.replace("""{"dataRef":"202612101800"},""", ""), now, forecast.source)
         }
         assertThrows(IllegalArgumentException::class.java) {
-            parseChmiAladinDay(config.replace("48.047", "47.047"), now)
+            parseChmiAladinForecast(config.replace("48.047", "47.047"), now, forecast.source)
         }
     }
 

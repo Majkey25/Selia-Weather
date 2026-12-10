@@ -32,6 +32,7 @@ import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.suspendCancellableCoroutine
+import kotlinx.coroutines.selects.select
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
 import org.json.JSONObject
@@ -57,10 +58,12 @@ enum class NativeRadarSource(
     RAINVIEWER("RainViewer", "RainViewer", 0, "", ""),
     CHMI_OBSERVED("ČHMÚ · CC BY 4.0", "ČHMÚ", 0, "", ""),
     CHMI_NOWCAST("ČHMÚ · CC BY 4.0", "ČHMÚ COTREC", 0, "", ""),
-    CHMI_ALADIN("ČHMÚ · CC BY 4.0", "ČHMÚ ALADIN", 1, "", "");
+    CHMI_ALADIN("ČHMÚ · CC BY 4.0", "ČHMÚ ALADIN", 1, "", ""),
+    CHMI_ALADIN_CLOUDS("ČHMÚ · CC BY 4.0", "ČHMÚ ALADIN", 0, "", "");
 
     internal val isGeomet: Boolean get() = this == GDPS || this == GDPS_HOURLY || this == GDPS_CLOUDS
-    internal val isChmi: Boolean get() = this == CHMI_OBSERVED || this == CHMI_NOWCAST || this == CHMI_ALADIN
+    internal val isAladin: Boolean get() = this == CHMI_ALADIN || this == CHMI_ALADIN_CLOUDS
+    internal val isChmi: Boolean get() = this == CHMI_OBSERVED || this == CHMI_NOWCAST || isAladin
     internal val isObserved: Boolean get() = this == RAINVIEWER || this == CHMI_OBSERVED
 }
 
@@ -132,6 +135,7 @@ class NativeRadarData internal constructor(
         forecastSource: NativeRadarSource = NativeRadarSource.GDPS,
         czechObservations: Boolean = false,
         preferHourlyDay: Boolean = false,
+        czechFallbackForMax: Boolean = false,
     ): NativeRadarResult {
         require(forecastSource.isGeomet || forecastSource.isChmi && !forecastSource.isObserved)
         currentCoroutineContext().ensureActive()
@@ -139,46 +143,31 @@ class NativeRadarData internal constructor(
         return try {
             withTimeoutOrNull(fetchTimeoutMillis) {
                 if (mode == NativeRadarMode.OBSERVED && czechObservations) {
-                    val observations = try {
-                        withTimeoutOrNull(2_500) { chmi.observations(now) }
-                    } catch (error: Exception) {
-                        if (error is CancellationException) throw error
-                        null
-                    }
+                    val observations = attempt(2_500) { chmi.observations(now) }
                     if (observations != null) return@withTimeoutOrNull NativeRadarResult.Success(observations)
                 }
                 if (source == NativeRadarSource.CHMI_NOWCAST) {
                     return@withTimeoutOrNull NativeRadarResult.Success(chmi.nowcast(now))
                 }
-                if (source == NativeRadarSource.CHMI_ALADIN) {
-                    val aladin = try {
-                        withTimeoutOrNull(2_500) { chmi.aladinDay(now) }
-                    } catch (error: Exception) {
-                        currentCoroutineContext().ensureActive()
-                        if (error is CancellationException && error !is TimeoutCancellationException) throw error
-                        null
-                    }
+                if (czechFallbackForMax && source in listOf(NativeRadarSource.GDPS, NativeRadarSource.GDPS_CLOUDS)) {
+                    val clouds = source == NativeRadarSource.GDPS_CLOUDS
+                    val global = if (clouds) attempt(3_500) { load(source, now, ::probe) } else fullForecast(now)
+                    val local = if (clouds) NativeRadarSource.CHMI_ALADIN_CLOUDS else NativeRadarSource.CHMI_ALADIN
+                    val forecast = global ?: attempt(2_500) { chmi.aladinForecast(local, now) }
+                    if (forecast != null) return@withTimeoutOrNull NativeRadarResult.Success(forecast)
+                }
+                if (source.isAladin) {
+                    val aladin = attempt(2_500) { chmi.aladinForecast(source, now) }
                     if (aladin != null) return@withTimeoutOrNull NativeRadarResult.Success(aladin)
-                    source = NativeRadarSource.GDPS_HOURLY
+                    source = if (source == NativeRadarSource.CHMI_ALADIN_CLOUDS) NativeRadarSource.GDPS_CLOUDS
+                        else NativeRadarSource.GDPS_HOURLY
                 }
                 if (source == NativeRadarSource.GDPS_HOURLY) {
                     // Leave time for the established forecast sources if hourly data is unavailable.
-                    val hourly = try {
-                        withTimeoutOrNull(7_500) { load(NativeRadarSource.GDPS_HOURLY, now, ::probe) }
-                    } catch (error: Exception) {
-                        currentCoroutineContext().ensureActive()
-                        if (error is CancellationException && error !is TimeoutCancellationException) throw error
-                        null
-                    }
+                    val hourly = attempt(7_500) { load(NativeRadarSource.GDPS_HOURLY, now, ::probe) }
                     if (hourly != null) return@withTimeoutOrNull NativeRadarResult.Success(hourly)
                     if (preferHourlyDay && EUROPE_BOUNDS.contains(viewport)) {
-                        val regional = try {
-                            withTimeoutOrNull(4_000) { load(NativeRadarSource.EUROPE, now, ::probe) }
-                        } catch (error: Exception) {
-                            currentCoroutineContext().ensureActive()
-                            if (error is CancellationException && error !is TimeoutCancellationException) throw error
-                            null
-                        }
+                        val regional = attempt(4_000) { load(NativeRadarSource.EUROPE, now, ::probe) }
                         if (regional != null && regional.coverage?.contains(viewport) == true &&
                             regional.frames.take(25).let { day ->
                                 day.size == 25 && day.zipWithNext().all { (first, next) ->
@@ -193,17 +182,16 @@ class NativeRadarData internal constructor(
                     requireAvailable(probesRemaining.getAndDecrement() > 0)
                     return probe(frame)
                 }
-                var snapshot = try {
-                    load(source, now, ::verify)
-                } catch (error: Exception) {
-                    currentCoroutineContext().ensureActive()
-                    if (source != NativeRadarSource.GDPS || error is CancellationException && error !is TimeoutCancellationException) throw error
+                val snapshot = if (source != NativeRadarSource.GDPS) load(source, now, ::verify)
+                else attempt(7_500) { load(NativeRadarSource.GDPS, now, ::verify) } ?: run {
                     source = sourceFor(viewport)
-                    load(source, now, ::verify)
-                }
-                if (source == NativeRadarSource.EUROPE && snapshot.coverage?.contains(viewport) != true) {
-                    source = NativeRadarSource.GLOBAL
-                    snapshot = load(source, now, ::verify)
+                    if (source == NativeRadarSource.EUROPE) {
+                        val regional = attempt(4_000) { load(NativeRadarSource.EUROPE, now, ::verify) }
+                        if (regional?.coverage?.contains(viewport) == true) return@run regional
+                        requireAvailable(probesRemaining.get() > 0)
+                        source = NativeRadarSource.GLOBAL
+                    }
+                    load(NativeRadarSource.GLOBAL, now, ::verify)
                 }
                 NativeRadarResult.Success(snapshot)
             } ?: NativeRadarResult.Failure(source, NativeRadarFailure.NETWORK, "Radar update timed out.")
@@ -221,6 +209,29 @@ class NativeRadarData internal constructor(
         } catch (error: Exception) {
             currentCoroutineContext().ensureActive()
             NativeRadarResult.Failure(source, NativeRadarFailure.INVALID_METADATA, error.message.orEmpty())
+        }
+    }
+
+    private suspend fun attempt(timeoutMillis: Long, read: suspend () -> NativeRadarSnapshot): NativeRadarSnapshot? =
+        try {
+            withTimeoutOrNull(timeoutMillis) { read() }
+        } catch (error: Exception) {
+            currentCoroutineContext().ensureActive()
+            if (error is CancellationException && error !is TimeoutCancellationException) throw error
+            null
+        }
+
+    private suspend fun fullForecast(now: Instant): NativeRadarSnapshot? = coroutineScope {
+        val gdps = async { attempt(3_500) { load(NativeRadarSource.GDPS, now, ::probe) } }
+        val icon = async { attempt(3_500) { load(NativeRadarSource.GLOBAL, now, ::probe) } }
+        try {
+            select {
+                gdps.onAwait { it ?: icon.await() }
+                icon.onAwait { it ?: gdps.await() }
+            }
+        } finally {
+            gdps.cancel()
+            icon.cancel()
         }
     }
 

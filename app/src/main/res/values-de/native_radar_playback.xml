@@ -3,6 +3,13 @@
     <string name="native_radar_kind_model">Modell</string>
     <string name="native_radar_window_max">Max</string>
     <string name="native_radar_window_hours_a11y">Nächste %1$d Stunden</string>
-    <string name="native_radar_smoothed_a11y">Bewegung zwischen Zeiten der Quelle geglättet</string>
-    <string name="native_radar_smoothing_note">Markierungen auf der Zeitleiste sind die Zeiten, die die Quelle liefert. Beim Abspielen blendet die Karte benachbarte Zeiten ineinander, damit die Bewegung flüssig wirkt. Das Zeichen ≈ kennzeichnet ein geschätztes Bild zwischen zwei Modellzeitpunkten.</string>
+    <string name="native_radar_smoothed_a11y">Die Wiedergabe verwendet geschätzte Übergänge</string>
+    <string name="native_radar_smoothing_note">Die Zeitleiste zeigt Modellzeitpunkte. Das Zeichen ≈ zeigt an, dass die Wiedergabe geschätzte Übergänge verwendet.</string>
+    <string name="native_radar_chmi_nowcast_a11y">Nächste Stunde · Radarvorhersage des ČHMÚ</string>
+    <string name="native_radar_chmi_measured_step">Messung alle 5 Min.</string>
+    <string name="native_radar_chmi_forecast_step">Radarvorhersage alle 10 Min.</string>
+    <string name="native_radar_some_frames_missing">Einige Vorhersagebilder waren nicht verfügbar.</string>
+    <string name="native_radar_chmi_observed_note">Radarmessungen des ČHMÚ im Fünfminutentakt. Beschriftungen und Rahmen wurden entfernt. Außerhalb der Abdeckung liegen keine Radardaten vor.</string>
+    <string name="native_radar_chmi_nowcast_note">ČHMÚ berechnet die Bewegung der Radarechos bis zu einer Stunde im Voraus, mit Bildern alle zehn Minuten. Beschriftungen und Rahmen wurden entfernt. Außerhalb der Abdeckung liegen keine Radardaten vor.</string>
+    <string name="native_radar_chmi_aladin_note">Stündliche Niederschlagssummen aus dem ALADIN-Modell des ČHMÚ. Jedes Bild zeigt die Stunde bis zur angezeigten Zeit. Die Farbskala steht im ČHMÚ-Link unten.</string>
 </resources>

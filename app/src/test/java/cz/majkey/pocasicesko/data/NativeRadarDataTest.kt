@@ -16,6 +16,7 @@ import kotlinx.coroutines.withTimeout
 import org.json.JSONArray
 import org.json.JSONObject
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertThrows
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -172,6 +173,42 @@ class NativeRadarDataTest {
     }
 
     @Test
+    fun hourlyGeometChecksBothEndpointsWithoutWaitingForEitherOne() = runBlocking<Unit> {
+        val source = NativeRadarSource.GDPS_HOURLY
+        val modelRun = run.minusSeconds(21600)
+        val metadata = geometCapabilities(modelRun, (1..84).map { modelRun.plusSeconds(it * 3600L) }, source)
+        val frames = parseNativeRadarForecast(metadata, source, now).frames
+        val firstValidTime = "time=${frames.first().validTime}&"
+        val firstStarted = CompletableDeferred<Unit>()
+        val lastStarted = CompletableDeferred<Unit>()
+        val provider = NativeRadarData(fetchTimeoutMillis = 1_000) { url, _ ->
+            if (url.contains("GetCapabilities")) return@NativeRadarData metadata.toByteArray()
+            val isFirst = URLDecoder.decode(url, "UTF-8").contains(firstValidTime)
+            if (isFirst) {
+                firstStarted.complete(Unit)
+                lastStarted.await()
+            } else {
+                lastStarted.complete(Unit)
+                firstStarted.await()
+            }
+            PNG
+        }
+        val result = provider.fetch(NativeRadarMode.FORECAST, prague, now, source)
+        assertEquals(frames, (result as NativeRadarResult.Success).snapshot.frames)
+    }
+
+    @Test
+    fun keepsAValidDisplayedForecastWhenMetadataRefreshIsDue() {
+        val source = NativeRadarSource.GDPS_HOURLY
+        val modelRun = run.minusSeconds(21600)
+        val metadata = geometCapabilities(modelRun, (1..84).map { modelRun.plusSeconds(it * 3600L) }, source)
+        val displayed = parseNativeRadarForecast(metadata, source, now)
+        assertTrue(displayed.canKeepForecastAt(now.plusSeconds(601), prague))
+        assertFalse(displayed.canKeepForecastAt(modelRun.plusSeconds(18 * 3600L + 1), prague))
+        assertFalse(displayed.copy(coverage = prague).canKeepForecastAt(now.plusSeconds(601), japan))
+    }
+
+    @Test
     fun detailedGeometLayersKeepPublishedTimesAndSeparateCloudsFromPrecipitation() {
         val modelRun = run.minusSeconds(21600)
         val hourly = (1..84).map { modelRun.plusSeconds(it * 3600L) }
@@ -302,6 +339,30 @@ class NativeRadarDataTest {
         assertEquals(2, requests)
         assertTrue(probeCanceled)
         assertTrue(currentCoroutineContext().isActive)
+    }
+
+    @Test
+    fun dayForecastFallsBackToACompleteHourlyRegionalRunOnlyWhereItCoversTheMap() = runBlocking {
+        val provider = NativeRadarData { url, _ ->
+            when {
+                url.contains(NativeRadarSource.GDPS_HOURLY.layer) -> throw IOException("Hourly GDPS unavailable.")
+                url.contains("GetCapabilities") && url.contains(NativeRadarSource.EUROPE.layer) ->
+                    capabilities(NativeRadarSource.EUROPE).toByteArray()
+                url.contains("GetCapabilities") -> geometCapabilities().toByteArray()
+                else -> PNG
+            }
+        }
+        val europe = provider.fetch(NativeRadarMode.FORECAST, prague, now, NativeRadarSource.GDPS_HOURLY,
+            preferHourlyDay = true) as NativeRadarResult.Success
+        assertEquals(NativeRadarSource.EUROPE, europe.snapshot.source)
+        assertEquals((0..24).map { europe.snapshot.frames.first().validTime.plusSeconds(it * 3600L) },
+            europe.snapshot.frames.take(25).map { it.validTime })
+        val outside = provider.fetch(NativeRadarMode.FORECAST, japan, now, NativeRadarSource.GDPS_HOURLY,
+            preferHourlyDay = true) as NativeRadarResult.Success
+        assertEquals(NativeRadarSource.GDPS, outside.snapshot.source)
+        val short = provider.fetch(NativeRadarMode.FORECAST, prague, now, NativeRadarSource.GDPS_HOURLY)
+            as NativeRadarResult.Success
+        assertEquals(NativeRadarSource.GDPS, short.snapshot.source)
     }
 
     @Test

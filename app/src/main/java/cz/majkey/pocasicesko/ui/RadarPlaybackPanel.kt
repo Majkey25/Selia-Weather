@@ -1,6 +1,10 @@
 package cz.majkey.pocasicesko.ui
 
+import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
@@ -52,12 +56,14 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.geometry.CornerRadius
@@ -92,11 +98,17 @@ import java.time.LocalTime
 import java.time.ZoneId
 import java.time.format.DateTimeFormatter
 import kotlin.math.roundToInt
+import kotlinx.coroutines.delay
 
 private val RadarControlHeight = 48.dp
 private val RadarTimelineHeight = 28.dp
 // The slider keeps a 48 dp touch target around a 28 dp drawing, so the end labels can sit closer to it.
 private val RadarTimelineLabelOverlap = (-8).dp
+// Over a drawn frame, a wait is reported only once it is long enough to notice, and then long enough to read.
+private const val RADAR_SPINNER_DELAY_MILLIS = 400L
+private const val RADAR_SPINNER_LINGER_MILLIS = 400L
+// Covers the source frame held between two estimated steps at the faster playback speeds.
+private const val RADAR_SMOOTHED_LINGER_MILLIS = 600L
 
 /** Weather minutes per second offered for a time window. The current value is always offered. */
 internal fun radarSpeedOptions(mode: NativeRadarMode, range: RadarForecastRange, current: Int): List<Int> {
@@ -105,6 +117,7 @@ internal fun radarSpeedOptions(mode: NativeRadarMode, range: RadarForecastRange,
         RadarForecastRange.DAY -> listOf(10, 30, 60, 120, 180)
         RadarForecastRange.THREE_DAYS -> listOf(60, 180, 360, 720)
         RadarForecastRange.FULL -> listOf(180, 360, 720)
+        RadarForecastRange.NOWCAST -> listOf(5, 10, 20)
     }
     return (base + current).distinct().sorted()
 }
@@ -115,6 +128,10 @@ internal fun radarSpeedOptions(mode: NativeRadarMode, range: RadarForecastRange,
  * [frames] is the selected time window and [frameIndex] its selected frame. [shownTime] is the valid time of the
  * source frame on the map. While [smoothed] is true the map shows a display-only blend that starts at that
  * frame, so the readout and the timeline keep to source times and a short marker names the blend.
+ *
+ * The panel waits while [loading] is set, the map is not [ready], or the map does not show the selected frame yet.
+ * An empty map reports that at once; over a drawn frame only a wait of [RADAR_SPINNER_DELAY_MILLIS] does, so
+ * cached frames and quick refreshes never flash the spinner. Loading keeps the panel height.
  */
 @Composable
 internal fun RadarPlaybackPanel(
@@ -141,6 +158,8 @@ internal fun RadarPlaybackPanel(
     onShowKey: () -> Unit,
     modifier: Modifier = Modifier,
     smoothed: Boolean = false,
+    offerNowcast: Boolean = false,
+    skippedFrames: Boolean = false,
 ) {
     val colors = MaterialTheme.colorScheme
     val locale = LocalConfiguration.current.locales[0]
@@ -151,7 +170,9 @@ internal fun RadarPlaybackPanel(
         DateTimeFormatter.ofPattern(if (remote) "EEE d MMM · HH:mm z" else "EEE d MMM · HH:mm", locale).withZone(zone)
     }
     val forecast = mode == NativeRadarMode.FORECAST
-    val busy = !failed && (loading || !ready)
+    // The caller's loading flag drops between its load phases; the selection the map has not drawn yet does not.
+    val pending = frames.getOrNull(frameIndex)?.let { it.validTime != shownTime } == true
+    val waiting = !failed && (loading || !ready || pending)
     Surface(modifier, shape = RoundedCornerShape(24.dp), color = colors.surface,
         border = BorderStroke(1.dp, colors.outlineVariant)) {
         Column(Modifier.verticalScroll(rememberScrollState()).padding(horizontal = 12.dp, vertical = 8.dp)) {
@@ -164,37 +185,47 @@ internal fun RadarPlaybackPanel(
                         Icon(if (playing) Icons.Rounded.Pause else Icons.Rounded.PlayArrow,
                             stringResource(if (playing) R.string.native_radar_pause else R.string.native_radar_play))
                     }
-                    if (busy) {
-                        val loadingLabel = stringResource(R.string.native_radar_loading)
-                        CircularProgressIndicator(Modifier.size(RadarControlHeight)
-                            .semantics { contentDescription = loadingLabel }, strokeWidth = 2.dp)
-                    }
+                    RadarSpinner(rememberSteady(waiting, if (shownTime == null) 0L else RADAR_SPINNER_DELAY_MILLIS,
+                        RADAR_SPINNER_LINGER_MILLIS))
                 }
                 Column(Modifier.weight(1f)) {
-                    Text(shownTime?.let { timeFormat.format(it) } ?: stringResource(
-                        if (busy) R.string.native_radar_loading else R.string.native_radar_select_time),
-                        modifier = Modifier.testTag("radar-frame-time"),
-                        style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold)
+                    RadarReadout(shownTime?.let { timeFormat.format(it) } ?: stringResource(when {
+                        waiting -> R.string.native_radar_loading
+                        failed && frames.isEmpty() -> R.string.radar_unavailable
+                        else -> R.string.native_radar_select_time
+                    }), frames, zone, timeFormat)
                     if (failed) {
                         Text(stringResource(R.string.native_radar_failed), style = MaterialTheme.typography.bodySmall,
                             color = colors.error, modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite })
-                    } else RadarSourceLine(forecast, showClouds, source)
+                    } else {
+                        RadarSourceLine(source?.let { !it.isObserved } ?: forecast, showClouds, source)
+                        if (skippedFrames) Text(stringResource(R.string.native_radar_some_frames_missing),
+                            style = MaterialTheme.typography.bodySmall, color = colors.onSurfaceVariant)
+                    }
                 }
                 if (forecast) {
                     val spoken = AnnotatedString(stringResource(R.string.native_radar_smoothed_a11y))
+                    // Playback alternates source frames and estimates every step; the marker must not blink with it.
+                    val marked = rememberSteady(smoothed, 0L, if (playing) RADAR_SMOOTHED_LINGER_MILLIS else 0L)
+                    val markAlpha by animateFloatAsState(if (marked) 1f else 0f, label = "radar-smoothed")
                     Text("≈", style = MaterialTheme.typography.titleMedium,
-                        color = colors.onSurfaceVariant.copy(alpha = if (smoothed) 1f else 0f),
-                        modifier = Modifier.clearAndSetSemantics { if (smoothed) text = spoken })
+                        color = colors.onSurfaceVariant.copy(alpha = markAlpha),
+                        modifier = Modifier.clearAndSetSemantics { if (marked) text = spoken })
                 }
                 IconButton(onClick = onShowKey) { Icon(Icons.Rounded.Info, stringResource(R.string.native_radar_key)) }
             }
-            if (frames.size > 1) RadarTimeline(frames, frameIndex.coerceIn(0, frames.lastIndex), zone, timeFormat, onSeek)
+            if (frames.size > 1) {
+                RadarTimeline(frames, frameIndex.coerceIn(0, frames.lastIndex), zone, timeFormat, onSeek)
+            } else if (frames.isEmpty() && (waiting || failed)) RadarTimelinePlaceholder()
             // Forecast-only choices come first, so the mode and speed line stays put when the mode changes.
             FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 if (forecast) {
-                    RadarChoiceRow(RadarForecastRange.entries, range, onRange, Modifier.weight(1f), fill = true,
+                    val ranges = RadarForecastRange.entries.dropLast(1)
+                    RadarChoiceRow(if (offerNowcast) listOf(RadarForecastRange.NOWCAST) + ranges else ranges,
+                        range, onRange, Modifier.weight(1f), fill = true,
                         description = {
                             if (it == RadarForecastRange.FULL) stringResource(R.string.native_radar_full_range)
+                            else if (it == RadarForecastRange.NOWCAST) stringResource(R.string.native_radar_chmi_nowcast_a11y)
                             else stringResource(R.string.native_radar_window_hours_a11y, it.hours)
                         }) {
                         // A no-break space keeps "24 h" whole, so a tight line wraps the controls, not the label.
@@ -219,6 +250,53 @@ internal fun RadarPlaybackPanel(
     }
 }
 
+/**
+ * [active] without its short blips: it turns on after [onDelayMillis] of continuous activity and off after
+ * [offDelayMillis] of continuous inactivity.
+ */
+@Composable
+private fun rememberSteady(active: Boolean, onDelayMillis: Long, offDelayMillis: Long): Boolean {
+    var steady by remember { mutableStateOf(active && onDelayMillis == 0L) }
+    LaunchedEffect(active, onDelayMillis, offDelayMillis) {
+        if (steady != active) {
+            delay(if (active) onDelayMillis else offDelayMillis)
+            steady = active
+        }
+    }
+    return steady
+}
+
+/** Progress ring around the transport button. It never changes the layout. */
+@Composable
+private fun RadarSpinner(visible: Boolean) {
+    val label = stringResource(R.string.native_radar_loading)
+    AnimatedVisibility(visible, enter = fadeIn(), exit = fadeOut()) {
+        CircularProgressIndicator(Modifier.size(RadarControlHeight).semantics { contentDescription = label },
+            strokeWidth = 2.dp)
+    }
+}
+
+/**
+ * The time or status above the source line. It reserves the tallest readout of the window, so a date that wraps
+ * at a larger text size cannot change the panel height from one frame to the next.
+ */
+@Composable
+private fun RadarReadout(text: String, frames: List<NativeRadarFrame>, zone: ZoneId, timeFormat: DateTimeFormatter) {
+    // Tabular digits give every time of a day the same width, so one sample per local day is enough.
+    val style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.SemiBold,
+        fontFeatureSettings = "tnum")
+    val samples = remember(frames, zone, timeFormat) {
+        frames.distinctBy {
+            val localTime = it.validTime.atZone(zone)
+            localTime.toLocalDate() to localTime.offset
+        }.map { timeFormat.format(it.validTime) }
+    }
+    Box {
+        samples.forEach { Text(it, Modifier.alpha(0f).clearAndSetSemantics {}, style = style) }
+        Text(text, Modifier.testTag("radar-frame-time"), style = style)
+    }
+}
+
 /** Identifies the map product and its units. */
 @Composable
 private fun RadarSourceLine(forecast: Boolean, showClouds: Boolean, source: NativeRadarSource?) {
@@ -228,12 +306,17 @@ private fun RadarSourceLine(forecast: Boolean, showClouds: Boolean, source: Nati
         source == null -> stringResource(
             if (forecast && showClouds) R.string.native_radar_clouds else R.string.native_radar_precipitation)
         source == NativeRadarSource.GDPS_CLOUDS -> "${source.modelName} · ${stringResource(R.string.native_radar_clouds)} %"
+        source == NativeRadarSource.CHMI_OBSERVED -> "${source.modelName} · ${stringResource(R.string.native_radar_chmi_measured_step)}"
+        source == NativeRadarSource.CHMI_NOWCAST -> "${source.modelName} · ${stringResource(R.string.native_radar_chmi_forecast_step)}"
         source.accumulationHours > 0 -> "${source.modelName} · mm / ${source.accumulationHours} h"
         else -> source.modelName
     }
     FlowRow(Modifier.semantics(mergeDescendants = true) {}, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-        Text(stringResource(if (forecast) R.string.native_radar_kind_model else R.string.native_radar_kind_radar),
-            style = style, color = color, fontWeight = FontWeight.SemiBold)
+        if (source != NativeRadarSource.CHMI_ALADIN) {
+            Text(stringResource(if (forecast && source != NativeRadarSource.CHMI_NOWCAST) R.string.native_radar_kind_model
+                else R.string.native_radar_kind_radar),
+                style = style, color = color, fontWeight = FontWeight.SemiBold)
+        }
         Text(detail, style = style, color = color)
     }
 }
@@ -304,6 +387,25 @@ private fun RadarTimeline(
             Text(edgeFormat.format(frames.last().validTime), Modifier.weight(1f).testTag("radar-range-end"),
                 style = MaterialTheme.typography.labelSmall, color = colors.onSurfaceVariant, textAlign = TextAlign.End)
         }
+    }
+}
+
+/** Holds the timeline's place while its frames load, so the panel and the map padding under it stay put. */
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun RadarTimelinePlaceholder() {
+    val color = MaterialTheme.colorScheme.outlineVariant
+    Column(Modifier.clearAndSetSemantics {}, verticalArrangement = Arrangement.spacedBy(RadarTimelineLabelOverlap)) {
+        // The same slider slots as the timeline give the same height without repeating its sizing rules.
+        Slider(value = 0f, onValueChange = {}, enabled = false,
+            thumb = { Spacer(Modifier.size(4.dp, RadarTimelineHeight)) },
+            track = {
+                Canvas(Modifier.fillMaxWidth().height(RadarTimelineHeight)) {
+                    drawLine(color, Offset(0f, size.height / 2), Offset(size.width, size.height / 2), 4.dp.toPx(),
+                        StrokeCap.Round)
+                }
+            })
+        Text("", style = MaterialTheme.typography.labelSmall)
     }
 }
 

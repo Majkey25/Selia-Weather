@@ -1,5 +1,6 @@
 package cz.majkey.pocasicesko.ui
 
+import android.graphics.Bitmap
 import android.view.View
 import android.view.ViewGroup
 import android.webkit.WebView
@@ -15,8 +16,10 @@ import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsEnabled
+import androidx.compose.ui.test.assertTextEquals
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
+import androidx.compose.ui.test.onAllNodesWithContentDescription
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onAllNodesWithTag
@@ -28,11 +31,17 @@ import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.dp
 import cz.majkey.pocasicesko.R
 import cz.majkey.pocasicesko.data.CzechLocation
+import cz.majkey.pocasicesko.data.NativeRadarData
 import cz.majkey.pocasicesko.data.NativeRadarFrame
 import cz.majkey.pocasicesko.data.NativeRadarMode
 import cz.majkey.pocasicesko.data.NativeRadarSource
+import java.io.ByteArrayOutputStream
+import java.io.IOException
+import java.net.URLDecoder
 import java.time.Instant
 import java.time.ZoneOffset
+import java.time.temporal.ChronoUnit
+import java.util.concurrent.atomic.AtomicBoolean
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotEquals
@@ -43,6 +52,104 @@ import org.maplibre.android.maps.MapView
 
 class NativeRadarTest {
     @get:Rule val compose = createAndroidComposeRule<ComponentActivity>()
+
+    @Test fun dayPlaybackContinuesPastAnUnavailableImageAndCanSeekToItAfterRecovery() {
+        val now = Instant.now()
+        val run = Instant.ofEpochSecond(now.epochSecond / 43_200 * 43_200)
+        val start = now.truncatedTo(ChronoUnit.HOURS).plusSeconds(3600)
+        val missing = start.plusSeconds(7200)
+        val source = NativeRadarSource.GDPS_HOURLY
+        val times = (1..72).joinToString(",") { run.plusSeconds(it * 3600L).toString() }
+        val metadata = """
+            <WMS_Capabilities xmlns="http://www.opengis.net/wms" version="1.3.0">
+              <Capability><Layer>
+                <BoundingBox CRS="EPSG:4326" minx="-90" miny="-180" maxx="90" maxy="180"/>
+                <Layer><Name>${source.layer}</Name><Title>GDPS - Precipitation - 1-hour accumulation [mm]</Title>
+                  <Style><Name>${source.style}</Name></Style>
+                  <Dimension name="time" units="ISO8601" nearestValue="0">$times</Dimension>
+                  <Dimension name="reference_time" units="ISO8601" default="$run">$run/$run/PT12H</Dimension>
+                </Layer>
+              </Layer></Capability>
+            </WMS_Capabilities>
+        """.trimIndent().encodeToByteArray()
+        fun png(size: Int) = ByteArrayOutputStream().use { output ->
+            Bitmap.createBitmap(size, size, Bitmap.Config.ARGB_8888).apply {
+                eraseColor(android.graphics.Color.BLUE)
+                compress(Bitmap.CompressFormat.PNG, 100, output)
+            }
+            output.toByteArray()
+        }
+        val probe = png(1)
+        val image = png(16)
+        val available = AtomicBoolean(false)
+        val provider = NativeRadarData { url, _ ->
+            val query = URLDecoder.decode(url, "UTF-8")
+            when {
+                "request=GetCapabilities" in query -> metadata
+                "width=1&height=1&" in query -> probe
+                "time=$missing&" in query && !available.get() -> throw IOException("Test image unavailable.")
+                else -> image
+            }
+        }
+        val context = compose.activity
+        compose.setContent {
+            WeatherTheme(config = AppearanceConfig()) {
+                NativeRadarScreen(CzechLocation("Berlin", "", 52.52, 13.405, "DE"), provider = provider)
+            }
+        }
+        fun shownTime() = compose.onNodeWithTag("radar-frame-time").fetchSemanticsNode()
+            .config[SemanticsProperties.Text].joinToString { it.text }
+        compose.onNodeWithContentDescription(context.getString(R.string.native_radar_window_hours_a11y, 24)).performClick()
+        val timeline = compose.onNodeWithTag("radar-timeline")
+        compose.waitUntil(20_000) {
+            val slider = compose.onAllNodesWithTag("radar-timeline").fetchSemanticsNodes().singleOrNull()
+            slider?.config?.get(SemanticsProperties.ProgressBarRangeInfo)?.range?.endInclusive == 24f &&
+                shownTime().contains("·")
+        }
+        compose.onNodeWithTag("radar-play").performClick()
+        compose.waitUntil(10_000) {
+            compose.onAllNodesWithContentDescription(context.getString(R.string.native_radar_pause))
+                .fetchSemanticsNodes().isNotEmpty() &&
+                timeline.fetchSemanticsNode().config[SemanticsProperties.ProgressBarRangeInfo].current > 2f
+        }
+        compose.onNodeWithText(context.getString(R.string.native_radar_some_frames_missing)).assertIsDisplayed()
+        compose.onNodeWithTag("radar-play").performClick()
+        available.set(true)
+        timeline.performSemanticsAction(SemanticsActions.SetProgress) { assertTrue(it(2f)) }
+        val recovered = timeline.fetchSemanticsNode().config[SemanticsProperties.StateDescription]
+        compose.waitUntil(10_000) { shownTime() == recovered }
+    }
+
+    @Test fun czechRadarSwitchesBetweenMeasuredFramesAndTheOneHourNowcast() {
+        val context = compose.activity
+        compose.setContent {
+            WeatherTheme(config = AppearanceConfig()) {
+                MapHubScreen(CzechLocation("Prague", "", 50.0755, 14.4378, "CZ"), PaddingValues(), true,
+                    "Europe/Prague", {})
+            }
+        }
+        fun hasLabel(label: String) = compose.onAllNodes(hasText(label, substring = true))
+            .fetchSemanticsNodes().isNotEmpty()
+        fun shownTime() = compose.onNodeWithTag("radar-frame-time").fetchSemanticsNode()
+            .config[SemanticsProperties.Text].joinToString { it.text }
+        compose.onNodeWithText(context.getString(R.string.native_radar_observed)).performClick()
+        val observed = context.getString(R.string.native_radar_chmi_measured_step)
+        compose.waitUntil(30_000) { hasLabel(observed) && shownTime().contains("·") }
+        val lastMeasured = shownTime()
+        compose.onNodeWithTag("radar-play").performClick()
+        compose.waitUntil(20_000) { shownTime() != lastMeasured && hasLabel(observed) }
+        compose.onNodeWithTag("radar-play").performClick()
+        compose.onNodeWithText(context.getString(R.string.native_radar_forecast)).performClick()
+        compose.onNodeWithContentDescription(context.getString(R.string.native_radar_chmi_nowcast_a11y)).performClick()
+        val prediction = context.getString(R.string.native_radar_chmi_forecast_step)
+        compose.waitUntil(30_000) { hasLabel(prediction) && shownTime().contains("·") }
+        val firstPrediction = shownTime()
+        val timeline = compose.onNodeWithTag("radar-timeline")
+        val progress = timeline.fetchSemanticsNode().config[SemanticsProperties.ProgressBarRangeInfo]
+        assertTrue(progress.range.endInclusive in 3f..5f)
+        timeline.performSemanticsAction(SemanticsActions.SetProgress) { assertTrue(it(progress.range.endInclusive)) }
+        compose.waitUntil(20_000) { shownTime() != firstPrediction && hasLabel(prediction) }
+    }
 
     @Test fun nativeMapLoadsForecastAndObservedPlaybackWithoutAWebView() {
         val context = compose.activity
@@ -73,11 +180,12 @@ class NativeRadarTest {
         compose.onNodeWithTag("radar-play").performClick()
         assertNotEquals(first, shownTime())
         val timeline = compose.onNodeWithTag("radar-timeline")
-        val last = timeline.fetchSemanticsNode().config[SemanticsProperties.ProgressBarRangeInfo].range.endInclusive
-        val beforeTail = shownTime()
-        timeline.performSemanticsAction(SemanticsActions.SetProgress) { assertTrue(it(last)) }
+        val progress = timeline.fetchSemanticsNode().config[SemanticsProperties.ProgressBarRangeInfo]
+        val otherEnd = if (progress.current == progress.range.endInclusive) progress.range.start else progress.range.endInclusive
+        val beforeSeek = shownTime()
+        timeline.performSemanticsAction(SemanticsActions.SetProgress) { assertTrue(it(otherEnd)) }
         val selectedTime = timeline.fetchSemanticsNode().config[SemanticsProperties.StateDescription]
-        compose.waitUntil(60_000) { shownTime() != beforeTail && shownTime() == selectedTime }
+        compose.waitUntil(60_000) { shownTime() != beforeSeek && shownTime() == selectedTime }
         assertEquals(listOf(context.getString(R.string.native_radar_select_time)),
             timeline.fetchSemanticsNode().config[SemanticsProperties.ContentDescription])
         // The live provider can switch between regional coverage and the global fallback.
@@ -141,6 +249,51 @@ class NativeRadarTest {
         val timelineBounds = timeline.fetchSemanticsNode().boundsInRoot
         compose.runOnIdle { smoothed.value = true }
         assertEquals(timelineBounds, timeline.fetchSemanticsNode().boundsInRoot)
+    }
+
+    @Test fun loadingKeepsThePanelStillAndShortWaitsNeverFlashTheSpinner() {
+        val context = compose.activity
+        val start = Instant.parse("2026-12-10T12:00:00Z")
+        val loaded = List(3) { NativeRadarFrame(start.plusSeconds((it + 1) * 3_600L), start, NativeRadarSource.GDPS_HOURLY) }
+        val frames = mutableStateOf(emptyList<NativeRadarFrame>())
+        val shown = mutableStateOf<Instant?>(null)
+        val loading = mutableStateOf(true)
+        compose.mainClock.autoAdvance = false
+        compose.setContent {
+            WeatherTheme(config = AppearanceConfig()) {
+                RadarPlaybackPanel(NativeRadarMode.FORECAST, RadarForecastRange.SIX_HOURS, 60, false, frames.value, 0,
+                    shown.value, NativeRadarSource.GDPS_HOURLY, ZoneOffset.UTC, playing = false, ready = true,
+                    loading = loading.value, failed = false, onPlayPause = {}, onSeek = {}, onMode = {}, onRange = {},
+                    onSpeed = {}, onClouds = {}, onRetry = {}, onShowKey = {})
+            }
+        }
+        val loadingLabel = context.getString(R.string.native_radar_loading)
+        fun spinners() = compose.onAllNodesWithContentDescription(loadingLabel).fetchSemanticsNodes().size
+        fun modeBounds() = compose.onNodeWithText(context.getString(R.string.native_radar_forecast))
+            .fetchSemanticsNode().boundsInRoot
+        compose.mainClock.advanceTimeByFrame()
+        assertEquals("An empty map reports loading at once", 1, spinners())
+        val bounds = modeBounds()
+        // The frame list arrives before the first image, and the caller's loading flag drops in between.
+        compose.runOnIdle { frames.value = loaded; loading.value = false }
+        compose.mainClock.advanceTimeBy(100)
+        compose.onNodeWithTag("radar-frame-time").assertTextEquals(loadingLabel)
+        assertEquals(1, spinners())
+        assertEquals("The timeline must take the place reserved for it", bounds, modeBounds())
+        compose.runOnIdle { shown.value = loaded[0].validTime }
+        compose.mainClock.advanceTimeBy(2_000)
+        assertEquals(0, spinners())
+        assertEquals(bounds, modeBounds())
+        // Over a drawn frame, a cached frame or a quick refresh is not worth a spinner; a real wait is.
+        compose.runOnIdle { loading.value = true }
+        compose.mainClock.advanceTimeBy(200)
+        assertEquals(0, spinners())
+        compose.runOnIdle { loading.value = false }
+        compose.mainClock.advanceTimeBy(2_000)
+        assertEquals(0, spinners())
+        compose.runOnIdle { loading.value = true }
+        compose.mainClock.advanceTimeBy(1_000)
+        assertEquals(1, spinners())
     }
 
     @Test fun rangeSpeedAndCloudLayerCanBeChangedWithLargeText() {

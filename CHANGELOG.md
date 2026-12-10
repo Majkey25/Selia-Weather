@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.7.41] - 2026-12-10
+
+- Prepare radar frames before their playback step, keep the current image visible during loading, and reduce flashes in the radar map and controls.
+- Keep the 24-hour precipitation animation moving when individual model images time out. Flag missing frames and keep their original times on the slider.
+- Add ČHMÚ radar observations every five minutes and a separate one-hour nowcast with ten-minute steps for Czech locations.
+- Use ČHMÚ ALADIN hourly precipitation images for the 24-hour window in Czechia, with the established forecast sources available as fallbacks.
+
 ## [0.7.40] - 2026-12-10
 
 - Add forecast radar windows for 6, 24 and 72 hours with independent playback speeds and a cloud-cover layer.

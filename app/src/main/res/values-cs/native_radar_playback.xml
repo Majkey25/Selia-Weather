@@ -3,6 +3,13 @@
     <string name="native_radar_kind_model">Model</string>
     <string name="native_radar_window_max">Max</string>
     <string name="native_radar_window_hours_a11y">Příštích %1$d hodin</string>
-    <string name="native_radar_smoothed_a11y">Pohyb vyhlazený mezi časy ze zdroje</string>
-    <string name="native_radar_smoothing_note">Značky na časové ose jsou časy, které zdroj skutečně poskytuje. Při přehrávání mapa prolíná sousední časy, aby byl pohyb plynulý. Značka ≈ označuje odhadovaný snímek mezi časy modelu.</string>
+    <string name="native_radar_smoothed_a11y">Přehrávání používá odhadované mezisnímky</string>
+    <string name="native_radar_smoothing_note">Časová osa ukazuje časy modelu. Značka ≈ označuje, že přehrávání používá odhadované mezisnímky.</string>
+    <string name="native_radar_chmi_nowcast_a11y">Příští hodina · radarová předpověď ČHMÚ</string>
+    <string name="native_radar_chmi_measured_step">Měření po 5 min</string>
+    <string name="native_radar_chmi_forecast_step">Radarová předpověď po 10 min</string>
+    <string name="native_radar_some_frames_missing">Některé snímky předpovědi nebyly dostupné.</string>
+    <string name="native_radar_chmi_observed_note">Radarová měření ČHMÚ v pětiminutových intervalech. Popisky a rámečky původního snímku jsou odstraněné. Mimo pokrytí nejsou radarová data.</string>
+    <string name="native_radar_chmi_nowcast_note">ČHMÚ odhaduje pohyb srážek až na hodinu dopředu ve snímcích po deseti minutách. Popisky a rámečky původního snímku jsou odstraněné. Mimo pokrytí nejsou radarová data.</string>
+    <string name="native_radar_chmi_aladin_note">Hodinové úhrny srážek z modelu ALADIN ČHMÚ. Každý snímek ukazuje hodinu končící zobrazeným časem. Barevnou stupnici najdete v odkazu ČHMÚ níže.</string>
 </resources>

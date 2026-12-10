@@ -4,6 +4,13 @@
     <string name="native_radar_kind_model">Model</string>
     <string name="native_radar_window_max">Max</string>
     <string name="native_radar_window_hours_a11y">Next %1$d hours</string>
-    <string name="native_radar_smoothed_a11y">Motion smoothed between source times</string>
-    <string name="native_radar_smoothing_note">Marks on the timeline are the times the source provides. During playback the map blends neighbouring times so the motion looks smooth. The ≈ symbol marks an estimated image between model times.</string>
+    <string name="native_radar_smoothed_a11y">Playback uses estimated transitions between model times</string>
+    <string name="native_radar_smoothing_note">The timeline marks model times. During playback, ≈ means transitions can include estimated frames.</string>
+    <string name="native_radar_chmi_nowcast_a11y">Next hour · ČHMÚ radar forecast</string>
+    <string name="native_radar_chmi_measured_step">Observed every 5 min</string>
+    <string name="native_radar_chmi_forecast_step">Radar forecast every 10 min</string>
+    <string name="native_radar_some_frames_missing">Some forecast frames were unavailable.</string>
+    <string name="native_radar_chmi_observed_note">ČHMÚ radar measurements at five-minute intervals. The image decorations have been removed. Transparent areas outside coverage have no radar data.</string>
+    <string name="native_radar_chmi_nowcast_note">ČHMÚ extrapolates radar echoes for up to one hour, with frames every ten minutes. The image decorations have been removed. Transparent areas outside coverage have no radar data.</string>
+    <string name="native_radar_chmi_aladin_note">Hourly precipitation totals from the ČHMÚ ALADIN model. Each image shows the hour ending at the displayed time. Open ČHMÚ below for the colour scale.</string>
 </resources>

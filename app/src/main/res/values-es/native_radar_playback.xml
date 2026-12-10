@@ -3,6 +3,13 @@
     <string name="native_radar_kind_model">Modelo</string>
     <string name="native_radar_window_max">Máx</string>
     <string name="native_radar_window_hours_a11y">Próximas %1$d horas</string>
-    <string name="native_radar_smoothed_a11y">Movimiento suavizado entre las horas de la fuente</string>
-    <string name="native_radar_smoothing_note">Las marcas de la línea de tiempo son las horas que ofrece la fuente. Durante la reproducción, el mapa funde las horas vecinas para que el movimiento se vea fluido. El símbolo ≈ indica una imagen estimada entre dos horas del modelo.</string>
+    <string name="native_radar_smoothed_a11y">La reproducción usa transiciones estimadas</string>
+    <string name="native_radar_smoothing_note">La línea de tiempo indica las horas del modelo. El símbolo ≈ indica que la reproducción usa imágenes estimadas.</string>
+    <string name="native_radar_chmi_nowcast_a11y">Próxima hora · Predicción de radar del ČHMÚ</string>
+    <string name="native_radar_chmi_measured_step">Medición cada 5 min</string>
+    <string name="native_radar_chmi_forecast_step">Predicción de radar cada 10 min</string>
+    <string name="native_radar_some_frames_missing">Algunas imágenes de la predicción no estaban disponibles.</string>
+    <string name="native_radar_chmi_observed_note">Mediciones de radar del ČHMÚ cada cinco minutos. Se han eliminado los rótulos y marcos de la imagen. Fuera de la cobertura no hay datos de radar.</string>
+    <string name="native_radar_chmi_nowcast_note">El ČHMÚ extrapola el movimiento de los ecos del radar hasta una hora, con imágenes cada diez minutos. Se han eliminado los rótulos y marcos. Fuera de la cobertura no hay datos de radar.</string>
+    <string name="native_radar_chmi_aladin_note">Totales horarios de precipitación del modelo ALADIN del ČHMÚ. Cada imagen muestra la hora que termina en el tiempo indicado. La escala de colores está en el enlace del ČHMÚ.</string>
 </resources>

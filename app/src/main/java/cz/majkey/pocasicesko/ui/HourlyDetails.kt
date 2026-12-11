@@ -48,7 +48,9 @@ import cz.majkey.pocasicesko.data.HourlyWeather
 import cz.majkey.pocasicesko.data.WeatherCondition
 import cz.majkey.pocasicesko.data.WeatherKind
 import cz.majkey.pocasicesko.data.conditionFor
+import cz.majkey.pocasicesko.data.forecastCondition
 import cz.majkey.pocasicesko.data.hasPrecipitationEvidence
+import cz.majkey.pocasicesko.data.isPrecipitationCode
 import cz.majkey.pocasicesko.units.WeatherUnitFormatter
 import java.util.Locale
 import java.time.LocalDateTime
@@ -58,12 +60,13 @@ internal fun hourlyDisplayCondition(
     hour: HourlyWeather,
     current: CurrentWeather?,
     localNow: LocalDateTime?,
+    precipitationHour: HourlyWeather? = null,
 ): Pair<WeatherCondition, Boolean> {
     val currentHour = current?.takeIf {
         isCurrentForecastHour(it.time, localNow) && isCurrentForecastHour(hour.time, localNow)
     }
-    val isDay = currentHour?.isDay ?: hour.isDay
-    return conditionFor(currentHour?.weatherCode ?: hour.weatherCode, isDay) to isDay
+    return if (currentHour != null) conditionFor(currentHour.weatherCode, currentHour.isDay) to currentHour.isDay
+    else hour.forecastCondition(precipitationHour) to hour.isDay
 }
 
 internal fun toggleExpandedHour(current: String?, clicked: String): String? {
@@ -90,7 +93,7 @@ internal fun hourlyPrecipitationByStart(hours: List<HourlyWeather>): Map<String,
     return buildMap {
         byTime.forEach { (start, rows) ->
             val end = runCatching { start.plusHours(1) }.getOrNull()
-            val source = byTime[end]?.singleOrNull()
+            val source = if (rows.size == 1) byTime[end]?.singleOrNull() else null
             rows.forEach { put(it.time, source) }
         }
     }
@@ -182,9 +185,9 @@ internal enum class HourlyRainLevel {
     HEAVY,
 }
 
-internal fun hourlyRainLevel(hour: HourlyWeather, weatherCode: Int = hour.weatherCode): HourlyRainLevel = when {
+internal fun hourlyRainLevel(hour: HourlyWeather): HourlyRainLevel = when {
     hour.precipitation.isFinite() && hour.precipitation >= 5.0 -> HourlyRainLevel.HEAVY
-    hasPrecipitationEvidence(weatherCode, hour.precipitation, hour.rain, hour.showers, hour.snowfall) ->
+    hasPrecipitationEvidence(hour.weatherCode, hour.precipitation, hour.rain, hour.showers, hour.snowfall) ->
         HourlyRainLevel.FORECAST
     hour.precipitationProbability?.let { it >= 70 } == true -> HourlyRainLevel.LIKELY
     hour.precipitationProbability?.let { it >= 40 } == true -> HourlyRainLevel.POSSIBLE
@@ -197,16 +200,17 @@ internal enum class HourlyHighlight {
 }
 
 internal fun hourlyHighlight(hour: HourlyWeather, precipitationHour: HourlyWeather? = hour): HourlyHighlight = when {
-    precipitationHour != null && hourlyRainLevel(precipitationHour, hour.weatherCode) != HourlyRainLevel.NONE -> when {
-        hour.weatherCode in listOf(56, 57, 66, 67) -> HourlyHighlight.FREEZING
-        hour.weatherCode in 68..69 || hour.weatherCode in 83..84 -> HourlyHighlight.MIXED
+    precipitationHour != null && hourlyRainLevel(precipitationHour) != HourlyRainLevel.NONE -> when {
+        precipitationHour.weatherCode in 56..57 || precipitationHour.weatherCode in 66..67 -> HourlyHighlight.FREEZING
+        precipitationHour.weatherCode in 68..69 || precipitationHour.weatherCode in 83..84 -> HourlyHighlight.MIXED
+        conditionFor(precipitationHour.weatherCode).kind == WeatherKind.SNOW -> HourlyHighlight.SNOW
+        isPrecipitationCode(precipitationHour.weatherCode) -> HourlyHighlight.RAIN
+        // Blended components may come from different models. Without a coded type, keep the amount neutral.
+        precipitationHour.precipitationSpread != null -> HourlyHighlight.PRECIPITATION
         (precipitationHour.snowfall ?: 0.0) > 0.0 && (precipitationHour.rain ?: 0.0) + (precipitationHour.showers ?: 0.0) > 0.0 ->
             HourlyHighlight.MIXED
-        (precipitationHour.snowfall ?: 0.0) > 0.0 || conditionFor(hour.weatherCode, hour.isDay).kind == WeatherKind.SNOW ->
-            HourlyHighlight.SNOW
-        (precipitationHour.rain ?: 0.0) + (precipitationHour.showers ?: 0.0) > 0.0 ||
-            conditionFor(hour.weatherCode, hour.isDay).kind in listOf(WeatherKind.RAIN, WeatherKind.STORM) ->
-            HourlyHighlight.RAIN
+        (precipitationHour.snowfall ?: 0.0) > 0.0 -> HourlyHighlight.SNOW
+        (precipitationHour.rain ?: 0.0) + (precipitationHour.showers ?: 0.0) > 0.0 -> HourlyHighlight.RAIN
         else -> HourlyHighlight.PRECIPITATION
     }
     (hour.windGusts ?: hour.windSpeed) >= 40.0 || hour.windSpeed >= 30.0 -> HourlyHighlight.WIND
@@ -225,7 +229,7 @@ internal fun ExpandedHourDetails(
     units: WeatherUnitFormatter,
     locale: Locale,
     modifier: Modifier = Modifier,
-    displayCondition: WeatherCondition = conditionFor(hour.weatherCode, hour.isDay),
+    displayCondition: WeatherCondition = hour.forecastCondition(precipitationHour),
     displayIsDay: Boolean = hour.isDay,
     confidence: ForecastConfidence? = null,
 ) {
@@ -452,7 +456,7 @@ internal fun hourlyWeatherSummary(
     precipitationHour: HourlyWeather?,
     locale: Locale,
     resourceText: (Int) -> String,
-    displayCondition: WeatherCondition = conditionFor(hour.weatherCode, hour.isDay),
+    displayCondition: WeatherCondition = hour.forecastCondition(precipitationHour),
 ): String {
     fun text(resource: Int, vararg arguments: Any): String =
         String.format(locale, resourceText(resource), *arguments)
@@ -465,10 +469,11 @@ internal fun hourlyWeatherSummary(
             val precipitation = requireNotNull(precipitationHour)
             val resource = when {
                 highlight == HourlyHighlight.FREEZING -> R.string.hour_summary_freezing
-                hour.weatherCode in 95..99 -> R.string.hour_summary_storm
+                precipitation.weatherCode in 95..99 -> R.string.hour_summary_storm
+                precipitation.weatherCode in 51..55 -> R.string.hour_summary_drizzle
                 highlight == HourlyHighlight.SNOW -> R.string.hour_summary_snow
                 highlight == HourlyHighlight.MIXED -> R.string.hour_summary_mixed
-                highlight == HourlyHighlight.RAIN && hourlyRainLevel(precipitation, hour.weatherCode) == HourlyRainLevel.HEAVY ->
+                highlight == HourlyHighlight.RAIN && hourlyRainLevel(precipitation) == HourlyRainLevel.HEAVY ->
                     R.string.hour_summary_heavy
                 highlight == HourlyHighlight.RAIN -> R.string.hour_summary_rain
                 else -> R.string.hour_summary_precipitation

@@ -37,7 +37,6 @@ import cz.majkey.pocasicesko.data.ConfidenceLevel
 import cz.majkey.pocasicesko.data.ConfidenceReason
 import cz.majkey.pocasicesko.data.ForecastConfidence
 import cz.majkey.pocasicesko.data.ForecastDisagreement
-import cz.majkey.pocasicesko.data.conditionFor
 import cz.majkey.pocasicesko.units.WeatherUnitFormatter
 import java.time.LocalDateTime
 import java.time.format.DateTimeFormatter
@@ -133,7 +132,10 @@ internal fun ForecastModelComparison(confidence: ForecastConfidence, units: Weat
                 HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
                 Column(Modifier.semantics(mergeDescendants = true) { }, verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     val input = inputs[modelId]
-                    val condition = input?.let { stringResource(conditionFor(it.weatherCode, confidence.evidenceIsDay).labelResource()) }
+                    val end = rain[modelId]
+                    val condition = if (input != null && end != null) {
+                        stringResource(input.intervalCondition(end, confidence.evidenceIsDay).labelResource())
+                    } else null
                     Text(listOfNotNull(forecastModelName(modelId), condition).joinToString(" · "),
                         style = MaterialTheme.typography.labelLarge)
                     val sky = if (input == null) stringResource(R.string.confidence_sky_unavailable) else {

@@ -3,10 +3,22 @@ package cz.majkey.pocasicesko.ui
 import cz.majkey.pocasicesko.data.NativeRadarBounds
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotEquals
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class NativeRadarGeometryTest {
+    @Test fun unwrappedCameraSpansTheDateLineAndNeverDropsAWorldCopy() {
+        val pacific = NativeRadarBounds(-25.0, 170.0, 25.0, 200.0)
+        assertEquals(pacific, radarViewportBounds(-25.0, -190.0, 25.0, -160.0))
+        assertEquals(pacific, radarViewportBounds(-25.0, 530.0, 25.0, 560.0))
+        val world = radarViewportBounds(-90.0, -370.0, 90.0, 295.0)!!
+        assertEquals(-180.0, world.west, 0.0)
+        assertEquals(180.0, world.east, 0.0)
+        assertEquals(360.0, radarImageBounds(radarForecastBounds(world)).sumOf { it.east - it.west }, 0.0)
+        assertNull(radarViewportBounds(0.0, 0.0, 0.0, 0.0))
+    }
+
     @Test fun forecastRequestIsStableAcrossSmallPansAndRefreshesOutsideItsMargin() {
         val viewport = NativeRadarBounds(48.0, 12.0, 52.0, 16.0)
         val request = radarForecastBounds(viewport)

@@ -6,6 +6,7 @@
     <string name="hour_summary_snow">Snow is possible.</string>
     <string name="hour_summary_mixed">Rain and snow are possible.</string>
     <string name="hour_summary_heavy">Heavy rain is possible.</string>
+    <string name="hour_summary_drizzle">Drizzle is possible.</string>
     <string name="hour_summary_rain">Rain is possible.</string>
     <string name="hour_summary_precipitation">Precipitation is possible.</string>
     <string name="hour_summary_water_equivalent">%1$s water equivalent</string>

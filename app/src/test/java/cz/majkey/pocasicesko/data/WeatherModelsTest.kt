@@ -128,11 +128,31 @@ class WeatherModelsTest {
     }
 
     @Test
-    fun measurablePrecipitationWithoutSupportedCodesIsDescribedGenerically() {
+    fun unclassifiedAmountsCannotSelectAPrecipitationHeadline() {
         val hours = List(25) { hour(it, 3) }.mapIndexed { index, hour ->
             if (index in 6..10) hour.copy(precipitation = 0.25) else hour
+        }.toMutableList()
+        assertEquals(DailyWeatherHighlight(3), highlight(hours))
+        hours[11] = hour(11, 51)
+        hours[12] = hour(12, 51)
+        assertEquals(DailyWeatherHighlight(3), highlight(hours))
+    }
+
+    @Test
+    fun overcastDayWithTraceDrizzleAndUnclassifiedAmountsKeepsTheCloudIcon() {
+        val hours = List(25) { index ->
+            when (index) {
+                0 -> hour(index, 51).copy(precipitation = 0.06, precipitationProbability = 20)
+                1 -> hour(index, 51).copy(precipitation = 0.01, precipitationProbability = 21)
+                in 17..24 -> hour(index, 3).copy(
+                    precipitation = 0.2,
+                    precipitationProbability = 25,
+                    snowfall = 0.03,
+                )
+                else -> hour(index, 3).copy(precipitationProbability = 30)
+            }
         }
-        assertEquals(DailyWeatherHighlight(3, DailyPrecipitation.UNSPECIFIED, mostlyOvercast = true), highlight(hours))
+        assertEquals(DailyWeatherHighlight(3), highlight(hours))
     }
 
     @Test
@@ -146,6 +166,11 @@ class WeatherModelsTest {
             if (index in 17..18) hour.copy(weatherCode = 82, precipitation = 6.0) else hour
         }
         assertEquals(DailyWeatherHighlight(82, mostlyOvercast = true), highlight(rain))
+        val brief = rain.toMutableList()
+        brief[17] = sky[17]
+        assertEquals(DailyWeatherHighlight(3, hazardCodes = listOf(82)), highlight(brief))
+        brief[18] = brief[18].copy(precipitation = 0.3)
+        assertEquals(DailyWeatherHighlight(3), highlight(brief))
     }
 
     @Test

@@ -417,7 +417,7 @@
     <string name="legal_cookies">Política de cookies</string>
     <string name="hourly_source_precipitation_summary">Pronóstico: %1$s. %2$s en el intervalo indicado (%3$d%% de probabilidad).</string>
     <string name="precipitation_interval">Intervalo del pronóstico: %1$s</string>
-    <string name="precipitation_probability_note">La probabilidad procede de un pronóstico por conjuntos separado y se refiere a más de 0,1 mm (~0,004 in) en el intervalo, no a cada gota. Puede diferir del pronóstico de cantidad. La temperatura y las condiciones corresponden a la hora indicada.</string>
+    <string name="precipitation_probability_note">El porcentaje indica la probabilidad de que caigan más de 0,1 mm de precipitación durante esta hora. La probabilidad y la cantidad proceden de previsiones distintas. La lluvia y la nieve corresponden a esa hora, y la temperatura y la nubosidad a su inicio.</string>
     <string name="hourly_precipitation_models">%1$d de %2$d modelos calculan una cantidad de precipitación mayor que cero. Rango: %3$s.</string>
     <string name="widget_date_time_format">Formatos de fecha y hora</string>
     <string name="widget_date_format">Formato de fecha</string>

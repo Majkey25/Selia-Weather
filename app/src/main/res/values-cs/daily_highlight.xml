@@ -5,4 +5,5 @@
     <string name="daily_rain_and_snow">Déšť a sněžení</string>
     <string name="daily_drizzle_rain_and_snow">Mrholení, déšť a sněžení</string>
     <string name="daily_mostly_overcast">Převážně zataženo</string>
+    <string name="daily_new_snow_amount">Nový sníh za den · %1$s</string>
 </resources>

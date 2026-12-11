@@ -5,4 +5,5 @@
     <string name="daily_rain_and_snow">Rain and snow</string>
     <string name="daily_drizzle_rain_and_snow">Drizzle, rain and snow</string>
     <string name="daily_mostly_overcast">Mostly overcast</string>
+    <string name="daily_new_snow_amount">New snow for the day · %1$s</string>
 </resources>

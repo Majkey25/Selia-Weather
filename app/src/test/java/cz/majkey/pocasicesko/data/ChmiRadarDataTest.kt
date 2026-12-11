@@ -4,6 +4,7 @@ import java.nio.ByteBuffer
 import java.time.Instant
 import java.time.ZoneOffset
 import java.time.format.DateTimeFormatter
+import java.util.Base64
 import java.util.Locale
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
@@ -106,10 +107,10 @@ class ChmiRadarDataTest {
         assertFalse(CzechLocation("Dresden", "", 51.05, 13.74, "DE").chmiRadarCandidate())
     }
 
-    @Test fun aladinUsesExactHourlyMapsAndRejectsAnAdvertisedGapOrChangedExtent() {
+    private fun aladinConfig(): String {
         val start = Instant.parse("2026-12-10T12:00:00Z")
         val dataRefs = (0..72).map { format.format(start.plusSeconds(it * 3600L)).replace(".", "") }
-        val config = """
+        return """
             {"id":"pocasi.srazky",
              "timelines":[{"id":"hourly","startTime":"2026-12-10T12:00:00Z"}],
              "boundingBoxes":[{"id":"main","xmin":11.267,"xmax":19.624,"ymin":48.047,"ymax":51.458}],
@@ -117,6 +118,31 @@ class ChmiRadarDataTest {
                  "boundingBox":"main","dataRefBase":"https://data-provider.chmi.cz/api/data/forecast/aladin/srazky/",
                  "dataParts":[${dataRefs.joinToString(",") { """{"dataRef":"$it"}""" }}]}]}
         """.trimIndent()
+    }
+
+    @Test fun aladinRequiresARenderableImageBeforeItWinsTheForecast() = runBlocking {
+        val brokenImage = Base64.getEncoder().encodeToString(png(598, 378))
+        var checked = false
+        var triedBackup = false
+        val provider = NativeRadarData { url, _ ->
+            when {
+                "/map/init/" in url -> aladinConfig().encodeToByteArray()
+                "/forecast/aladin/" in url -> """{"img":"data:image/png;base64,$brokenImage"}""".encodeToByteArray()
+                else -> { triedBackup = true; throw java.io.IOException("No other source") }
+            }
+        }
+        val result = provider.fetch(NativeRadarMode.FORECAST, chmiRadarCoverage, now, NativeRadarSource.CHMI_ALADIN,
+            checkForecastImage = {
+                checked = true
+                throw java.io.IOException("Image header without pixels")
+            })
+        assertTrue(checked)
+        assertTrue(triedBackup)
+        assertTrue(result is NativeRadarResult.Failure)
+    }
+
+    @Test fun aladinUsesExactHourlyMapsAndRejectsAnAdvertisedGapOrChangedExtent() {
+        val config = aladinConfig()
         val forecast = parseChmiAladinForecast(config, now, NativeRadarSource.CHMI_ALADIN)
         assertEquals(NativeRadarSource.CHMI_ALADIN, forecast.source)
         assertEquals(68, forecast.frames.size)
@@ -137,9 +163,9 @@ class ChmiRadarDataTest {
 
     private fun link(filename: String) = """<a href="$filename">truncated filename</a>"""
 
-    private fun png(width: Int = CHMI_RADAR_WIDTH) = ByteBuffer.allocate(57).apply {
+    private fun png(width: Int = CHMI_RADAR_WIDTH, height: Int = CHMI_RADAR_HEIGHT) = ByteBuffer.allocate(57).apply {
         putLong(0x89504e470d0a1a0aUL.toLong())
-        putInt(13); putInt(0x49484452); putInt(width); putInt(CHMI_RADAR_HEIGHT)
+        putInt(13); putInt(0x49484452); putInt(width); putInt(height)
     }.array()
 
     private fun archive(

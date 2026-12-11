@@ -191,8 +191,8 @@ class ForecastConfidenceTest {
         }
         assertEquals(ConfidenceLevel.LOW, hourlyForecastConfidence(forecast.copy(weatherCode = 3), hour(), now, 0).level)
         assertEquals(ConfidenceLevel.LOW, hourlyForecastConfidence(forecast.copy(weatherCode = 45), hour(), now, 0).level)
-        assertEquals(ConfidenceLevel.LOW, hourlyForecastConfidence(forecast.copy(weatherCode = 61), hour(), now, 0).level)
-        assertEquals(ConfidenceLevel.LOW, hourlyForecastConfidence(forecast.copy(weatherCode = 95), hour(), now, 0).level)
+        assertEquals(ConfidenceLevel.LOW, hourlyForecastConfidence(forecast, hour().copy(weatherCode = 61), now, 0).level)
+        assertEquals(ConfidenceLevel.LOW, hourlyForecastConfidence(forecast, hour().copy(weatherCode = 95), now, 0).level)
         val mixedRain = evidence.copy(wetModelCount = 2, maximumPrecipitationMm = 1.0)
         assertEquals(ConfidenceLevel.LOW, hourlyForecastConfidence(forecast, hour().copy(modelAgreement = mixedRain), now, 0).level)
         assertEquals(ConfidenceLevel.LOW, hourlyForecastConfidence(forecast, hour().copy(precipitation = 0.3), now, 0).level)
@@ -254,6 +254,29 @@ class ForecastConfidenceTest {
         assertEquals(ConfidenceLevel.LOW, hourlyForecastConfidence(wet, wet, now, 0).level)
         val outside = hour().copy(precipitation = 0.03)
         assertEquals(ConfidenceLevel.LOW, hourlyForecastConfidence(hour(), outside, now, 0).level)
+    }
+
+    @Test
+    fun rainOnsetUsesTheSameIntervalAndModelsForDisplayedAndComparedConditions() {
+        val sky = List(5) { HourlyModelInput("model_$it", 20.0, 10.0, 180.0, 0.0, 0, 0.0) }
+        val start = hour().copy(modelAgreement = evidence.copy(modelInputs = sky, allSkyConditions = true))
+        val rainy = sky.map { it.copy(weatherCode = 61, precipitationMm = 1.0) }
+        val rain = evidence.copy(modelInputs = rainy, dominantCondition = WeatherKind.RAIN,
+            wetModelCount = 5, minimumPrecipitationMm = 1.0, maximumPrecipitationMm = 1.0)
+        val end = hour("2026-10-07T14:00").copy(precipitation = 1.0, weatherCode = 61, modelAgreement = rain)
+        val rating = hourlyForecastConfidence(start, end, now, 0, conditionFor(61))
+        assertEquals(ConfidenceLevel.HIGH, rating.level)
+        val changedModels = rainy.drop(1) + rainy.first().copy(modelId = "model_5")
+        val partial = hourlyForecastConfidence(start, end.copy(modelAgreement = rain.copy(modelInputs = changedModels)), now, 0)
+        assertEquals(4, partial.modelCount)
+        assertEquals(ConfidenceLevel.MODERATE, partial.level)
+        val twoShared = rainy.take(2) + rainy.drop(2).mapIndexed { i, model -> model.copy(modelId = "other_$i") }
+        val sparse = end.copy(modelAgreement = rain.copy(modelInputs = twoShared))
+        assertEquals(ConfidenceLevel.MODERATE, hourlyForecastConfidence(start, sparse, now, 0).level)
+        val wide = start.copy(modelAgreement = start.modelAgreement!!.copy(cloudRangePercent = 80.0))
+        assertEquals(listOf(ForecastDisagreement.CLOUDS), hourlyForecastConfidence(wide, sparse, now, 0).disagreements)
+        val difference = hourlyForecastConfidence(start, end.copy(weatherCode = 71), now, 0)
+        assertEquals(listOf(ForecastDisagreement.DISPLAYED_CONDITION), difference.disagreements)
     }
 
     @Test

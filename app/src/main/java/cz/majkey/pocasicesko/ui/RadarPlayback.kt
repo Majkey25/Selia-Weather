@@ -24,6 +24,12 @@ internal fun radarForecastWindow(frames: List<NativeRadarFrame>, range: RadarFor
     return frames.takeWhile { it.validTime <= end }
 }
 
+internal fun radarFrameIndex(frames: List<NativeRadarFrame>, time: Long?, observed: Boolean): Int {
+    if (time == null) return if (observed) frames.lastIndex else 0
+    val index = frames.indexOfFirst { it.validTime.epochSecond >= time }
+    return if (index >= 0) index else frames.lastIndex
+}
+
 private const val MIN_RADAR_FRAME_MILLIS = 500L
 
 internal fun nextRadarPlaybackIndex(

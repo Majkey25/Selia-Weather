@@ -5,4 +5,5 @@
     <string name="daily_rain_and_snow">Lluvia y nieve</string>
     <string name="daily_drizzle_rain_and_snow">Llovizna, lluvia y nieve</string>
     <string name="daily_mostly_overcast">Mayormente cubierto</string>
+    <string name="daily_new_snow_amount">Nieve nueva del día · %1$s</string>
 </resources>

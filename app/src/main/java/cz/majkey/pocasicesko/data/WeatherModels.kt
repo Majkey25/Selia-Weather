@@ -139,7 +139,6 @@ enum class DailyPrecipitation {
     DRIZZLE_AND_SNOW,
     RAIN_AND_SNOW,
     DRIZZLE_RAIN_AND_SNOW,
-    UNSPECIFIED,
 }
 
 data class WeatherSnapshot(
@@ -201,9 +200,24 @@ internal fun cloudWeatherCode(cloudCover: Int): Int = when {
     else -> 3
 }
 
+internal fun isPrecipitationCode(code: Int): Boolean = when (conditionFor(code).kind) {
+    WeatherKind.RAIN, WeatherKind.SNOW, WeatherKind.STORM -> true
+    else -> false
+}
+
 internal fun hasPrecipitationEvidence(weatherCode: Int, vararg amounts: Double?): Boolean =
-    conditionFor(weatherCode).kind in setOf(WeatherKind.RAIN, WeatherKind.SNOW, WeatherKind.STORM) ||
+    isPrecipitationCode(weatherCode) ||
         amounts.any { it != null && it.isFinite() && it > 0.0 }
+
+// Open-Meteo timestamps sky and fog at the instant, but precipitation at the end of the hour.
+internal fun intervalWeatherCode(startCode: Int, cloudCover: Int?, endCode: Int?): Int = when {
+    endCode != null && isPrecipitationCode(endCode) -> endCode
+    !isPrecipitationCode(startCode) -> startCode
+    else -> cloudCover?.let(::cloudWeatherCode) ?: -1
+}
+
+internal fun HourlyWeather.forecastCondition(end: HourlyWeather?): WeatherCondition =
+    conditionFor(intervalWeatherCode(weatherCode, cloudCover, end?.weatherCode), isDay)
 
 fun conditionFor(code: Int, isDay: Boolean = true): WeatherCondition = when (code) {
     SKY_OBSCURED_WEATHER_CODE -> WeatherCondition(WeatherConditionKey.SKY_OBSCURED, WeatherKind.UNKNOWN, code)

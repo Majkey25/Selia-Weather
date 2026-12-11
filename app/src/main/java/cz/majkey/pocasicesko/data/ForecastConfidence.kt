@@ -3,6 +3,7 @@ package cz.majkey.pocasicesko.data
 import java.time.Duration
 import java.time.LocalDate
 import java.time.LocalDateTime
+import kotlin.math.roundToInt
 import org.json.JSONObject
 import org.json.JSONArray
 
@@ -25,6 +26,9 @@ data class HourlyModelInput(
     internal val northWind get() = windSpeedKmh * kotlin.math.cos(Math.toRadians(windDirectionDegrees))
     internal val condition get() = conditionFor(weatherCode).kind
     internal val conditionGroup get() = conditionFor(weatherCode).agreementGroup
+
+    internal fun intervalCondition(end: HourlyModelInput, isDay: Boolean): WeatherCondition =
+        conditionFor(intervalWeatherCode(weatherCode, cloudCoverPercent.roundToInt(), end.weatherCode), isDay)
 }
 
 private val WeatherCondition.agreementGroup get() =
@@ -90,7 +94,7 @@ internal fun hourlyForecastConfidence(
     precipitationHour: HourlyWeather?,
     localNow: LocalDateTime?,
     fetchedAgeMillis: Long,
-    shownCondition: WeatherCondition = conditionFor(hour.weatherCode, hour.isDay),
+    shownCondition: WeatherCondition = hour.forecastCondition(precipitationHour),
     skySourceModelId: String? = hour.skySourceModelId,
     shownConditionTime: String? = hour.time,
 ): ForecastConfidence {
@@ -113,33 +117,42 @@ internal fun hourlyForecastConfidence(
     if (!precipitationHour.precipitation.isFinite() || precipitationHour.precipitation < 0) {
         return ForecastConfidence(ConfidenceLevel.LIMITED, ConfidenceReason.MISSING_MODELS)
     }
-    val count = minOf(evidence.modelCount, rain.modelCount)
+    // Both timestamps must belong to the same model to describe an hour. Older caches only have aggregates.
+    val paired = if (evidence.modelInputs.isEmpty() || rain.modelInputs.isEmpty()) null else {
+        evidence.modelInputs.mapNotNull { start ->
+            val end = rain.modelInputs.firstOrNull { it.modelId == start.modelId } ?: return@mapNotNull null
+            start.intervalCondition(end, hour.isDay).agreementGroup
+        }
+    }
+    val count = paired?.size ?: minOf(evidence.modelCount, rain.modelCount)
+    // Few common members limit condition agreement, but the separate cloud and rain ranges remain valid.
+    val compareConditions = count >= 3
     val wetShare = rain.wetModelCount.toDouble() / rain.modelCount
     val wetConsensus = wetShare >= 0.8
     val dryConsensus = wetShare <= 0.2
     val displayedWet = precipitationHour.precipitation > 0
     val occurrenceMismatch = (displayedWet && dryConsensus) || (!displayedWet && wetConsensus)
-    val dominantGroup = evidence.modelInputs.takeIf { it.isNotEmpty() }
-        ?.groupingBy { it.conditionGroup }?.eachCount()?.entries
+    val dominantGroup = paired?.groupingBy { it }?.eachCount()?.entries
         ?.sortedBy { it.key.first.ordinal }?.maxByOrNull { it.value }
+    val dominantKind = dominantGroup?.key?.first ?: evidence.dominantCondition
     val conditionCount = dominantGroup?.value ?: evidence.agreeingConditionCount
-    val conditionShare = conditionCount.toDouble() / evidence.modelCount
+    val conditionShare = if (compareConditions) conditionCount.toDouble() / (paired?.size ?: evidence.modelCount) else 0.0
     // Current conditions can describe a later quarter-hour than the forecast evidence.
-    val conditionMismatch = shownCondition.kind != WeatherKind.UNKNOWN && shownTime == time && (shownCondition.kind != evidence.dominantCondition ||
+    val conditionMismatch = compareConditions && shownCondition.kind != WeatherKind.UNKNOWN && shownTime == time && (shownCondition.kind != dominantKind ||
         dominantGroup != null && shownCondition.agreementGroup != dominantGroup.key)
-    val strongMismatch = conditionMismatch && (shownCondition.kind !in SKY_CONDITION_KINDS || evidence.dominantCondition !in SKY_CONDITION_KINDS ||
-        kotlin.math.abs(SKY_CONDITION_KINDS.indexOf(shownCondition.kind) - SKY_CONDITION_KINDS.indexOf(evidence.dominantCondition)) > 1)
+    val strongMismatch = conditionMismatch && (shownCondition.kind !in SKY_CONDITION_KINDS || dominantKind !in SKY_CONDITION_KINDS ||
+        kotlin.math.abs(SKY_CONDITION_KINDS.indexOf(shownCondition.kind) - SKY_CONDITION_KINDS.indexOf(dominantKind)) > 1)
     val wetMismatch = precipitationHour.precipitation < rain.minimumPrecipitationMm - 1e-6 ||
         precipitationHour.precipitation > rain.maximumPrecipitationMm + 1e-6
     val rainfallSpread = rain.maximumPrecipitationMm - rain.minimumPrecipitationMm
     val rainfallConflict = rainfallSpread > maxOf(1.0, rain.maximumPrecipitationMm * 0.5)
     // Adjacent sky codes can split at a cloud threshold despite a tight continuous spread.
-    val skyAgreement = evidence.allSkyConditions == true
+    val skyAgreement = paired?.all { it.first in SKY_CONDITION_KINDS } ?: (evidence.allSkyConditions == true)
     val disagreements = buildList {
         if (evidence.temperatureRangeCelsius > 5) add(ForecastDisagreement.TEMPERATURE)
         if (evidence.windRangeKmh > 25) add(ForecastDisagreement.WIND)
         if (evidence.cloudRangePercent > 60) add(ForecastDisagreement.CLOUDS)
-        if (conditionShare < 0.6 && !skyAgreement) add(ForecastDisagreement.CONDITIONS)
+        if (compareConditions && conditionShare < 0.6 && !skyAgreement) add(ForecastDisagreement.CONDITIONS)
         if (!wetConsensus && !dryConsensus) add(ForecastDisagreement.RAIN_OCCURRENCE)
         if (rainfallConflict) add(ForecastDisagreement.RAIN_AMOUNT)
         if (strongMismatch) add(ForecastDisagreement.DISPLAYED_CONDITION)
@@ -156,7 +169,7 @@ internal fun hourlyForecastConfidence(
         shownCondition.kind == WeatherKind.UNKNOWN -> ConfidenceLevel.LIMITED to ConfidenceReason.UNKNOWN_CONDITION
         lead > 48 -> ConfidenceLevel.MODERATE to ConfidenceReason.LONG_RANGE
         fetchedAgeMillis > Duration.ofHours(3).toMillis() -> ConfidenceLevel.MODERATE to ConfidenceReason.FETCH_AGE
-        shownTime == null -> ConfidenceLevel.MODERATE to ConfidenceReason.MISSING_MODELS
+        shownTime == null || !compareConditions -> ConfidenceLevel.MODERATE to ConfidenceReason.MISSING_MODELS
         conditionMismatch -> ConfidenceLevel.MODERATE to ConfidenceReason.DISAGREEMENT
         agreeing -> ConfidenceLevel.HIGH to ConfidenceReason.AGREEMENT
         else -> ConfidenceLevel.MODERATE to ConfidenceReason.AGREEMENT
@@ -198,8 +211,9 @@ internal fun dailyForecastConfidence(
         val time = day.atTime(slot, 0)
         val hour = hoursByTime[time]?.singleOrNull() ?: return@mapNotNull null
         val shownCurrent = currentHour?.takeIf { time.toLocalDate() == localNow.toLocalDate() && slot == localNow.hour }
-        hourlyForecastConfidence(hour, precipitationByStart[hour.time], localNow, fetchedAgeMillis,
-            conditionFor(shownCurrent?.weatherCode ?: hour.weatherCode, shownCurrent?.isDay ?: hour.isDay),
+        val end = precipitationByStart[hour.time]
+        hourlyForecastConfidence(hour, end, localNow, fetchedAgeMillis,
+            shownCurrent?.let { conditionFor(it.weatherCode, it.isDay) } ?: hour.forecastCondition(end),
             if (shownCurrent != null) currentSkyModelId else hour.skySourceModelId,
             shownConditionTime = if (shownCurrent != null) shownCurrent.skyConditionTime(utcOffsetSeconds) else hour.time)
     }

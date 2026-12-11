@@ -6,6 +6,7 @@
     <string name="hour_summary_snow">Může sněžit.</string>
     <string name="hour_summary_mixed">Může pršet i sněžit.</string>
     <string name="hour_summary_heavy">Může silně pršet.</string>
+    <string name="hour_summary_drizzle">Může mrholit.</string>
     <string name="hour_summary_rain">Může pršet.</string>
     <string name="hour_summary_precipitation">Mohou se objevit srážky.</string>
     <string name="hour_summary_water_equivalent">%1$s vodního ekvivalentu</string>

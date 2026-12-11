@@ -46,16 +46,20 @@ internal fun dailyWeatherHighlight(
     val displayFallback = if (fallback in 95..99 && dailyThunder == null) skyCode ?: -1 else fallback
     if (sky.size < 18 || intervals.size < 18) return DailyWeatherHighlight(displayFallback, hazardCodes = hazards)
 
+    // Amounts and condition codes can come from different model inputs. A wet amount alone cannot name the weather.
     val wet = intervals.filter {
-        val amount = it.precipitation
-        amount.isFinite() && (amount >= 0.1 || (amount > 0 &&
-            it.weatherCode in 51..99 && conditionFor(it.weatherCode).kind != WeatherKind.UNKNOWN))
+        it.precipitation.isFinite() && it.precipitation > 0.0 && isPrecipitationCode(it.weatherCode)
     }
     val total = wet.sumOf { it.precipitation }
     val sustained = wet.size >= 3 && total >= 0.5
     val substantial = wet.count { it.precipitation >= 0.1 } >= 2 && total >= 5
     if (!sustained && !substantial) {
-        return DailyWeatherHighlight(skyCode ?: displayFallback, hazardCodes = hazards)
+        // Keep a brief intense shower visible beside the prevailing sky.
+        val intense = wet.firstOrNull {
+            it.precipitation >= 5 && it.weatherCode in setOf(65, 75, 82, 86)
+        }
+        return DailyWeatherHighlight(skyCode ?: displayFallback,
+            hazardCodes = if (intense == null) hazards else hazards + intense.weatherCode)
     }
 
     val mostlyOvercast = clouds.count { it == 3 } >= 13
@@ -73,13 +77,11 @@ internal fun dailyWeatherHighlight(
     }
     val primary = listOf(drizzle, rain, snow).maxBy { it.size }
     val primaryCode = prevailingCode(primary.filterNot { it in 68..69 || it in 83..84 })
-    if (primary.isEmpty() && hazards.isNotEmpty()) {
-        return DailyWeatherHighlight(hazards.last(), mostlyOvercast = mostlyOvercast, hazardCodes = hazards)
-    }
+    val headlineHazard = hazards.lastOrNull()?.takeIf { primary.isEmpty() }
     return DailyWeatherHighlight(
-        weatherCode = primaryCode ?: skyCode ?: displayFallback,
-        precipitation = combined ?: DailyPrecipitation.UNSPECIFIED.takeIf { primary.isEmpty() },
-        mostlyOvercast = mostlyOvercast,
+        weatherCode = primaryCode ?: headlineHazard ?: skyCode ?: displayFallback,
+        precipitation = combined,
+        mostlyOvercast = mostlyOvercast && (primary.isNotEmpty() || headlineHazard != null),
         hazardCodes = hazards,
     )
 }

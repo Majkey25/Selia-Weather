@@ -13,9 +13,9 @@ import org.junit.Test
 
 class WeatherDetailScreenTest {
     @Test
-    fun distinguishesAccumulationIntervalFromInstantConditionEvidence() {
+    fun codeOnlyDrizzleAndAmountsUseTheSameInterval() {
         val instant = hour("2026-09-09T08:00", 0, 0.0).copy(weatherCode = 51)
-        assertEquals("9 Sep 2026, 08:00", nextPrecipitationLabel(instant, Locale.ENGLISH))
+        assertEquals("07:00–08:00", nextPrecipitationLabel(instant, Locale.ENGLISH))
         assertEquals("07:00–08:00", nextPrecipitationLabel(instant.copy(precipitation = 0.03), Locale.ENGLISH))
         assertEquals("07:00–08:00", nextPrecipitationLabel(instant.copy(precipitationProbability = 10), Locale.ENGLISH))
         assertEquals("07:00–08:00", nextPrecipitationLabel(instant.copy(rain = 0.03), Locale.ENGLISH))

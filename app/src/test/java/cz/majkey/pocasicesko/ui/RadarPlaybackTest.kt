@@ -17,6 +17,14 @@ import org.junit.Test
 class RadarPlaybackTest {
     private val run = Instant.parse("2026-12-10T00:00:00Z")
 
+    @Test fun shorterTimelinePreservesTheClosestAvailableEndInsteadOfRestarting() {
+        val frames = listOf(1, 7, 13).map(::frame)
+        assertEquals(2, radarFrameIndex(frames, frame(70).validTime.epochSecond, false))
+        assertEquals(1, radarFrameIndex(frames, frame(5).validTime.epochSecond, false))
+        assertEquals(0, radarFrameIndex(frames, null, false))
+        assertEquals(2, radarFrameIndex(frames, null, true))
+    }
+
     @Test fun sharePreviewDownloadsWithPlaybackAndCancelFramesLeftBehind() = runBlocking {
         val requested = mutableListOf<Int>()
         val cancelled = mutableListOf<Int>()

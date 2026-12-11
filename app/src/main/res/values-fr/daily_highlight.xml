@@ -5,4 +5,5 @@
     <string name="daily_rain_and_snow">Pluie et neige</string>
     <string name="daily_drizzle_rain_and_snow">Bruine, pluie et neige</string>
     <string name="daily_mostly_overcast">Ciel le plus souvent couvert</string>
+    <string name="daily_new_snow_amount">Neige fraîche sur la journée · %1$s</string>
 </resources>

@@ -1,6 +1,8 @@
 package cz.majkey.pocasicesko.ui
 
 import android.graphics.Bitmap
+import android.os.SystemClock
+import android.util.Log
 import android.view.View
 import android.view.ViewGroup
 import android.webkit.WebView
@@ -35,20 +37,29 @@ import cz.majkey.pocasicesko.data.NativeRadarData
 import cz.majkey.pocasicesko.data.NativeRadarFrame
 import cz.majkey.pocasicesko.data.NativeRadarMode
 import cz.majkey.pocasicesko.data.NativeRadarSource
+import cz.majkey.pocasicesko.data.requestNativeRadarBytes
 import java.io.ByteArrayOutputStream
 import java.io.IOException
 import java.net.URLDecoder
 import java.time.Instant
 import java.time.ZoneOffset
 import java.time.temporal.ChronoUnit
+import java.util.concurrent.CompletableFuture
 import java.util.concurrent.atomic.AtomicBoolean
+import kotlinx.coroutines.CompletableDeferred
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotEquals
 import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
+import org.maplibre.android.camera.CameraUpdateFactory
+import org.maplibre.android.geometry.LatLng
+import org.maplibre.android.maps.MapLibreMap
 import org.maplibre.android.maps.MapView
+import org.maplibre.android.style.layers.Property
+import org.maplibre.android.style.layers.RasterLayer
+import org.maplibre.android.style.sources.ImageSource
 
 class NativeRadarTest {
     @get:Rule val compose = createAndroidComposeRule<ComponentActivity>()
@@ -118,6 +129,16 @@ class NativeRadarTest {
         timeline.performSemanticsAction(SemanticsActions.SetProgress) { assertTrue(it(2f)) }
         val recovered = timeline.fetchSemanticsNode().config[SemanticsProperties.StateDescription]
         compose.waitUntil(10_000) { shownTime() == recovered }
+
+        // The fixture only provides rain. A failed cloud request must not relabel an old rain frame.
+        compose.onNodeWithContentDescription(context.getString(R.string.native_radar_clouds)).performClick()
+        compose.waitUntil(10_000) {
+            compose.onAllNodesWithTag("radar-retry").fetchSemanticsNodes().isNotEmpty() &&
+                shownTime() == context.getString(R.string.radar_unavailable)
+        }
+        compose.onNodeWithContentDescription(context.getString(R.string.native_radar_precipitation)).performClick()
+        compose.waitUntil(10_000) { shownTime().contains("·") }
+        compose.onNodeWithTag("radar-play").assertIsEnabled()
     }
 
     @Test fun czechRadarSwitchesBetweenMeasuredFramesAndTheOneHourNowcast() {
@@ -191,6 +212,94 @@ class NativeRadarTest {
         verifyRange(context.getString(R.string.native_radar_window_hours_a11y, 6), 6, 6)
     }
 
+    @Test fun forecastFollowsTheWholeViewportFromCzechiaAcrossTheDateLineAndBack() {
+        val context = compose.activity
+        val prague = LatLng(50.0755, 14.4378)
+        val allowWideImage = CompletableDeferred<Unit>()
+        val holdPacific = AtomicBoolean(false)
+        val pacificRequested = CompletableDeferred<Unit>()
+        val allowPacific = CompletableDeferred<Unit>()
+        val provider = NativeRadarData { url, limit ->
+            if ("request=GetMap&" in url && "width=1&height=1" !in url) {
+                allowWideImage.await()
+                if (holdPacific.get()) {
+                    pacificRequested.complete(Unit)
+                    allowPacific.await()
+                }
+            }
+            requestNativeRadarBytes(url, limit)
+        }
+        compose.setContent {
+            WeatherTheme(config = AppearanceConfig()) {
+                NativeRadarScreen(CzechLocation("Prague", "", prague.latitude, prague.longitude, "CZ"), provider = provider)
+            }
+        }
+        val local = hasText("ČHMÚ ALADIN · mm / 1 h")
+        val worldwide = hasText("GDPS · mm / 1 h") or hasText("GDPS · mm / 6 h") or hasText("ICON · mm / 6 h")
+        compose.waitUntil(30_000) { compose.onAllNodes(local).fetchSemanticsNodes().isNotEmpty() }
+        val map = CompletableFuture<MapLibreMap>()
+        compose.runOnIdle {
+            descendants(context.window.decorView).filterIsInstance<MapView>().single()
+                .getMapAsync { map.complete(it) }
+        }
+        compose.waitUntil(5_000) { map.isDone }
+        val controller = map.join()
+        fun move(target: LatLng, zoom: Double) = compose.runOnIdle {
+            controller.moveCamera(CameraUpdateFactory.newLatLngZoom(target, zoom))
+        }
+        val zoomedOut = SystemClock.elapsedRealtime()
+        val localImages = compose.runOnIdle {
+            controller.style!!.sources.filterIsInstance<ImageSource>().map { it.id }
+        }
+        assertTrue(localImages.isNotEmpty())
+        move(prague, 2.0)
+        try {
+            compose.waitUntil(5_000) {
+                compose.runOnIdle {
+                    localImages.all { id ->
+                        controller.style?.getLayerAs<RasterLayer>(id)?.visibility?.value == Property.NONE
+                    }
+                }
+            }
+        } finally {
+            allowWideImage.complete(Unit)
+        }
+        compose.waitUntil(30_000) { compose.onAllNodes(worldwide).fetchSemanticsNodes().isNotEmpty() }
+        Log.i("SeliaRadarCoverage", "Wide Prague viewport shown after ${SystemClock.elapsedRealtime() - zoomedOut} ms")
+        compose.onNodeWithTag("radar-play").performClick()
+        compose.waitUntil(5_000) {
+            compose.onAllNodesWithContentDescription(context.getString(R.string.native_radar_pause))
+                .fetchSemanticsNodes().isNotEmpty()
+        }
+        val movedToPacific = SystemClock.elapsedRealtime()
+        holdPacific.set(true)
+        move(LatLng(35.0, 179.0), 2.0)
+        try {
+            compose.waitUntil(10_000) {
+                pacificRequested.isCompleted && compose.runOnIdle {
+                    val style = controller.style ?: return@runOnIdle false
+                    style.sources.filterIsInstance<ImageSource>().filter { it.id.startsWith("weather-") }
+                        .all { style.getLayerAs<RasterLayer>(it.id)?.visibility?.value == Property.NONE }
+                }
+            }
+        } finally {
+            allowPacific.complete(Unit)
+        }
+        compose.waitUntil(30_000) {
+            compose.runOnIdle {
+                val style = controller.style ?: return@runOnIdle false
+                style.sources.count { it is ImageSource && it.id.startsWith("weather-") &&
+                    style.getLayerAs<RasterLayer>(it.id)?.visibility?.value == Property.VISIBLE } == 2
+            }
+        }
+        Log.i("SeliaRadarCoverage", "Both date-line images shown after ${SystemClock.elapsedRealtime() - movedToPacific} ms")
+        compose.onNode(worldwide).assertIsDisplayed()
+        compose.onNodeWithTag("radar-play").assertIsEnabled()
+        move(prague, 7.5)
+        compose.waitUntil(30_000) { compose.onAllNodes(local).fetchSemanticsNodes().isNotEmpty() }
+        compose.onNodeWithTag("radar-play").assertIsEnabled()
+    }
+
     @Test fun nativeMapLoadsForecastAndObservedPlaybackWithoutAWebView() {
         val context = compose.activity
         val appearance = mutableStateOf(AppearanceConfig(mode = AppearanceMode.LIGHT))
@@ -228,8 +337,8 @@ class NativeRadarTest {
         compose.waitUntil(60_000) { shownTime() != beforeSeek && shownTime() == selectedTime }
         assertEquals(listOf(context.getString(R.string.native_radar_select_time)),
             timeline.fetchSemanticsNode().config[SemanticsProperties.ContentDescription])
-        // The live provider can switch between regional coverage and the global fallback.
-        compose.onNode(hasText("GDPS · mm / 1 h") or hasText("ICON-EU · mm / 1 h") or
+        // The live provider can switch between Czech, European and global coverage.
+        compose.onNode(hasText("ČHMÚ ALADIN · mm / 1 h") or hasText("GDPS · mm / 1 h") or hasText("ICON-EU · mm / 1 h") or
             hasText("GDPS · mm / 6 h") or hasText("ICON · mm / 6 h")).assertIsDisplayed()
         compose.runOnIdle { appearance.value = AppearanceConfig(mode = AppearanceMode.DARK) }
         compose.waitUntil(60_000) { shownTime().contains("·") }

@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.7.43] - 2026-12-12
+
+- Match daily icons to the precipitation types forecast throughout the day. Keep brief intense showers visible beside the prevailing sky.
+- Show daily fresh snowfall in the list and day details. Tap the next rain or snow period above the hourly graph to open its first hour.
+- Align hourly precipitation icons, model comparisons and alerts with the same time interval.
+- Check radar images against the visible map before switching providers. Handle views across the date line and clear mismatched layers after a failed switch.
+
 ## [0.7.42] - 2026-12-10
 
 - Use hourly ČHMÚ ALADIN precipitation and cloud images for Czech forecast maps. Show the available duration when it is shorter than the selected window.

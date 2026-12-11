@@ -78,6 +78,8 @@ class HourlyDetailsTest {
         assertNull(sources["2027-01-01T03:00"])
         assertNull(hourlyPrecipitationByStart(listOf(previous, midnight, midnight.copy(time = "2027-01-01T00:00:00")))
             ["2026-12-31T23:00"])
+        assertNull(hourlyPrecipitationByStart(listOf(previous, previous.copy(time = "2026-12-31T23:00:00"), midnight))
+            [previous.time])
         assertTrue(hourlyPrecipitationByStart(listOf(midnight.copy(time = "invalid"),
             midnight.copy(time = "2027-01-01T00:30"))).isEmpty())
     }
@@ -90,10 +92,26 @@ class HourlyDetailsTest {
     }
 
     @Test
-    fun shiftedPrecipitationDoesNotShiftInstantaneousWeatherCodes() {
+    fun nextWindowSkipsUnconfirmedAmountsAndStopsBeforeAChangeOfTypeOrMissingHour() {
+        val now = LocalDateTime.parse("2026-12-21T21:40")
+        val hours = listOf(0, 1, 2, 3, 4, 5, 7).map { offset ->
+            hour(null, null).copy(time = now.withMinute(0).plusHours(offset.toLong()).toString(),
+                weatherCode = when (offset) { 0, 1 -> 3; 2 -> 51; 5 -> 61; else -> 71 },
+                precipitation = if (offset == 2) 0.04 else 0.3)
+        }
+        assertEquals(hours.slice(3..4), nextPrecipitationWindow(hours, hourlyPrecipitationByStart(hours), now))
+        val gap = hours.filterNot { it == hours[4] }
+        assertEquals(listOf(hours[3]), nextPrecipitationWindow(gap, hourlyPrecipitationByStart(gap), now))
+        assertTrue(nextPrecipitationWindow(hours, hourlyPrecipitationByStart(hours), now.plusDays(1)).isEmpty())
+    }
+
+    @Test
+    fun precipitationCodesFollowTheIntervalWhileCloudsStayAtTheStart() {
         val clear = hour(null, 7.0).copy(weatherCode = 0, precipitation = 0.0, precipitationProbability = 0)
-        assertEquals(HourlyHighlight.UV, hourlyHighlight(clear, clear.copy(weatherCode = 66)))
-        assertEquals(HourlyHighlight.RAIN, hourlyHighlight(clear.copy(weatherCode = 51), clear))
+        assertEquals(HourlyHighlight.FREEZING, hourlyHighlight(clear, clear.copy(weatherCode = 66)))
+        assertEquals(HourlyHighlight.UV, hourlyHighlight(clear.copy(weatherCode = 51), clear))
+        val snow = clear.copy(weatherCode = 71, rain = 0.01, snowfall = 0.5)
+        assertEquals(HourlyHighlight.SNOW, hourlyHighlight(clear, snow))
     }
 
     @Test
@@ -312,10 +330,20 @@ class HourlyDetailsTest {
 
         assertFalse(source.contains("R.string.hourly_model_disagreement"))
         assertFalse(source.contains("R.string.hourly_source_precipitation_summary"))
-        assertTrue(source.contains("conditionFor(hour.weatherCode, hour.isDay)"))
         assertTrue(source.contains("shape = MaterialTheme.shapes.medium"))
         assertTrue(source.substringAfter("if (showPrecipitationHelp) {")
             .contains("R.string.hourly_precipitation_models"))
+    }
+
+    @Test
+    fun endingDrizzleRestoresTheInstantSkyAndNeverMovesFogBackwards() {
+        val before = hour(null, null).copy(weatherCode = 51, cloudCover = 95)
+        val after = before.copy(weatherCode = 0)
+        assertEquals(conditionFor(3), hourlyDisplayCondition(before, null, null, after).first)
+        assertEquals(conditionFor(51), hourlyDisplayCondition(after, null, null, before).first)
+        assertEquals(conditionFor(45), hourlyDisplayCondition(before.copy(weatherCode = 45), null, null, after).first)
+        assertEquals(conditionFor(3), hourlyDisplayCondition(before, null, null, null).first)
+        assertEquals(conditionFor(0), hourlyDisplayCondition(after, null, null, before.copy(weatherCode = 45)).first)
     }
 
     @Test
@@ -325,6 +353,10 @@ class HourlyDetailsTest {
         assertEquals("Srážky jsou možné, předpovědi se ale liší.", summary(dry, language = "cs"))
         assertEquals("Mohou se objevit srážky. Odhad <0,1 mm.",
             summary(dry.copy(precipitation = 0.03), language = "cs"))
+        val cloudyBlend = dry.copy(weatherCode = 3, precipitation = 0.2, rain = 0.15, snowfall = 0.03)
+        assertEquals("Mohou se objevit srážky. Odhad 0,2 mm.", summary(cloudyBlend, language = "cs"))
+        assertTrue(summary(cloudyBlend.copy(weatherCode = 51), language = "cs").startsWith("Může mrholit."))
+        assertTrue(summary(cloudyBlend.copy(weatherCode = 68), language = "cs").startsWith("Může pršet i sněžit."))
         assertEquals(0, dry.precipitationProbability)
     }
 

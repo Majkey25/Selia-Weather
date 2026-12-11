@@ -6,6 +6,7 @@
     <string name="hour_summary_snow">Il peut neiger.</string>
     <string name="hour_summary_mixed">Il peut pleuvoir et neiger.</string>
     <string name="hour_summary_heavy">De fortes pluies sont possibles.</string>
+    <string name="hour_summary_drizzle">Il peut bruiner.</string>
     <string name="hour_summary_rain">Il peut pleuvoir.</string>
     <string name="hour_summary_precipitation">Des précipitations sont possibles.</string>
     <string name="hour_summary_water_equivalent">%1$s en équivalent eau</string>

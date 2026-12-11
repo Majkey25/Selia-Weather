@@ -10,6 +10,7 @@ import kotlinx.coroutines.TimeoutCancellationException
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitCancellation
 import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeout
@@ -130,6 +131,83 @@ class NativeRadarDataTest {
         assertThrows(IllegalArgumentException::class.java) { NativeRadarBounds(53.0, 11.0, 47.0, 17.0) }
     }
 
+    @Test fun regionalRadarDoesNotCoverAViewportThatOnlyOverlapsItsCenter() = runBlocking {
+        val provider = NativeRadarData { url, _ ->
+            when {
+                url.startsWith("https://api.rainviewer.com/") -> manifest(listOf(now.minusSeconds(600), now)).toByteArray()
+                url.contains("GetCapabilities") && url.contains(NativeRadarSource.GDPS_HOURLY.layer) -> {
+                    val cycle = run.minusSeconds(21600)
+                    geometCapabilities(cycle, (1..72).map { cycle.plusSeconds(it * 3600L) },
+                        NativeRadarSource.GDPS_HOURLY).toByteArray()
+                }
+                url.startsWith("https://geo.weather.gc.ca/") -> PNG
+                else -> throw AssertionError("Unexpected regional weather request: $url")
+            }
+        }
+        val forecast = provider.fetch(NativeRadarMode.FORECAST, prague, now, NativeRadarSource.CHMI_ALADIN)
+            as NativeRadarResult.Success
+        assertEquals(NativeRadarSource.GDPS_HOURLY, forecast.snapshot.source)
+        val observed = provider.fetch(NativeRadarMode.OBSERVED, prague, now, czechObservations = true)
+            as NativeRadarResult.Success
+        assertEquals(NativeRadarSource.RAINVIEWER, observed.snapshot.source)
+    }
+
+    @Test fun worldwideIconCanLoadWhileThePreferredProviderIsStillWaiting() = runBlocking {
+        val pacific = NativeRadarBounds(-20.0, 165.0, 20.0, 195.0)
+        val primaryStarted = CompletableDeferred<Unit>()
+        val primaryCanceled = CompletableDeferred<Unit>()
+        val metadata = capabilities(NativeRadarSource.GLOBAL)
+        assertTrue(parseNativeRadarForecast(metadata, NativeRadarSource.GLOBAL, now).coverage?.contains(pacific) == true)
+        val requested = mutableListOf<String>()
+        val provider = NativeRadarData(fetchTimeoutMillis = 7_000) { url, _ ->
+            requested += url
+            if (url.startsWith("https://geo.weather.gc.ca/")) {
+                primaryStarted.complete(Unit)
+                try {
+                    awaitCancellation()
+                } finally {
+                    primaryCanceled.complete(Unit)
+                }
+            }
+            primaryStarted.await()
+            if (url.contains("GetCapabilities")) metadata.toByteArray() else PNG
+        }
+        val result = provider.fetch(NativeRadarMode.FORECAST, pacific, now, NativeRadarSource.GDPS_HOURLY)
+        assertTrue("$result after $requested", result is NativeRadarResult.Success)
+        assertEquals(NativeRadarSource.GLOBAL, (result as NativeRadarResult.Success).snapshot.source)
+        assertTrue(primaryCanceled.isCompleted)
+    }
+
+    @Test fun worldwideFallbackChecksTheVisibleImageAndKeepsResponsiveHourlyData() = runBlocking {
+        val cycle = run.minusSeconds(21600)
+        val hourly = geometCapabilities(cycle, (1..72).map { cycle.plusSeconds(it * 3600L) },
+            NativeRadarSource.GDPS_HOURLY).toByteArray()
+        val icon = capabilities(NativeRadarSource.GLOBAL).toByteArray()
+        val provider = NativeRadarData { url, _ ->
+            when {
+                !url.contains("GetCapabilities") -> PNG
+                url.startsWith("https://geo.weather.gc.ca/") -> hourly
+                else -> icon
+            }
+        }
+        val detailed = provider.fetch(NativeRadarMode.FORECAST, japan, now, NativeRadarSource.GDPS_HOURLY,
+            checkForecastImage = { if (it.source == NativeRadarSource.GDPS_HOURLY) delay(1_500) })
+        assertEquals(NativeRadarSource.GDPS_HOURLY, (detailed as NativeRadarResult.Success).snapshot.source)
+        val imageCanceled = CompletableDeferred<Unit>()
+        val fallback = provider.fetch(NativeRadarMode.FORECAST, japan, now, NativeRadarSource.GDPS_HOURLY,
+            checkForecastImage = {
+                if (it.source == NativeRadarSource.GDPS_HOURLY) {
+                    try {
+                        awaitCancellation()
+                    } finally {
+                        imageCanceled.complete(Unit)
+                    }
+                }
+            })
+        assertEquals(NativeRadarSource.GLOBAL, (fallback as NativeRadarResult.Success).snapshot.source)
+        assertTrue(imageCanceled.isCompleted)
+    }
+
     @Test
     fun urlsKeepCorrectStylesReferenceTimesAndMercatorAxisOrder() {
         val frame = NativeRadarFrame(now.plusSeconds(3600), run, NativeRadarSource.EUROPE)
@@ -239,7 +317,8 @@ class NativeRadarDataTest {
         }
         val forecast = provider.fetch(NativeRadarMode.FORECAST, prague, now, NativeRadarSource.GDPS_HOURLY)
         assertEquals(NativeRadarSource.GDPS, (forecast as NativeRadarResult.Success).snapshot.source)
-        assertEquals(4, requests.size)
+        assertEquals(5, requests.size)
+        assertTrue(requests[1].contains(NativeRadarSource.EUROPE.layer))
         requests.clear()
         val clouds = provider.fetch(NativeRadarMode.FORECAST, prague, now, NativeRadarSource.GDPS_CLOUDS)
         assertEquals(NativeRadarSource.GDPS_CLOUDS, (clouds as NativeRadarResult.Failure).source)
@@ -362,7 +441,31 @@ class NativeRadarDataTest {
         assertEquals(NativeRadarSource.GDPS, outside.snapshot.source)
         val short = provider.fetch(NativeRadarMode.FORECAST, prague, now, NativeRadarSource.GDPS_HOURLY)
             as NativeRadarResult.Success
-        assertEquals(NativeRadarSource.GDPS, short.snapshot.source)
+        assertEquals(NativeRadarSource.EUROPE, short.snapshot.source)
+        assertTrue(short.snapshot.frames.all { it.accumulationHours == 1 })
+    }
+
+    @Test
+    fun rejectedWorldwideImagesLeaveEnoughProbesForRegionalCoverage() = runBlocking {
+        val backupStarted = CompletableDeferred<Unit>()
+        var probes = 0
+        val provider = NativeRadarData { url, _ ->
+            when {
+                !url.contains("GetCapabilities") -> { probes++; PNG }
+                url.startsWith("https://geo.weather.gc.ca/") -> geometCapabilities().toByteArray()
+                url.contains(NativeRadarSource.GLOBAL.layer) -> capabilities(NativeRadarSource.GLOBAL).toByteArray()
+                else -> capabilities(NativeRadarSource.EUROPE).toByteArray()
+            }
+        }
+        val result = provider.fetch(NativeRadarMode.FORECAST, prague, now, checkForecastImage = {
+            when (it.source) {
+                NativeRadarSource.GDPS -> { backupStarted.await(); throw IOException("Bad viewport") }
+                NativeRadarSource.GLOBAL -> { backupStarted.complete(Unit); throw IOException("Bad viewport") }
+                else -> Unit
+            }
+        })
+        assertEquals(NativeRadarSource.EUROPE, (result as NativeRadarResult.Success).snapshot.source)
+        assertEquals(4, probes)
     }
 
     @Test

@@ -98,33 +98,32 @@ class WeatherAlertsTest {
     }
 
     @Test
-    fun codeOnlyRainKeepsItsInstantAndWaitsForTheConfiguredLead() {
+    fun codeOnlyRainUsesTheStartOfItsIntervalAndWaitsForTheConfiguredLead() {
         val settings = WeatherAlertSettings()
         val notifyAt = Instant.parse("2026-09-22T09:00:00Z").toEpochMilli()
         val validAt = Instant.parse("2026-09-22T10:00:00Z").toEpochMilli()
         for (probability in listOf(0, null)) {
-            val forecast = snapshot(listOf(hour().copy(weatherCode = 51, precipitationProbability = probability)))
+            val forecast = snapshot(listOf(hour("2026-09-22T13:00").copy(weatherCode = 51, precipitationProbability = probability)))
             assertTrue(forecastAlerts(settings, forecast, now).isEmpty())
             assertEquals(notifyAt, nextRainAlertTime(settings, forecast, now))
             assertTrue(forecastAlerts(settings, forecast, notifyAt - 1).isEmpty())
             assertEquals(ForecastAlert(WeatherAlertCategory.RAIN, validAt),
                 forecastAlerts(settings, forecast, notifyAt).single())
-            assertTrue(forecastAlerts(settings, forecast, validAt).isEmpty())
+            assertEquals(validAt, forecastAlerts(settings, forecast, validAt).single().validAtEpochMillis)
+            assertTrue(forecastAlerts(settings, forecast, validAt + 1).isEmpty())
         }
     }
 
     @Test
-    fun mixedRainEvidenceKeepsTheFirstEligibleIntervalOrInstant() {
+    fun rainAmountAndCodeForOneHourNeverScheduleASecondAlertWhenItEnds() {
         val settings = WeatherAlertSettings()
         val wet = hour().copy(precipitation = 0.2, weatherCode = 51)
         val forecast = snapshot(listOf(wet))
         assertEquals(Instant.parse("2026-09-22T09:00:00Z").toEpochMilli(),
             forecastAlerts(settings, forecast, now).single().validAtEpochMillis)
-        assertEquals(Instant.parse("2026-09-22T09:00:00Z").toEpochMilli(),
-            nextRainAlertTime(settings, forecast, now))
+        assertEquals(null, nextRainAlertTime(settings, forecast, now))
         val duringInterval = Instant.parse("2026-09-22T09:30:00Z").toEpochMilli()
-        assertEquals(Instant.parse("2026-09-22T10:00:00Z").toEpochMilli(),
-            forecastAlerts(settings, forecast, duringInterval).single().validAtEpochMillis)
+        assertTrue(forecastAlerts(settings, forecast, duringInterval).isEmpty())
         assertTrue(forecastAlerts(settings, snapshot(listOf(wet.copy(weatherCode = 0))), duringInterval).isEmpty())
         assertEquals(Instant.parse("2026-09-22T10:00:00Z").toEpochMilli(),
             nextRainAlertTime(settings, snapshot(listOf(wet.copy(time = "2026-09-22T14:00"))), now))

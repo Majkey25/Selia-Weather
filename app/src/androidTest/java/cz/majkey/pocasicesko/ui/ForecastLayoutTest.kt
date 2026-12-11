@@ -383,7 +383,7 @@ class ForecastLayoutTest {
             }
         }
         assertTextFits("123.4 mm", substring = true)
-        assertTextFits("${context.getString(R.string.snowfall)} 4.2 cm")
+        assertTextFits(context.getString(R.string.daily_new_snow_amount, units.snowfall(4.2)))
         assertTextFits(context.getString(R.string.feels_like), substring = true)
         assertTextFits(context.getString(R.string.condition_storm), substring = true)
     }
@@ -470,6 +470,33 @@ class ForecastLayoutTest {
     }
 
     @Test
+    fun snowWindowOpensTheFirstForecastHourAndShowsTheWholeSnowfall() {
+        val hours = listOf(hour(10), hour(11).copy(precipitation = 0.2),
+            hour(12).copy(weatherCode = 71, precipitation = 0.5, snowfall = 0.8),
+            hour(13).copy(weatherCode = 71, precipitation = 0.3, snowfall = 0.4), hour(14))
+        val forecast = mutableStateOf(snapshot(hours))
+        var selected: String? = null
+        compose.setContent {
+            WeatherTheme {
+                Box(Modifier.width(320.dp)) {
+                    HourlyGraphPanel(forecast.value, units, LocalDateTime.parse("2026-09-12T10:45")) { selected = it }
+                }
+            }
+        }
+        val label = "11:00–13:00"
+        assertTextFits(label, substring = true)
+        assertTextFits(units.snowfall(1.2))
+        compose.onNodeWithText(label, substring = true).performTouchInput { click() }
+        compose.runOnIdle {
+            assertEquals(hour(11).time, selected)
+            forecast.value = snapshot(hours.map { if (it.time == hour(13).time) it.copy(snowfall = null) else it })
+        }
+        compose.onNodeWithText(label, substring = true).assertIsDisplayed()
+        compose.onNodeWithText(units.snowfall(1.2)).assertDoesNotExist()
+        compose.onNodeWithText(units.precipitation(0.8)).assertDoesNotExist()
+    }
+
+    @Test
     fun tappingCurrentHourKeepsForwardPrecipitationIntervalAndFeelsLike() {
         val forecast = snapshot(listOf(hour(10).copy(precipitation = 99.0, snowfall = 9.9),
             hour(11).copy(precipitation = 2.4, precipitationProbability = 80, snowfall = 0.7)))
@@ -494,10 +521,10 @@ class ForecastLayoutTest {
     }
 
     @Test
-    fun futureDayKeepsOptionalDailyDataInItsOwnDisclosure() {
+    fun futureDayShowsNewSnowBeforeOpeningTheOptionalDetails() {
         val future = day.copy(date = "2026-09-13", uvIndexMax = 8.5, windGustsMax = 42.0,
             sunshineDurationSeconds = 21600.0, daylightDurationSeconds = 43200.0,
-            precipitationHours = 3.5, snowfallSum = 2.0, rainSum = 1.2,
+            precipitationHours = 3.5, snowfallSum = 0.2, rainSum = 1.2,
             dominantWindDirection = 180, shortwaveRadiationSum = 14.5, et0 = 2.5)
         compose.setContent {
             WeatherTheme { DayDetailSheet(listOf(future), emptyList(), 0,
@@ -506,15 +533,19 @@ class ForecastLayoutTest {
         compose.onNodeWithText(context.getString(R.string.sunrise)).assertIsDisplayed()
         compose.onNodeWithText(context.getString(R.string.uv_index_max)).assertIsDisplayed()
         compose.onNodeWithText(context.getString(R.string.daily_wind_gusts)).assertIsDisplayed()
+        val newSnowLabel = context.getString(R.string.daily_new_snow_amount, units.snowfall(0.2))
+        compose.onNodeWithText(newSnowLabel).assertIsDisplayed()
+        assertTextFits(newSnowLabel)
         compose.onNodeWithText(context.getString(R.string.sunshine_duration)).assertDoesNotExist()
         compose.onNodeWithText(context.getString(R.string.advanced_details)).performScrollTo().performTouchInput { click() }
         listOf(R.string.sunshine_duration, R.string.daylight_duration, R.string.precipitation_hours,
-            R.string.snowfall, R.string.rain, R.string.dominant_wind, R.string.shortwave_radiation,
+            R.string.rain, R.string.dominant_wind, R.string.shortwave_radiation,
             R.string.et0_evapotranspiration).forEach { resource ->
             compose.onNodeWithText(context.getString(resource)).assertExists()
         }
         compose.onNodeWithText(context.getString(R.string.duration_hours_minutes, 6, 0)).assertExists()
-        compose.onNodeWithText(units.snowfall(2.0)).assertExists()
+        compose.onNodeWithText(newSnowLabel).assertExists()
+        compose.onNodeWithText(context.getString(R.string.snowfall)).assertDoesNotExist()
     }
 
     @Test

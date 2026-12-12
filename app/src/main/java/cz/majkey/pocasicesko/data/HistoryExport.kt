@@ -1,45 +1,45 @@
 package cz.majkey.pocasicesko.data
 
+import java.math.BigDecimal
+import java.math.RoundingMode
 import java.time.Instant
-import java.util.Locale
+import kotlin.math.abs
 
-internal fun historyCsv(archive: HistoryArchive): String = buildList {
-    add(
+internal fun historyCsv(archive: HistoryArchive): String = buildString {
+    append(
         "location_name,latitude,longitude,source,source_version,accessed_at_utc,date_utc," +
             "temperature_mean_c,temperature_max_c,temperature_min_c,precipitation_mm," +
             "relative_humidity_percent,wind_speed_m_s,solar_energy_mj_m2," +
             "dew_point_c,wet_bulb_temperature_c,surface_pressure_hpa,wind_speed_max_m_s," +
             "wind_speed_min_m_s,wind_direction_degrees,clear_sky_solar_energy_mj_m2,cloud_cover_percent",
     )
+    val prefix = listOf(
+        archive.location.name.csvField(),
+        archive.location.latitude.fixed(6),
+        archive.location.longitude.fixed(6),
+        "NASA POWER",
+        archive.sourceVersion.csvField(),
+        Instant.ofEpochMilli(archive.accessedAtEpochMillis).toString(),
+    ).joinToString(",")
     archive.days.forEach { day ->
-        add(
-            listOf(
-                archive.location.name.csvField(),
-                archive.location.latitude.fixed(6),
-                archive.location.longitude.fixed(6),
-                "NASA POWER",
-                archive.sourceVersion.csvField(),
-                Instant.ofEpochMilli(archive.accessedAtEpochMillis).toString(),
-                day.date.toString(),
-                day.temperatureMeanC.fixed(2),
-                day.temperatureMaximumC.fixed(2),
-                day.temperatureMinimumC.fixed(2),
-                day.precipitationMm.fixed(2),
-                day.relativeHumidityPercent.fixed(2),
-                day.windSpeedMetersPerSecond.fixed(2),
-                day.solarEnergyMegajoulesPerSquareMeter.fixed(2),
-                day.dewPointC.fixed(2),
-                day.wetBulbTemperatureC.fixed(2),
-                day.surfacePressureHpa.fixed(2),
-                day.windSpeedMaximumMetersPerSecond.fixed(2),
-                day.windSpeedMinimumMetersPerSecond.fixed(2),
-                day.windDirectionDegrees.fixed(2),
-                day.clearSkySolarEnergyMegajoulesPerSquareMeter.fixed(2),
-                day.cloudCoverPercent.fixed(2),
-            ).joinToString(","),
-        )
+        append('\n').append(prefix).append(',').append(day.date)
+        append(',').append(day.temperatureMeanC.fixed(2))
+        append(',').append(day.temperatureMaximumC.fixed(2))
+        append(',').append(day.temperatureMinimumC.fixed(2))
+        append(',').append(day.precipitationMm.fixed(2))
+        append(',').append(day.relativeHumidityPercent.fixed(2))
+        append(',').append(day.windSpeedMetersPerSecond.fixed(2))
+        append(',').append(day.solarEnergyMegajoulesPerSquareMeter.fixed(2))
+        append(',').append(day.dewPointC.fixed(2))
+        append(',').append(day.wetBulbTemperatureC.fixed(2))
+        append(',').append(day.surfacePressureHpa.fixed(2))
+        append(',').append(day.windSpeedMaximumMetersPerSecond.fixed(2))
+        append(',').append(day.windSpeedMinimumMetersPerSecond.fixed(2))
+        append(',').append(day.windDirectionDegrees.fixed(2))
+        append(',').append(day.clearSkySolarEnergyMegajoulesPerSquareMeter.fixed(2))
+        append(',').append(day.cloudCoverPercent.fixed(2))
     }
-}.joinToString("\n")
+}
 
 internal fun historyChatPrompt(archive: HistoryArchive): String {
     val summary = archive.summary()
@@ -64,7 +64,9 @@ internal fun historyChatPrompt(archive: HistoryArchive): String {
 }
 
 private fun Double?.fixed(decimals: Int): String = this?.takeIf(Double::isFinite)?.let {
-    String.format(Locale.US, "%.${decimals}f", it)
+    // BigDecimal discards the sign on zero. Keep it even for values that round down to zero.
+    val digits = BigDecimal.valueOf(abs(it)).setScale(decimals, RoundingMode.HALF_UP).toPlainString()
+    if (it.toRawBits() < 0) "-$digits" else digits
 }.orEmpty()
 
 private fun String.csvField(): String {

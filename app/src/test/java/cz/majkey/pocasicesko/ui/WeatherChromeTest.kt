@@ -1,11 +1,15 @@
 package cz.majkey.pocasicesko.ui
 
+import cz.majkey.pocasicesko.data.CzechLocation
 import java.io.File
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class WeatherChromeTest {
+    private val prague = CzechLocation("Prague", "Prague", 50.0755, 14.4378)
+    private val brno = CzechLocation("Brno", "Brno", 49.1951, 16.6068)
+
     @Test
     fun warningsFollowWeatherDetailsAndPrecedeHistory() {
         val source = source("ForecastScreen.kt").substringAfter("internal fun ForecastScreen(")
@@ -95,6 +99,41 @@ class WeatherChromeTest {
         assertTrue(shouldRefreshWeatherOnLoad(now - 15 * 60 * 1_000L, false, now))
         assertTrue(shouldRefreshWeatherOnLoad(null, false, now))
         assertTrue(shouldRefreshWeatherOnLoad(now + 1_000L, false, now))
+    }
+
+    @Test
+    fun automaticRefreshReusesWeatherJustDownloadedByTheWidget() {
+        val now = 2_000_000L
+        val reload = ForecastReload()
+        val stale = now - 15 * 60 * 1_000L
+        assertTrue(shouldRefreshWeatherOnResume(stale, stale, false, now))
+        reload.request()
+        assertFalse(reload.startLoad(prague, now - 1_000L, now))
+    }
+
+    @Test
+    fun manualRefreshOnlyForcesTheRequestedLoadAtTheSelectedPlace() {
+        val now = 2_000_000L
+        val reload = ForecastReload()
+        reload.request(prague)
+        assertTrue(reload.startLoad(prague, now, now))
+        assertFalse(reload.startLoad(brno, now, now))
+        assertFalse(reload.startLoad(prague, now, now))
+        reload.request(brno)
+        assertFalse(reload.startLoad(prague, now, now))
+        assertFalse(reload.startLoad(brno, now, now))
+    }
+
+    @Test
+    fun retryAtOnePlaceDoesNotDelayRefreshAtAnother() {
+        val now = 2_000_000L
+        val reload = ForecastReload()
+        val savedAt = now - 14 * 60 * 1_000L
+        val stale = now - 15 * 60 * 1_000L
+        assertTrue(reload.startLoad(brno, stale, now))
+        assertFalse(shouldRefreshWeatherOnResume(stale, reload.lastAttemptMillis, false, now))
+        assertFalse(reload.startLoad(prague, savedAt, now))
+        assertTrue(shouldRefreshWeatherOnResume(savedAt, reload.lastAttemptMillis, false, now + 60_000L))
     }
 
     @Test

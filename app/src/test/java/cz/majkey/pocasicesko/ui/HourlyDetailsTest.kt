@@ -3,6 +3,7 @@ package cz.majkey.pocasicesko.ui
 import cz.majkey.pocasicesko.R
 import cz.majkey.pocasicesko.data.CurrentWeather
 import cz.majkey.pocasicesko.data.HourlyWeather
+import cz.majkey.pocasicesko.data.hourlyPrecipitationByStart
 import cz.majkey.pocasicesko.data.PrecipitationModelSpread
 import cz.majkey.pocasicesko.data.WeatherCondition
 import cz.majkey.pocasicesko.data.conditionFor
@@ -29,6 +30,12 @@ class HourlyDetailsTest {
         assertEquals(conditionFor(3) to true, hourlyDisplayCondition(hour, current, now))
         val night = current.copy(weatherCode = 1, isDay = false)
         assertEquals(conditionFor(1, false) to false, hourlyDisplayCondition(hour, night, now))
+        val row = hourlyForecastRows(listOf(hour), emptyMap(), now, 0, night, "chmi_aladin_seamless", 7200).single()
+        assertTrue(row.isCurrent)
+        assertEquals(conditionFor(1, false), row.condition)
+        assertFalse(row.iconIsDay)
+        assertEquals("chmi_aladin_seamless", row.confidence.skySourceModelId)
+        assertEquals(night.time, row.confidence.shownConditionTime)
     }
 
     @Test
@@ -314,7 +321,7 @@ class HourlyDetailsTest {
         assertFalse(source.contains(".height(78.dp)"))
         assertTrue(source.contains("modifier = Modifier.padding(top = 12.dp, bottom = 8.dp)"))
         assertFalse(source.contains("Modifier.padding(start = 81.dp, top = 12.dp"))
-        val summary = source.substringAfter("itemsIndexed(hours")
+        val summary = source.substringAfter("items(rows", "")
             .substringAfter("\"${'$'}{stringResource(R.string.feels_like)} \" +", "")
             .substringBefore("if (expanded)")
         assertFalse(summary.contains("Modifier.padding(start = 81.dp"))

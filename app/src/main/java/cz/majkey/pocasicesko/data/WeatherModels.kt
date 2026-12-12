@@ -1,5 +1,7 @@
 package cz.majkey.pocasicesko.data
 
+import java.time.LocalDateTime
+
 data class CzechLocation(
     val name: String,
     val region: String,
@@ -149,7 +151,25 @@ data class WeatherSnapshot(
     val updatedAtEpochMillis: Long,
     val calculation: ForecastCalculation? = null,
     val utcOffsetSeconds: Int? = null,
-)
+) {
+    internal val precipitationByStart by lazy { hourlyPrecipitationByStart(hourly) }
+}
+
+// Source accumulations end at their timestamp. Keep the source object unchanged.
+internal fun hourlyPrecipitationByStart(hours: List<HourlyWeather>): Map<String, HourlyWeather?> {
+    val byTime = hours.mapNotNull { hour ->
+        val time = runCatching { LocalDateTime.parse(hour.time) }.getOrNull() ?: return@mapNotNull null
+        if (time.minute != 0 || time.second != 0 || time.nano != 0) return@mapNotNull null
+        time to hour
+    }.groupBy({ it.first }, { it.second })
+    return buildMap {
+        byTime.forEach { (start, rows) ->
+            val end = runCatching { start.plusHours(1) }.getOrNull()
+            val source = if (rows.size == 1) byTime[end]?.singleOrNull() else null
+            rows.forEach { put(it.time, source) }
+        }
+    }
+}
 
 internal fun WeatherSnapshot.currentDay(): DailyWeather =
     daily.firstOrNull { it.date == current.time.take(10) } ?: daily.first()

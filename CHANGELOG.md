@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.7.44] - 2026-12-12
+
+- Clear the previous forecast and retry delay when you switch locations. Choose another location or retry if the forecast fails to load.
+- Show the last update in the forecast location's time zone. Omit rain chances from the chart and widget when an hour is missing or repeated.
+- Skip conflicting hourly readings in weather alerts. Keep a delayed morning briefing separate from the next day's alarm.
+- Generate weather history CSV files faster by formatting shared details once per export.
+
 ## [0.7.43] - 2026-12-12
 
 - Match daily icons to the precipitation types forecast throughout the day. Keep brief intense showers visible beside the prevailing sky.

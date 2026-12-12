@@ -1,5 +1,11 @@
 package cz.majkey.pocasicesko.data
 
+import cz.majkey.pocasicesko.ui.ForecastHourRow
+import cz.majkey.pocasicesko.ui.hourlyForDay
+import cz.majkey.pocasicesko.ui.hourlyForecastRows
+import cz.majkey.pocasicesko.ui.toggleExpandedHour
+import cz.majkey.pocasicesko.ui.upcomingHours
+import java.time.LocalDateTime
 import org.json.JSONException
 import org.json.JSONArray
 import org.json.JSONObject
@@ -73,6 +79,114 @@ class WeatherParserTest {
             root.getJSONObject("current").put(SKY_OBSERVATION_TIME_KEY, value)
             assertThrows(JSONException::class.java) { WeatherParser.parseForecast(root.toString(), 1L) }
         }
+    }
+
+    @Test
+    fun shuffledHoursKeepTheirWeatherAndExcludeThePastFromTheOutlook() {
+        val snapshot = forecastWithHours(
+            "2026-08-24T23:45",
+            "2026-08-25T01:00", "2026-08-24T22:00", "2026-08-25T00:00", "2026-08-24T23:00",
+        )
+        val upcoming = upcomingHours(snapshot.hourly, snapshot.current.time.take(13))
+
+        assertEquals(
+            listOf("2026-08-24T23:00" to 13.0, "2026-08-25T00:00" to 12.0, "2026-08-25T01:00" to 10.0),
+            upcoming.map { it.time to it.temperature },
+        )
+        assertEquals(20, hourlyPrecipitationByStart(snapshot.hourly)["2026-08-24T23:00"]?.precipitationProbability)
+        assertEquals(WidgetHours("23:00|00:00|01:00", "13|12|10", 20), snapshot.widgetHours())
+    }
+
+    @Test
+    fun sortingPreservesTheSpringGap() {
+        val spring = forecastWithHours("2026-03-29T01:30", "2026-03-29T03:00", "2026-03-29T01:00")
+        assertEquals(listOf("2026-03-29T01:00", "2026-03-29T03:00"), spring.hourly.map { it.time })
+        assertEquals(null, spring.widgetHours().precipitationProbability)
+    }
+
+    @Test
+    fun sortingPreservesBothAutumnHoursInSourceOrder() {
+        val autumn = forecastWithHours(
+            "2026-10-25T01:30",
+            "2026-10-25T02:00:00", "2026-10-25T03:00", "2026-10-25T01:00", "2026-10-25T02:00",
+        )
+        assertEquals(WidgetHours("01:00|02:00|02:00", "12|10|13", null), autumn.widgetHours())
+        assertEquals(listOf(12.0, 10.0, 13.0, 11.0), autumn.hourly.map { it.temperature })
+        assertEquals(autumn.hourly, hourlyForDay(autumn.hourly, "2026-10-25"))
+        assertEquals(null, hourlyPrecipitationByStart(autumn.hourly)["2026-10-25T01:00"])
+    }
+
+    @Test
+    fun widgetDoesNotAssignTheNextProbabilityToBothAutumnHours() {
+        val autumn = forecastWithHours(
+            "2026-10-25T02:15",
+            "2026-10-25T02:00:00", "2026-10-25T03:00", "2026-10-25T02:00",
+        )
+        assertEquals(WidgetHours("02:00|02:00|03:00", "10|12|11", null), autumn.widgetHours())
+    }
+
+    @Test
+    fun widgetNeedsACompleteIntervalStartingInTheCurrentHour() {
+        val missingStart = forecastWithHours("2026-08-24T11:30", "2026-08-24T10:00", "2026-08-24T12:00")
+        assertEquals(null, missingStart.widgetHours().precipitationProbability)
+        val full = forecastWithHours("2026-08-24T11:30", "2026-08-24T11:00:00", "2026-08-24T12:00")
+        assertEquals(10, full.widgetHours().precipitationProbability)
+    }
+
+    @Test
+    fun repeatedAutumnHoursKeepTheirOwnSkyAndSelection() {
+        val rows = autumnRows("01:45")
+        assertEquals(listOf(19.0 to WeatherKind.CLEAR, 20.0 to WeatherKind.FOG),
+            rows.map { it.hour.temperature to it.condition.kind })
+        assertEquals(2, rows.map { it.key }.distinct().size)
+        assertEquals(rows.last().key, toggleExpandedHour(rows.first().key, rows.last().key))
+    }
+
+    @Test
+    fun repeatedAutumnHoursKeepTheirOwnConfidenceSourcesWithoutGuessingRain() {
+        val rows = autumnRows("01:45")
+        assertEquals(listOf("icon_seamless", "ecmwf_ifs025"), rows.map { it.confidence.skySourceModelId })
+        assertEquals(listOf(ConfidenceLevel.LIMITED, ConfidenceLevel.LIMITED), rows.map { it.confidence.level })
+    }
+
+    @Test
+    fun ambiguousCurrentHourDoesNotReplaceBothForecastsWithTheSameObservation() {
+        val rows = autumnRows("02:15")
+        assertEquals(listOf(WeatherKind.CLEAR, WeatherKind.FOG), rows.map { it.condition.kind })
+        assertEquals(0, rows.count { it.isCurrent })
+    }
+
+    private fun autumnRows(now: String): List<ForecastHourRow> {
+        val root = JSONObject(VALID_FORECAST.replace("2026-08-24", "2026-10-25"))
+        root.getJSONObject("current").put("time", "2026-10-25T$now").put("weather_code", 3)
+        val time = "2026-10-25T02:00"
+        root.getJSONObject("hourly")
+            .put("time", JSONArray(listOf(time, time)))
+            .put("weather_code", JSONArray(listOf(0, 45)))
+            .put("is_day", JSONArray(listOf(0, 0)))
+            .put(SKY_SOURCE_MODEL_KEY, JSONArray(listOf("icon_seamless", "ecmwf_ifs025")))
+        val snapshot = WeatherParser.parseForecast(root.toString(), 123L)
+        val hours = upcomingHours(snapshot.hourly, snapshot.current.time.take(13))
+        return hourlyForecastRows(hours, hourlyPrecipitationByStart(snapshot.hourly),
+            LocalDateTime.parse(snapshot.current.time), 0, snapshot.current, null, snapshot.utcOffsetSeconds)
+    }
+
+    private fun forecastWithHours(current: String, vararg times: String): WeatherSnapshot {
+        val root = JSONObject(VALID_FORECAST.replace("2026-08-24", current.take(10)))
+        root.getJSONObject("current").put("time", current)
+        val hourly = root.getJSONObject("hourly")
+        for (key in hourly.keys().asSequence().toList()) {
+            val original = hourly.getJSONArray(key)
+            hourly.put(key, JSONArray(times.indices.map { index ->
+                when (key) {
+                    "time" -> times[index]
+                    "temperature_2m" -> 10 + index
+                    "precipitation_probability" -> 10 * index
+                    else -> original.get(0)
+                }
+            }))
+        }
+        return WeatherParser.parseForecast(root.toString(), 123L)
     }
 
     @Test

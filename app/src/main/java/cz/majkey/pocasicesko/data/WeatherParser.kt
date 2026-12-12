@@ -141,7 +141,8 @@ object WeatherParser {
             }
         }
         if (hourly.isEmpty()) throw JSONException("Předpověď neobsahuje úplná hodinová data.")
-        val hoursByTime = hourly.groupBy { LocalDateTime.parse(it.time) }
+        // The chart and widget take the next rows in order. Keep repeated local times in source order.
+        val hoursByTime = hourly.groupByTo(sortedMapOf()) { LocalDateTime.parse(it.time) }
 
         return WeatherSnapshot(
             timezone = root.getString("timezone"),
@@ -195,7 +196,7 @@ object WeatherParser {
                     parseWeatherInstant(currentJson.getString(SKY_OBSERVATION_TIME_KEY))
                 }.getOrElse { throw JSONException("Invalid current sky observation time.") },
             ),
-            hourly = hourly,
+            hourly = hoursByTime.values.flatten(),
             daily = List(dailyTimes.length()) { index ->
                 val date = dailyTimes.requiredString(index, "time")
                 val weatherCode = dailyJson.getJSONArray("weather_code").requiredInt(index, "weather_code")

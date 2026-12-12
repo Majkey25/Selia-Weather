@@ -48,6 +48,7 @@ import cz.majkey.pocasicesko.data.HourlyModelAgreement
 import cz.majkey.pocasicesko.data.HourlyModelInput
 import cz.majkey.pocasicesko.data.WeatherKind
 import cz.majkey.pocasicesko.data.hourlyForecastConfidence
+import cz.majkey.pocasicesko.data.hourlyPrecipitationByStart
 import cz.majkey.pocasicesko.data.PrecipitationModelSpread
 import cz.majkey.pocasicesko.data.WeatherSnapshot
 import cz.majkey.pocasicesko.notification.WeatherAlertCategory

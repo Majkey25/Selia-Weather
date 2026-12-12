@@ -1,5 +1,6 @@
 package cz.majkey.pocasicesko.notification
 
+import android.app.PendingIntent
 import android.app.job.JobScheduler
 import android.app.job.JobInfo
 import android.app.Notification
@@ -289,6 +290,36 @@ class NotificationRecoveryTest {
             assertEquals(text, dailyBriefingText(localized, day))
             assertFalse(dailyBriefingText(localized, day.copy(precipitationSum = 0.0, precipitationProbability = null,
                 weatherCode = 0)).contains(localized.getString(cz.majkey.pocasicesko.R.string.daily_briefing_no_umbrella)))
+        }
+    }
+
+    @Test
+    fun schedulingTomorrowPreservesTodaysDelayedBriefing() {
+        check(!DailyBriefingScheduler.isEnabled(base))
+        val zone = ZoneId.of("Europe/Prague")
+        val before = LocalDate.of(2026, 3, 28).atTime(23, 45).atZone(zone)
+        val time = LocalTime.of(23, 55)
+        val due = nextDailyBriefingTime(before, time)
+        val resumed = before.plusMinutes(20)
+        assertTrue(isBriefingDeliveryDue(due.toEpochMilli(), resumed.toInstant().toEpochMilli(), time, zone))
+        val legacy = PendingIntent.getBroadcast(
+            base, 7001,
+            Intent(base, DailyBriefingReceiver::class.java).setAction(DailyBriefingScheduler.ACTION_SHOW)
+                .putExtra(DailyBriefingScheduler.EXTRA_SCHEDULED_AT, due.toEpochMilli()),
+            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
+        )
+        val today = DailyBriefingScheduler.showIntent(base, due.atZone(zone))
+        val tomorrow = nextDailyBriefingTime(resumed, time).atZone(zone)
+        val future = DailyBriefingScheduler.showIntent(base, tomorrow)
+        try {
+            assertFalse("Tomorrow replaced the pending delivery", today == future)
+            assertFalse("An update replaced a pending legacy delivery", legacy == today || legacy == future)
+            assertEquals(future, DailyBriefingScheduler.showIntent(base, tomorrow))
+            assertEquals(today, DailyBriefingScheduler.showIntent(base, tomorrow.plusDays(1)))
+        } finally {
+            legacy.cancel()
+            today.cancel()
+            future.cancel()
         }
     }
 

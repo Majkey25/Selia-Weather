@@ -3,10 +3,16 @@ package cz.majkey.pocasicesko.ui
 import android.content.Context
 import android.content.ContextWrapper
 import android.os.SystemClock
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.height
+import androidx.compose.ui.Modifier
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performScrollTo
+import androidx.compose.ui.unit.dp
 import androidx.test.platform.app.InstrumentationRegistry
 import cz.majkey.pocasicesko.R
 import cz.majkey.pocasicesko.data.DeviceLocationFix
@@ -26,6 +32,32 @@ class FollowLocationUiTest {
         override fun getApplicationContext(): Context = this
         override fun getSharedPreferences(name: String, mode: Int) =
             super.getSharedPreferences("follow_ui_$name", mode)
+    }
+
+    @Test
+    fun offlineForecastKeepsLocationsAndRetryReachableInShortWindows() {
+        val context = isolatedContext()
+        var searches = 0
+        var retries = 0
+        compose.setContent { WeatherTheme {
+            Box(Modifier.height(180.dp)) {
+                ErrorState(
+                    message = context.getString(R.string.server_error),
+                    padding = PaddingValues(),
+                    onSearch = { searches++ },
+                    onRetry = { retries++ },
+                    onSettings = {},
+                    warnings = null,
+                    onWarnings = {},
+                )
+            }
+        } }
+        compose.onNodeWithText(context.getString(R.string.locations)).performScrollTo().assertIsDisplayed().performClick()
+        compose.onNodeWithText(context.getString(R.string.retry)).performScrollTo().assertIsDisplayed().performClick()
+        compose.runOnIdle {
+            assertEquals(1, searches)
+            assertEquals(1, retries)
+        }
     }
 
     @Test

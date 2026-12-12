@@ -44,15 +44,10 @@ internal fun forecastAlerts(
     snapshot: WeatherSnapshot,
     nowEpochMillis: Long,
 ): List<ForecastAlert> {
-    if (snapshot.updatedAtEpochMillis !in (nowEpochMillis - MAX_FORECAST_AGE_MILLIS)..nowEpochMillis) return emptyList()
-    val zone = forecastAlertZone(snapshot) ?: return emptyList()
     val normalized = settings.normalized()
     val horizon = nowEpochMillis + normalized.lookAheadHours * HOUR_MILLIS
-    val future = snapshot.hourly.mapNotNull { hour ->
-        val time = forecastHourTime(hour, zone) ?: return@mapNotNull null
-        (time to hour).takeIf { time > nowEpochMillis &&
-            time <= nowEpochMillis + maxOf(normalized.lookAheadHours, normalized.rainLeadHours) * HOUR_MILLIS + HOUR_MILLIS }
-    }.sortedBy { it.first }.distinctBy { it.first }
+    val rainHorizon = nowEpochMillis + normalized.rainLeadHours * HOUR_MILLIS
+    val future = snapshot.alertHours(normalized, nowEpochMillis, maxOf(horizon, rainHorizon) + HOUR_MILLIS)
     val decisions = linkedMapOf<WeatherAlertCategory, ForecastAlert>()
     fun add(category: WeatherAlertCategory, time: Long, value: Double? = null, withinLeadTime: Boolean = true) {
         if (!normalized.isEnabled(category)) return
@@ -63,18 +58,14 @@ internal fun forecastAlerts(
             decisions[category] = first.copy(lastValidAtEpochMillis = time)
         }
     }
-    future.forEachIndexed { index, (time, hour) ->
-        // Advise only for future instants or wholly future accumulation intervals.
-        rainAlertTime(hour, normalized, time)
-            ?.takeIf { it >= nowEpochMillis }
-            ?.let { add(WeatherAlertCategory.RAIN, it,
-                withinLeadTime = it <= nowEpochMillis + normalized.rainLeadHours * HOUR_MILLIS) }
+    future.forEachIndexed { index, (time, hour, rainStart) ->
+        if (rainStart != null) add(WeatherAlertCategory.RAIN, rainStart, withinLeadTime = rainStart <= rainHorizon)
         if (time > horizon) return@forEachIndexed
         hour.temperature.takeIf { it.isFinite() && it in -100.0..70.0 }?.let { temperature ->
             if (temperature <= normalized.coldCelsius) add(WeatherAlertCategory.COLD, time, temperature)
             if (temperature >= normalized.heatCelsius) add(WeatherAlertCategory.HEAT, time, temperature)
-            val before = future.subList(0, index).filter { time - it.first <= 6 * HOUR_MILLIS }
-                .map { it.second.temperature }.filter { it.isFinite() && it in -100.0..70.0 }.maxOrNull()
+            val before = future.subList(0, index).filter { time - it.time <= 6 * HOUR_MILLIS }
+                .map { it.weather.temperature }.filter { it.isFinite() && it in -100.0..70.0 }.maxOrNull()
             if (before != null && before - temperature >= normalized.dropCelsius) {
                 add(WeatherAlertCategory.DROP, time, before - temperature)
             }
@@ -87,29 +78,46 @@ internal fun forecastAlerts(
     return decisions.values.toList()
 }
 
-private fun forecastHourTime(hour: HourlyWeather, zone: ZoneId): Long? {
-    val local = runCatching { LocalDateTime.parse(hour.time) }.getOrNull() ?: return null
-    if (local.minute != 0 || local.second != 0 || local.nano != 0) return null
-    val offset = zone.rules.getValidOffsets(local).singleOrNull() ?: return null
-    return local.toInstant(offset).toEpochMilli()
+private data class AlertHour(val time: Long, val weather: HourlyWeather, val rainStart: Long?)
+
+private fun WeatherSnapshot.alertHours(settings: WeatherAlertSettings, now: Long, through: Long): List<AlertHour> {
+    if (updatedAtEpochMillis !in (now - MAX_FORECAST_AGE_MILLIS)..now) return emptyList()
+    val zone = forecastAlertZone(this) ?: return emptyList()
+    val byTime = sortedMapOf<Long, HourlyWeather>()
+    val ambiguous = mutableSetOf<Long>()
+    for (hour in hourly) {
+        val local = runCatching { LocalDateTime.parse(hour.time) }.getOrNull() ?: continue
+        if (local.minute != 0 || local.second != 0 || local.nano != 0) continue
+        val offsets = zone.rules.getValidOffsets(local)
+        for (offset in offsets) {
+            val time = local.toInstant(offset).toEpochMilli()
+            if (time !in now..through) continue
+            // A response-wide offset cannot distinguish two rows at the same local hour.
+            if (offsets.size > 1 || time in byTime) ambiguous += time
+            else byTime[time] = hour
+        }
+    }
+    return byTime.mapNotNull { (time, hour) ->
+        if (time == now || time in ambiguous) return@mapNotNull null
+        // Advise only for wholly future intervals with neither boundary repeated.
+        val rainStart = (time - HOUR_MILLIS).takeIf { it >= now && it !in ambiguous && rainAlertEvidence(hour, settings) }
+        AlertHour(time, hour, rainStart)
+    }
 }
 
-private fun rainAlertTime(hour: HourlyWeather, settings: WeatherAlertSettings, time: Long): Long? =
-    if (hasPrecipitationEvidence(hour.weatherCode, hour.precipitation, hour.rain, hour.showers, hour.snowfall) ||
+private fun rainAlertEvidence(hour: HourlyWeather, settings: WeatherAlertSettings): Boolean =
+    hasPrecipitationEvidence(hour.weatherCode, hour.precipitation, hour.rain, hour.showers, hour.snowfall) ||
         hour.precipitationProbability?.let { it in settings.rainProbabilityPercent..100 } == true ||
         hour.precipitationSpread?.let { it.wetModelCount * 2 >= it.modelCount && it.maximumMm >= 0.1 } == true
-    ) time - HOUR_MILLIS else null
 
 internal fun nextRainAlertTime(settings: WeatherAlertSettings, snapshot: WeatherSnapshot, now: Long): Long? {
     val current = settings.normalized()
-    if (!current.rainEnabled || snapshot.updatedAtEpochMillis !in (now - MAX_FORECAST_AGE_MILLIS)..now) return null
-    val zone = forecastAlertZone(snapshot) ?: return null
-    return snapshot.hourly.mapNotNull { hour ->
-        val time = forecastHourTime(hour, zone) ?: return@mapNotNull null
-        val start = rainAlertTime(hour, current, time) ?: return@mapNotNull null
-        (start - current.rainLeadHours * HOUR_MILLIS)
-            .takeIf { it > now && it <= snapshot.updatedAtEpochMillis + MAX_FORECAST_AGE_MILLIS }
-    }.minOrNull()
+    if (!current.rainEnabled) return null
+    val lead = current.rainLeadHours * HOUR_MILLIS
+    val expires = snapshot.updatedAtEpochMillis + MAX_FORECAST_AGE_MILLIS
+    return snapshot.alertHours(current, now, expires + lead + HOUR_MILLIS).firstNotNullOfOrNull { hour ->
+        hour.rainStart?.minus(lead)?.takeIf { it > now }
+    }
 }
 
 internal fun shouldPostWeatherAlert(previousKey: String?, postedAt: Long, nextKey: String, now: Long): Boolean =

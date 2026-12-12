@@ -50,8 +50,10 @@ internal object DailyBriefingScheduler {
     )
 
     fun setTime(context: Context, time: LocalTime) {
-        preferences(context).edit().putInt("time_minutes", time.hour * 60 + time.minute).apply()
-        WeatherRefreshScheduler.clearBriefing(context)
+        if (time(context) != time.withSecond(0).withNano(0)) {
+            preferences(context).edit().putInt("time_minutes", time.hour * 60 + time.minute).apply()
+            cancelDeliveries(context)
+        }
         schedule(context)
     }
 
@@ -77,8 +79,9 @@ internal object DailyBriefingScheduler {
             return
         }
         val manager = alarmManager(context)
-        val trigger = nextDailyBriefingTime(now, time(context)).toEpochMilli()
-        setAlarm(context, trigger, pendingIntent(context, ACTION_SHOW, trigger))
+        val next = nextDailyBriefingTime(now, time(context)).atZone(now.zone)
+        val trigger = next.toInstant().toEpochMilli()
+        setAlarm(context, trigger, showIntent(context, next))
         val prepareAt = trigger - 60 * 60 * 1_000L
         if (prepareAt > now.toInstant().toEpochMilli()) {
             setAlarm(context, prepareAt, pendingIntent(context, ACTION_REFRESH, trigger), exact = false)
@@ -88,16 +91,36 @@ internal object DailyBriefingScheduler {
         }
     }
 
-    private fun cancel(context: Context) {
-        alarmManager(context).cancel(pendingIntent(context, ACTION_SHOW))
-        alarmManager(context).cancel(pendingIntent(context, ACTION_REFRESH))
+    internal fun showIntent(context: Context, next: ZonedDateTime): PendingIntent {
+        // A resume can schedule tomorrow while Android still holds today's delayed alarm.
+        // Extras do not distinguish PendingIntents. Alternate by local date, including on DST days.
+        val code = if (next.toLocalDate().toEpochDay() % 2 == 0L) EVEN_DAY_SHOW_REQUEST else ODD_DAY_SHOW_REQUEST
+        return pendingIntent(context, ACTION_SHOW, next.toInstant().toEpochMilli(), code)
+    }
+
+    private fun cancelDeliveries(context: Context) {
+        val manager = alarmManager(context)
+        // The previous app version could still have a delayed delivery under REQUEST_CODE.
+        manager.cancel(pendingIntent(context, ACTION_SHOW))
+        manager.cancel(pendingIntent(context, ACTION_SHOW, requestCode = EVEN_DAY_SHOW_REQUEST))
+        manager.cancel(pendingIntent(context, ACTION_SHOW, requestCode = ODD_DAY_SHOW_REQUEST))
         WeatherRefreshScheduler.clearBriefing(context)
+    }
+
+    private fun cancel(context: Context) {
+        cancelDeliveries(context)
+        alarmManager(context).cancel(pendingIntent(context, ACTION_REFRESH))
         NotificationManagerCompat.from(context).cancel(NOTIFICATION_ID)
     }
 
-    private fun pendingIntent(context: Context, action: String, trigger: Long = 0): PendingIntent = PendingIntent.getBroadcast(
+    private fun pendingIntent(
+        context: Context,
+        action: String,
+        trigger: Long = 0,
+        requestCode: Int = REQUEST_CODE,
+    ): PendingIntent = PendingIntent.getBroadcast(
         context,
-        REQUEST_CODE,
+        requestCode,
         Intent(context, DailyBriefingReceiver::class.java).setAction(action).putExtra(EXTRA_SCHEDULED_AT, trigger),
         PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
     )
@@ -113,6 +136,8 @@ internal object DailyBriefingScheduler {
     internal const val EXTRA_SCHEDULED_AT = "scheduled_at"
     internal const val NOTIFICATION_ID = 7001
     private const val REQUEST_CODE = 7001
+    private const val EVEN_DAY_SHOW_REQUEST = 7005
+    private const val ODD_DAY_SHOW_REQUEST = 7006
     private const val PREFERENCES = "daily_briefing"
     private const val KEY_ENABLED = "enabled"
 }

@@ -21,7 +21,6 @@ import java.time.Instant
 import java.time.LocalDateTime
 import java.time.YearMonth
 import java.time.ZoneId
-import java.time.temporal.ChronoUnit
 import java.util.Locale
 import java.util.concurrent.CancellationException
 import java.util.concurrent.atomic.AtomicLong
@@ -422,15 +421,7 @@ class WeatherRepository(context: Context) {
     private fun persist(location: CzechLocation, json: String, snapshot: WeatherSnapshot) {
         val today = snapshot.currentDay()
         val condition = conditionFor(snapshot.current.weatherCode, snapshot.current.isDay)
-        val currentHour = snapshot.current.time.take(13)
-        val nextHours = snapshot.hourly.dropWhile { it.time.take(13) < currentHour }.take(3)
-        // Probabilities describe the preceding hour, unlike the labelled temperatures.
-        val precipitationEnd = runCatching {
-            LocalDateTime.parse(snapshot.current.time).truncatedTo(ChronoUnit.HOURS).plusHours(1)
-        }.getOrNull()
-        val precipitationHour = snapshot.hourly.singleOrNull {
-            precipitationEnd != null && runCatching { LocalDateTime.parse(it.time) }.getOrNull() == precipitationEnd
-        }
+        val nextHours = snapshot.widgetHours()
         val moon = runCatching {
             MoonCalculator.calculate(
                 LocalDateTime.parse(snapshot.current.time).atZone(ZoneId.of(snapshot.timezone)),
@@ -459,7 +450,7 @@ class WeatherRepository(context: Context) {
             putFloat(KEY_WIDGET_LOW, today.temperatureMin.toFloat())
             putInt(
                 KEY_WIDGET_PRECIPITATION_PROBABILITY,
-                precipitationHour?.precipitationProbability ?: -1,
+                nextHours.precipitationProbability ?: -1,
             )
             putFloat(KEY_WIDGET_WIND_SPEED, snapshot.current.windSpeed.toFloat())
             putInt(KEY_WIDGET_HUMIDITY, snapshot.current.humidity)
@@ -470,11 +461,8 @@ class WeatherRepository(context: Context) {
             putString(KEY_WIDGET_MOON_PHASE, moon?.phase?.name.orEmpty())
             putFloat(KEY_WIDGET_MOON_ILLUMINATION, moon?.illuminatedFraction?.toFloat() ?: Float.NaN)
             putLong(KEY_WIDGET_UPDATED_AT, snapshot.updatedAtEpochMillis)
-            putString(KEY_WIDGET_HOURLY_TIMES, nextHours.joinToString("|") { it.time.takeLast(5) })
-            putString(
-                KEY_WIDGET_HOURLY_TEMPERATURES,
-                nextHours.joinToString("|") { it.temperature.roundToInt().toString() },
-            )
+            putString(KEY_WIDGET_HOURLY_TIMES, nextHours.times)
+            putString(KEY_WIDGET_HOURLY_TEMPERATURES, nextHours.temperatures)
         }
     }
 
@@ -609,6 +597,20 @@ class WeatherRepository(context: Context) {
             countryCode = "CZ",
         )
     }
+}
+
+internal data class WidgetHours(val times: String, val temperatures: String, val precipitationProbability: Int?)
+
+internal fun WeatherSnapshot.widgetHours(): WidgetHours {
+    val currentHour = current.time.take(13)
+    val nextHours = hourly.asSequence().dropWhile { it.time.take(13) < currentHour }.take(3).toList()
+    val precipitationHour = nextHours.firstOrNull()?.takeIf { it.time.startsWith(currentHour) }
+        ?.let { precipitationByStart[it.time] }
+    return WidgetHours(
+        times = nextHours.joinToString("|") { it.time.substringAfter('T').take(5) },
+        temperatures = nextHours.joinToString("|") { it.temperature.roundToInt().toString() },
+        precipitationProbability = precipitationHour?.precipitationProbability,
+    )
 }
 
 internal enum class ForecastFetchStage { BEST_MATCH, MODELS, REGIONAL_SKY, CALIBRATION, BLEND, METAR, CHMI }

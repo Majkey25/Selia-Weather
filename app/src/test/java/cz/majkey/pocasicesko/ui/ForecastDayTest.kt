@@ -146,11 +146,15 @@ class ForecastDayTest {
     }
 
     @Test
-    fun formatsUpdatedAtInSelectedLocale() {
+    fun formatsCachedUpdateInTheForecastTimeAndSelectedLocale() {
         val epochMillis = Instant.parse("2026-08-24T10:00:00Z").toEpochMilli()
 
-        assertEquals("8/24/26, 12:00 PM", formatUpdatedAt(epochMillis, Locale.US))
-        assertEquals("24.08.26 12:00", formatUpdatedAt(epochMillis, Locale.forLanguageTag("cs-CZ")))
+        val czech = Locale.forLanguageTag("cs-CZ")
+        assertEquals("8/24/26, 12:00 PM", formatUpdatedAt(epochMillis, Locale.US, "Europe/Prague", null))
+        assertEquals("24.08.26 12:00", formatUpdatedAt(epochMillis, czech, "Europe/Prague", null))
+        assertEquals("24.08.26 6:00", formatUpdatedAt(epochMillis, czech, "America/New_York", null))
+        assertEquals("24.08.26 15:30", formatUpdatedAt(epochMillis, czech, "unknown", 19_800))
+        assertEquals("24.08.26 10:00 UTC", formatUpdatedAt(epochMillis, czech, "unknown", null))
     }
 
     private fun hour(time: String) = HourlyWeather(

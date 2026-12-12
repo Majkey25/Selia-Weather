@@ -83,22 +83,6 @@ internal fun hourlyPrecipitationInterval(time: String, locale: Locale): String? 
     return start.format(format) + separator + end.format(format)
 }
 
-// Source accumulations end at their timestamp. Keep the source object unchanged.
-internal fun hourlyPrecipitationByStart(hours: List<HourlyWeather>): Map<String, HourlyWeather?> {
-    val byTime = hours.mapNotNull { hour ->
-        val time = runCatching { LocalDateTime.parse(hour.time) }.getOrNull() ?: return@mapNotNull null
-        if (time.minute != 0 || time.second != 0 || time.nano != 0) return@mapNotNull null
-        time to hour
-    }.groupBy({ it.first }, { it.second })
-    return buildMap {
-        byTime.forEach { (start, rows) ->
-            val end = runCatching { start.plusHours(1) }.getOrNull()
-            val source = if (rows.size == 1) byTime[end]?.singleOrNull() else null
-            rows.forEach { put(it.time, source) }
-        }
-    }
-}
-
 internal fun hourlyStartingPrecipitationInterval(time: String, locale: Locale): String? =
     runCatching { LocalDateTime.parse(time).plusHours(1).toString() }.getOrNull()
         ?.let { hourlyPrecipitationInterval(it, locale) }

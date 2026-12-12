@@ -197,6 +197,39 @@ class WeatherAlertsTest {
     }
 
     @Test
+    fun repeatedAutumnHourCannotTriggerAdviceBasedOnRowOrder() {
+        val due = Instant.parse("2026-10-24T22:00:00Z").toEpochMilli()
+        val wet = hour("2026-10-25T02:00").copy(precipitation = 1.0, windGusts = 75.0)
+        val dry = hour("2026-10-25T02:00:00")
+        for (rows in listOf(listOf(wet, dry), listOf(dry, wet))) {
+            val forecast = snapshot(rows).copy(updatedAtEpochMillis = due - 1)
+            assertEquals(emptyList<ForecastAlert>(), forecastAlerts(allEnabled, forecast, due))
+            assertEquals(null, nextRainAlertTime(allEnabled, forecast, due - 1))
+        }
+    }
+
+    @Test
+    fun rainAlarmSkipsRepeatedIntervalBoundariesButKeepsTheNextUnambiguousHour() {
+        val fetched = Instant.parse("2026-10-24T21:30:00Z").toEpochMilli()
+        val forecast = snapshot(listOf(
+            hour("2026-10-25T02:00"),
+            hour("2026-10-25T02:00:00").copy(precipitation = 1.0),
+            hour("2026-10-25T03:00").copy(precipitation = 1.0, windSpeed = 60.0),
+            hour("2026-10-25T04:00").copy(precipitation = 1.0),
+        )).copy(updatedAtEpochMillis = fetched)
+        for ((offset, trigger) in listOf(7200 to "2026-10-25T00:00:00Z", null to "2026-10-25T01:00:00Z")) {
+            val data = forecast.copy(utcOffsetSeconds = offset)
+            val notifyAt = Instant.parse(trigger).toEpochMilli()
+            val validAt = Instant.parse(trigger).plusSeconds(3600).toEpochMilli()
+            val wind = ForecastAlert(WeatherAlertCategory.WIND, validAt, 60.0)
+            assertEquals(notifyAt, nextRainAlertTime(allEnabled, data, fetched))
+            assertEquals(listOf(wind), forecastAlerts(allEnabled, data, notifyAt - 1))
+            assertEquals(listOf(wind, ForecastAlert(WeatherAlertCategory.RAIN, validAt)),
+                forecastAlerts(allEnabled, data, notifyAt))
+        }
+    }
+
+    @Test
     fun independentCategoriesUseRealValuesAndThresholds() {
         val hours = listOf(
             hour("2026-09-22T11:00").copy(temperature = 32.0, windGusts = 65.0, uvIndex = 8.0),

@@ -72,6 +72,21 @@ class HistoryExportTest {
     }
 
     @Test
+    fun keepsSignedZeroAndDecimalRoundingWithoutEmittingNonFiniteValues() {
+        val day = HistoricalDay(
+            LocalDate.of(2026, 2, 1), -0.0, 1.005, -2.675, 0.00083, Double.NaN, Double.POSITIVE_INFINITY,
+            Double.NEGATIVE_INFINITY, dewPointC = -0.002, wetBulbTemperatureC = 1.234,
+        )
+        val archive = HistoryArchive(CzechLocation("Brno", "", 49.1951015, -0.0), listOf(day), "v1", 0L)
+
+        assertEquals(
+            "Brno,49.195102,-0.000000,NASA POWER,v1,1970-01-01T00:00:00Z," +
+                "2026-02-01,-0.00,1.01,-2.68,0.00,,,,-0.00,1.23,,,,,,",
+            historyCsv(archive).lines()[1],
+        )
+    }
+
+    @Test
     fun exportsLocationNamesAndSourceVersionsAsTextNotSpreadsheetFormulas() {
         val day = HistoricalDay(LocalDate.of(2026, 1, 1), 1.0, 2.0, 0.0, 0.0, null, null, null)
         for (name in listOf("=1+1", "+123", "-123", "@SUM(A1)", "\t=1+1")) {

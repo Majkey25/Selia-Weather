@@ -11,6 +11,10 @@ from numbers import Real
 from pathlib import Path
 from typing import BinaryIO, Protocol, cast
 
+import numpy as np
+from numpy.typing import NDArray
+from scipy.spatial import KDTree
+
 from aladin_ensemble.types import ForecastValue
 
 
@@ -111,6 +115,7 @@ class IndexedPoint:
 class GribPointIndex:
     grid_hash: str
     points: tuple[IndexedPoint, ...]
+    grid_size: int | None = None
 
     def __post_init__(self) -> None:
         coordinates = tuple((point.latitude, point.longitude) for point in self.points)
@@ -158,12 +163,125 @@ class EccodesApi(Protocol):
     def release(self, handle: int) -> None: ...
 
 
+class IconDecoder(EccodesApi, Protocol):
+    def get_values(self, handle: int) -> NDArray[np.float64]: ...
+
+
+# Allow two nominal 7 km grid spacings. A distant match can also corrupt elevation
+# corrections for the other models, even with perfectly matching GRIB headers.
+ICON_EU_MAX_DISTANCE_KM = 14.0
+ICON_FIELDS = {
+    "latitude": (250003, "Degree N"),
+    "longitude": (250004, "Degree E"),
+    "surface_elevation": (500007, "m"),
+    "temperature_2m": (167, "K"),
+    "precipitation": (228228, "kg m**-2"),
+    "wind_u_10m": (165, "m s**-1"),
+    "wind_v_10m": (166, "m s**-1"),
+}
+
+
+def _icon_size(decoder: EccodesApi, handle: int, variable: str) -> int:
+    size = _integer(decoder.get(handle, "numberOfPoints"), "numberOfPoints")
+    if (
+        decoder.get(handle, "gridType") != "unstructured_grid"
+        or decoder.get(handle, "centre") != "edzw"
+        or (decoder.get(handle, "paramId"), decoder.get(handle, "units")) != ICON_FIELDS[variable]
+        or size <= 0
+        or decoder.get(handle, "numberOfValues") != size
+        or decoder.get(handle, "bitmapPresent") != 0
+    ):
+        raise ValueError(f"invalid ICON grid or field metadata for {variable}")
+    return size
+
+
+def read_icon_field(
+    path: Path, variable: str, run_time: datetime, lead_hour: int, *, api: IconDecoder | None = None
+) -> tuple[str, NDArray[np.float64]]:
+    decoder = api or _DefaultEccodesApi()
+    with path.open("rb") as source:
+        handle = decoder.new_from_file(source)
+        if handle is None:
+            raise ValueError("empty ICON file")
+        try:
+            size = _icon_size(decoder, handle, variable)
+            grid = _text(decoder.get(handle, "md5GridSection"), "md5GridSection")
+            run = _timestamp(decoder.get(handle, "dataDate"), decoder.get(handle, "dataTime"))
+            valid = _timestamp(
+                decoder.get(handle, "validityDate"), decoder.get(handle, "validityTime")
+            )
+            if run != run_time or valid != run_time + timedelta(hours=lead_hour):
+                raise ValueError("wrong ICON run or lead")
+            values = decoder.get_values(handle)
+            if values.shape != (size,) or not np.isfinite(values).all():
+                raise ValueError("invalid ICON values")
+        finally:
+            decoder.release(handle)
+        if (extra := decoder.new_from_file(source)) is not None:
+            decoder.release(extra)
+            raise ValueError("expected one ICON message")
+    return grid, values
+
+
+class _PointTree(Protocol):
+    def query(
+        self, points: NDArray[np.float64], /
+    ) -> tuple[NDArray[np.float64], NDArray[np.intp]]: ...
+
+
+def _unit_vectors(
+    latitude: NDArray[np.float64], longitude: NDArray[np.float64]
+) -> NDArray[np.float64]:
+    lat, lon = np.radians(latitude), np.radians(longitude)
+    return np.column_stack((np.cos(lat) * np.cos(lon), np.cos(lat) * np.sin(lon), np.sin(lat)))
+
+
+def build_icon_point_index(
+    latitude_path: Path,
+    longitude_path: Path,
+    run_time: datetime,
+    points: tuple[GeoPoint, ...],
+    *,
+    api: IconDecoder | None = None,
+) -> GribPointIndex:
+    grid, lat = read_icon_field(latitude_path, "latitude", run_time, 0, api=api)
+    lon_grid, lon = read_icon_field(longitude_path, "longitude", run_time, 0, api=api)
+    if (
+        grid != lon_grid
+        or lat.shape != lon.shape
+        or (abs(lat) > 90).any()
+        or (abs(lon) > 180).any()
+    ):
+        raise ValueError("invalid ICON coordinate grids")
+    # On a unit sphere, chord distance and great-circle distance have the same ordering.
+    targets = _unit_vectors(
+        np.array([point.latitude for point in points]),
+        np.array([point.longitude for point in points]),
+    )
+    tree = cast(_PointTree, KDTree(_unit_vectors(lat, lon)))
+    distances, indexes = tree.query(targets)
+    kilometres = 2 * 6371.0 * np.arcsin(np.minimum(distances / 2, 1))
+    if (kilometres > ICON_EU_MAX_DISTANCE_KM).any():
+        raise ValueError("requested point outside ICON-EU coverage")
+    return GribPointIndex(
+        grid,
+        tuple(
+            IndexedPoint(
+                point.latitude, point.longitude, float(lat[i]), float(lon[i]), float(km), int(i)
+            )
+            for point, i, km in zip(points, indexes, kilometres, strict=True)
+        ),
+        grid_size=len(lat),
+    )
+
+
 def decode_grib_points(
     path: Path,
     points: tuple[GeoPoint, ...],
     *,
     api: EccodesApi | None = None,
     point_index: GribPointIndex | None = None,
+    icon_variable: str | None = None,
 ) -> tuple[SampledMessage, ...]:
     if not path.is_file():
         raise ValueError("GRIB path is not a file")
@@ -176,6 +294,10 @@ def decode_grib_points(
     with path.open("rb") as source:
         while (handle := decoder.new_from_file(source)) is not None:
             try:
+                if icon_variable is not None:
+                    size = _icon_size(decoder, handle, icon_variable)
+                    if point_index is None or point_index.grid_size != size:
+                        raise ValueError("ICON grid size does not match coordinates")
                 run_time = _timestamp(
                     decoder.get(handle, "dataDate"),
                     decoder.get(handle, "dataTime"),
@@ -211,6 +333,8 @@ def decode_grib_points(
                 decoder.release(handle)
     if not messages:
         raise ValueError("GRIB file contains no messages")
+    if icon_variable is not None and len(messages) != 1:
+        raise ValueError("expected one ICON message")
     return tuple(messages)
 
 
@@ -580,6 +704,8 @@ PRECIPITATION_TOLERANCE_MM = 0.01
 
 
 class _EccodesModule(Protocol):
+    def codes_get_values(self, handle: int) -> NDArray[np.float64]: ...
+
     def codes_grib_new_from_file(self, source: BinaryIO) -> int | None: ...
 
     def codes_get(self, handle: int, key: str) -> object: ...
@@ -608,6 +734,9 @@ class _DefaultEccodesApi:
 
     def new_from_file(self, source: BinaryIO) -> int | None:
         return self.module.codes_grib_new_from_file(source)
+
+    def get_values(self, handle: int) -> NDArray[np.float64]:
+        return self.module.codes_get_values(handle)
 
     def get(self, handle: int, key: str) -> object:
         return self.module.codes_get(handle, key)

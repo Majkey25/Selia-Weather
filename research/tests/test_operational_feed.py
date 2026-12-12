@@ -153,8 +153,9 @@ def test_operational_model_outputs_interval_precipitation(
         points: tuple[GeoPoint, ...],
         *,
         point_index: GribPointIndex | None = None,
+        icon_variable: str | None = None,
     ) -> tuple[SampledMessage, ...]:
-        del points, point_index
+        del points, point_index, icon_variable
         variable, lead_text = path.stem.rsplit("-", 1)
         lead = int(lead_text)
         precipitation = {0: 0.0, 6: 3.0, 12: last_amount}

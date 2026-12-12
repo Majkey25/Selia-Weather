@@ -69,22 +69,27 @@ def test_dwd_icon_url_uses_verified_operational_filename() -> None:
     )
 
     assert build_dwd_icon_url(request) == (
-        "https://opendata.dwd.de/weather/nwp/icon-eu/grib/06/t_2m/"
-        "icon-eu_europe_regular-lat-lon_single-level_2026082906_003_T_2M.grib2.bz2"
+        "https://opendata.dwd.de/weather/nwp/v1/m/icon-eu/p/T_2M/"
+        "r/2026-08-29T06%3A00/s/PT003H00M.grib2"
     )
 
 
-def test_dwd_surface_elevation_uses_static_hsurf_field() -> None:
+@pytest.mark.parametrize(
+    "variable,code", (("surface_elevation", "HSURF"), ("latitude", "CLAT"), ("longitude", "CLON"))
+)
+def test_dwd_grid_fields_use_requested_cycle(variable: str, code: str) -> None:
     request = DwdIconRequest(
         run_time=datetime(2026, 8, 29, 6, tzinfo=UTC),
         lead_hour=0,
-        variable="surface_elevation",
+        variable=variable,
     )
 
     assert build_dwd_icon_url(request) == (
-        "https://opendata.dwd.de/weather/nwp/icon-eu/grib/00/hsurf/"
-        "icon-eu_europe_regular-lat-lon_time-invariant_2026082900_HSURF.grib2.bz2"
+        f"https://opendata.dwd.de/weather/nwp/v1/m/icon-eu/p/{code}/"
+        "r/2026-08-29T06%3A00/s/PT000H00M.grib2"
     )
+    with pytest.raises(ValueError, match="time invariant"):
+        replace(request, lead_hour=6)
 
 
 def test_dwd_global_url_uses_verified_icosahedral_filename() -> None:
@@ -95,8 +100,8 @@ def test_dwd_global_url_uses_verified_icosahedral_filename() -> None:
     )
 
     assert build_dwd_global_url(request) == (
-        "https://opendata.dwd.de/weather/nwp/icon/grib/00/t_2m/"
-        "icon_global_icosahedral_single-level_2026082900_024_T_2M.grib2.bz2"
+        "https://opendata.dwd.de/weather/nwp/v1/m/icon/p/T_2M/"
+        "r/2026-08-29T00%3A00/s/PT024H00M.grib2"
     )
 
 def test_chmi_aladin_url_uses_verified_operational_filename() -> None:
@@ -327,18 +332,18 @@ def test_parser_requires_matching_orography() -> None:
         )
 
 
-def test_dwd_download_decompresses_and_reuses_verified_cache(tmp_path: Path) -> None:
+def test_dwd_download_reuses_verified_cache(tmp_path: Path) -> None:
     request = DwdIconRequest(datetime(2026, 8, 29, 6, tzinfo=UTC), 0, "temperature_2m")
-    compressed = bz2.compress(b"GRIBfixture7777")
+    payload = b"GRIBfixture7777"
     calls = 0
 
     def http_get(url: str, timeout: float, max_bytes: int) -> bytes:
         nonlocal calls
         assert url == build_dwd_icon_url(request)
         assert timeout == 15.0
-        assert max_bytes > len(compressed)
+        assert max_bytes > len(payload)
         calls += 1
-        return compressed
+        return payload
 
     first = download_dwd_icon(request, tmp_path, http_get=http_get)
     second = download_dwd_icon(request, tmp_path, http_get=http_get)
@@ -353,7 +358,7 @@ def test_dwd_download_rejects_corrupt_cache(tmp_path: Path) -> None:
     result = download_dwd_icon(
         request,
         tmp_path,
-        http_get=lambda _url, _timeout, _max_bytes: bz2.compress(b"GRIBfixture7777"),
+        http_get=lambda _url, _timeout, _max_bytes: b"GRIBfixture7777",
     )
     result.path.write_bytes(b"corrupt")
 
@@ -368,14 +373,30 @@ def test_dwd_download_rejects_corrupt_cache(tmp_path: Path) -> None:
 def test_dwd_download_rejects_invalid_or_oversized_payload(tmp_path: Path) -> None:
     request = DwdIconRequest(datetime(2026, 8, 29, 6, tzinfo=UTC), 0, "temperature_2m")
 
-    with pytest.raises(ValueError, match="bzip2"):
+    with pytest.raises(ValueError, match="not GRIB"):
         download_dwd_icon(
+            request,
+            tmp_path / "invalid",
+            http_get=lambda _url, _timeout, _max_bytes: b"not GRIB",
+        )
+    with pytest.raises(ValueError, match="size limit"):
+        download_dwd_icon(
+            request, tmp_path / "large",
+            http_get=lambda _url, _timeout, _max_bytes: b"GRIBfixture7777",
+            max_bytes=8,
+        )
+
+
+def test_chmi_download_rejects_invalid_or_oversized_payload(tmp_path: Path) -> None:
+    request = ChmiAladinRequest(datetime(2026, 8, 28, 0, tzinfo=UTC), "temperature_2m")
+    with pytest.raises(ValueError, match="bzip2"):
+        download_chmi_aladin(
             request,
             tmp_path / "invalid",
             http_get=lambda _url, _timeout, _max_bytes: b"not bzip2",
         )
     with pytest.raises(ValueError, match="decompressed size"):
-        download_dwd_icon(
+        download_chmi_aladin(
             request,
             tmp_path / "large",
             http_get=lambda _url, _timeout, _max_bytes: bz2.compress(b"GRIB" + b"x" * 100),

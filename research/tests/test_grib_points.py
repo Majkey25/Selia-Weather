@@ -6,7 +6,9 @@ from math import isclose
 from pathlib import Path
 from typing import BinaryIO
 
+import numpy as np
 import pytest
+from numpy.typing import NDArray
 
 from aladin_ensemble.sources.grib_points import (
     GeoPoint,
@@ -14,6 +16,7 @@ from aladin_ensemble.sources.grib_points import (
     SampledMessage,
     SampledPoint,
     build_grib_point_index,
+    build_icon_point_index,
     convert_grib_unit,
     decode_grib_points,
     elevation_by_point,
@@ -96,6 +99,96 @@ class FakeEccodes:
 
     def release(self, handle: int) -> None:
         self.released.append(handle)
+
+
+class IconEccodes(FakeEccodes):
+    def __init__(self) -> None:
+        super().__init__()
+        self.handles = [1, None, 2, None, 3, None]
+        self.metadata: dict[tuple[int, str], str | int] = {}
+
+    def get(self, handle: int, key: str) -> object:
+        common: dict[str, str | int] = {
+            "dataDate": 20260829,
+            "dataTime": 1200,
+            "validityDate": 20260829,
+            "validityTime": 1200,
+            "gridType": "unstructured_grid",
+            "centre": "edzw",
+            "md5GridSection": "grid",
+            "numberOfPoints": 2,
+            "numberOfValues": 2,
+            "bitmapPresent": 0,
+            "paramId": (250003, 250004, 167)[handle - 1],
+            "units": ("Degree N", "Degree E", "K")[handle - 1],
+            "stepType": "instant",
+            "startStep": "0m",
+            "endStep": "0m",
+        }
+        return self.metadata.get((handle, key), common[key])
+
+    def get_values(self, handle: int) -> NDArray[np.float64]:
+        return np.array([50.07, 50.0] if handle == 1 else [14.0, 14.1])
+
+
+def test_icon_uses_spherical_nearest_cell_and_reuses_index(tmp_path: Path) -> None:
+    path = tmp_path / "field.grib2"
+    path.touch()
+    api = IconEccodes()
+    points = (GeoPoint(50.0, 14.0), GeoPoint(50.07, 14.0))
+    index = build_icon_point_index(
+        path, path, datetime(2026, 8, 29, 12, tzinfo=UTC), points, api=api
+    )
+    (message,) = decode_grib_points(
+        path, points, api=api, point_index=index, icon_variable="temperature_2m"
+    )
+    assert [point.value for point in message.values] == [284, 283]
+    assert message.values[0].source_longitude == 14.1
+    assert 7.1 < message.values[0].distance_km < 7.2
+    assert message.values[1].distance_km == 0
+    assert api.released == [1, 2, 3]
+
+
+def test_icon_rejects_partial_coverage_even_when_coordinate_headers_match(tmp_path: Path) -> None:
+    path = tmp_path / "field.grib2"
+    path.touch()
+    # Both targets are in Czechia, but the synthetic grid covers only the first.
+    points = (GeoPoint(50.0, 14.0), GeoPoint(49.2, 16.6))
+    with pytest.raises(ValueError, match="outside ICON-EU coverage"):
+        build_icon_point_index(
+            path, path, datetime(2026, 8, 29, 12, tzinfo=UTC), points, api=IconEccodes()
+        )
+
+
+@pytest.mark.parametrize(
+    "handle,key,value",
+    (
+        (1, "paramId", 250004),
+        (2, "units", "rad"),
+        (1, "dataTime", 0),
+        (2, "md5GridSection", "other"),
+        (1, "numberOfPoints", 3),
+        (3, "bitmapPresent", 1),
+        (3, "md5GridSection", "other"),
+        (3, "paramId", 165),
+    ),
+)
+def test_icon_rejects_mismatched_fields(
+    tmp_path: Path, handle: int, key: str, value: str | int
+) -> None:
+    path = tmp_path / "field.grib2"
+    path.touch()
+    api = IconEccodes()
+    api.metadata[handle, key] = value
+    points = (GeoPoint(50.0, 14.0),)
+    with pytest.raises(ValueError, match="ICON|grid hash"):
+        index = build_icon_point_index(
+            path, path, datetime(2026, 8, 29, 12, tzinfo=UTC), points, api=api
+        )
+        decode_grib_points(
+            path, points, api=api, point_index=index, icon_variable="temperature_2m"
+        )
+    assert api.released[-1] == handle
 
 
 def test_decodes_all_messages_and_keeps_requested_coordinates(tmp_path: Path) -> None:

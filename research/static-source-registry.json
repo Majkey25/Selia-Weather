@@ -53,7 +53,7 @@
     {
       "attribution": "Source: Deutscher Wetterdienst",
       "commercial_redistribution": true,
-      "data_url": "https://opendata.dwd.de/weather/nwp/icon-eu/grib/",
+      "data_url": "https://opendata.dwd.de/weather/nwp/v1/m/icon-eu/p/",
       "documentation_url": "https://www.dwd.de/DE/leistungen/opendata/opendata.html",
       "enabled": true,
       "forecast_horizon_hours": 120,
@@ -79,7 +79,7 @@
     {
       "attribution": "Source: Deutscher Wetterdienst",
       "commercial_redistribution": true,
-      "data_url": "https://opendata.dwd.de/weather/nwp/icon/grib/",
+      "data_url": "https://opendata.dwd.de/weather/nwp/v1/m/icon/p/",
       "documentation_url": "https://www.dwd.de/DE/leistungen/opendata/opendata.html",
       "enabled": false,
       "forecast_horizon_hours": 180,

@@ -7,6 +7,7 @@ from datetime import UTC, datetime
 from pathlib import Path
 from typing import cast
 
+from .grib_points import read_icon_field
 from .official_runs import (
     ChmiAladinRequest,
     DwdIconRequest,
@@ -68,13 +69,20 @@ def run_smoke(config: SmokeConfig, cache_root: Path) -> int:
             EcmwfOpenRequest(model, config.run_time, config.lead_hour, config.variable),
             source_cache,
         )
-    result = subprocess.run(
-        build_grib_get_data_command(downloaded.path),
-        check=True,
-        capture_output=True,
-        text=True,
-    )
-    count = validate_decode_output(result.stdout)
+    if config.source == "dwd":
+        # grib_get_data cannot infer coordinates for ICON's unstructured grid.
+        _, values = read_icon_field(
+            downloaded.path, config.variable, config.run_time, config.lead_hour
+        )
+        count = len(values)
+    else:
+        result = subprocess.run(
+            build_grib_get_data_command(downloaded.path),
+            check=True,
+            capture_output=True,
+            text=True,
+        )
+        count = validate_decode_output(result.stdout)
     print(
         f"source={config.source} bytes={downloaded.path.stat().st_size} "
         f"sha256={downloaded.checksum} values={count} cache={downloaded.from_cache}"

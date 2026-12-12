@@ -10,6 +10,7 @@ from .sources.grib_points import (
     GribPointIndex,
     SampledMessage,
     build_grib_point_index,
+    build_icon_point_index,
     decode_grib_points,
     elevation_by_point,
     regular_grid_points,
@@ -133,21 +134,22 @@ def load_operational_values(
         active_grid.east,
         active_grid.step,
     )
-    elevation_day = run_time + timedelta(hours=6) if run_time.hour == 18 else run_time
-    elevation_run = elevation_day.replace(hour=0)
-    elevation_file = download_dwd_icon(
-        DwdIconRequest(elevation_run, 0, "surface_elevation"),
-        cache_root / "dwd-icon-eu",
+
+    def download_icon(variable: str, lead: int) -> CachedGrib:
+        return download_dwd_icon(
+            DwdIconRequest(run_time, lead, variable), cache_root / "dwd-icon-eu"
+        )
+
+    dwd_index = build_icon_point_index(
+        download_icon("latitude", 0).path, download_icon("longitude", 0).path, run_time, points
     )
-    dwd_index = build_grib_point_index(elevation_file.path, points)
     elevation_message = decode_grib_points(
-        elevation_file.path,
+        download_icon("surface_elevation", 0).path,
         points,
         point_index=dwd_index,
+        icon_variable="surface_elevation",
     )
-    if len(elevation_message) != 1:
-        raise ValueError("DWD elevation field must contain one message")
-    elevations = elevation_by_point(elevation_message[0])
+    elevations = elevation_by_point(select_lead_messages(elevation_message, run_time, (0,))[0])
     chmi_points = operational_points_for_model("chmi_aladin_cz_1km", points)
 
     rows: list[ForecastValue] = []
@@ -158,10 +160,7 @@ def load_operational_values(
             points,
             elevations,
             lead_hours,
-            lambda variable, lead: download_dwd_icon(
-                DwdIconRequest(run_time, lead, variable),
-                cache_root / "dwd-icon-eu",
-            ),
+            download_icon,
             point_index=dwd_index,
         )
     )
@@ -256,7 +255,10 @@ def load_sampled_model_values(
             field = download(variable, lead)
             if active_index is None:
                 active_index = build_grib_point_index(field.path, points)
-            decoded = decode_grib_points(field.path, points, point_index=active_index)
+            decoded = decode_grib_points(
+                field.path, points, point_index=active_index,
+                icon_variable=variable if model_id == "dwd_icon_eu" else None,
+            )
             if variable == "precipitation":
                 selected = select_precipitation_lead_message(
                     decoded,

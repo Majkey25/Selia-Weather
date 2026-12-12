@@ -167,6 +167,14 @@ field in 0.468 seconds. Building the first DWD ICON-EU nearest-point index took 
 decoding the same full grid through the verified `md5GridSection` index took 0.125 seconds. Later
 DWD fields reuse that index and fail closed if their grid hash differs.
 
+The diagnostic feed now reads raw GRIB2 from [DWD ICON-EU v1](https://opendata.dwd.de/weather/nwp/v1/m/icon-eu/p/).
+The native grid stores latitude and longitude separately. The [sampler](../../research/src/aladin_ensemble/sources/grib_points.py)
+matches each Czech point to the nearest cell on a sphere using `CLAT` and `CLON` from the requested
+cycle. Surface elevation (`HSURF`) and forecast fields must match that cycle, grid hash and cell count.
+The feed rejects a grid if any requested point is more than 14 km from its nearest cell, twice
+the nominal resolution of [ICON-EU](../../research/static-source-registry.json). The same
+elevations also feed the other models.
+
 The DWD ICON Global URL adapter downloaded a valid operational field, but ecCodes does not
 implement nearest-point lookup for its native icosahedral grid. The source remains disabled until
 the official DWD grid file is used for a verified remap or reusable spatial index.

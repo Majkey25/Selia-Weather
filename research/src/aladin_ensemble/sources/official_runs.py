@@ -64,8 +64,8 @@ class DwdIconRequest:
             raise ValueError("DWD ICON-EU lead_hour must be between 0 and 120")
         if self.variable not in DWD_VARIABLES:
             raise ValueError(f"unsupported DWD variable: {self.variable}")
-        if self.variable == "surface_elevation" and self.lead_hour != 0:
-            raise ValueError("DWD surface_elevation is time invariant")
+        if self.variable in DWD_GRID_VARIABLES and self.lead_hour != 0:
+            raise ValueError(f"DWD {self.variable} is time invariant")
 
 
 @dataclass(frozen=True, slots=True)
@@ -202,29 +202,18 @@ def build_grib_get_data_command(path: Path) -> tuple[str, ...]:
 
 
 def build_dwd_icon_url(request: DwdIconRequest) -> str:
-    folder, code = DWD_VARIABLES[request.variable]
-    run = request.run_time
-    if request.variable == "surface_elevation":
-        filename = (
-            "icon-eu_europe_regular-lat-lon_time-invariant_"
-            f"{run:%Y%m%d}00_{code}.grib2.bz2"
-        )
-        return f"{DWD_ICON_ROOT}/00/{folder}/{filename}"
-    filename = (
-        f"icon-eu_europe_regular-lat-lon_single-level_{run:%Y%m%d%H}_"
-        f"{request.lead_hour:03d}_{code}.grib2.bz2"
-    )
-    return f"{DWD_ICON_ROOT}/{run:%H}/{folder}/{filename}"
+    return _dwd_url("icon-eu", request)
 
 
 def build_dwd_global_url(request: DwdGlobalRequest) -> str:
-    folder, code = DWD_GLOBAL_VARIABLES[request.variable]
-    run = request.run_time
-    filename = (
-        f"icon_global_icosahedral_single-level_{run:%Y%m%d%H}_"
-        f"{request.lead_hour:03d}_{code}.grib2.bz2"
+    return _dwd_url("icon", request)
+
+
+def _dwd_url(model: str, request: DwdIconRequest | DwdGlobalRequest) -> str:
+    return (
+        f"https://opendata.dwd.de/weather/nwp/v1/m/{model}/p/{DWD_VARIABLES[request.variable]}"
+        f"/r/{request.run_time:%Y-%m-%dT%H}%3A00/s/PT{request.lead_hour:03d}H00M.grib2"
     )
-    return f"{DWD_GLOBAL_ROOT}/{run:%H}/{folder}/{filename}"
 
 
 def build_chmi_aladin_url(request: ChmiAladinRequest) -> str:
@@ -286,16 +275,14 @@ def download_dwd_icon(
     *,
     http_get: HttpGet | None = None,
     timeout: float = 15.0,
-    max_compressed_bytes: int = 2_000_000,
-    max_decompressed_bytes: int = 20_000_000,
+    max_bytes: int = 2_000_000,
 ) -> CachedGrib:
-    return _download_bz2_grib(
+    return _download_grib(
         build_dwd_icon_url(request),
         cache_root,
         http_get=http_get,
         timeout=timeout,
-        max_compressed_bytes=max_compressed_bytes,
-        max_decompressed_bytes=max_decompressed_bytes,
+        max_bytes=max_bytes,
     )
 
 
@@ -305,16 +292,14 @@ def download_dwd_global(
     *,
     http_get: HttpGet | None = None,
     timeout: float = 30.0,
-    max_compressed_bytes: int = 10_000_000,
-    max_decompressed_bytes: int = 100_000_000,
+    max_bytes: int = 10_000_000,
 ) -> CachedGrib:
-    return _download_bz2_grib(
+    return _download_grib(
         build_dwd_global_url(request),
         cache_root,
         http_get=http_get,
         timeout=timeout,
-        max_compressed_bytes=max_compressed_bytes,
-        max_decompressed_bytes=max_decompressed_bytes,
+        max_bytes=max_bytes,
     )
 
 
@@ -345,7 +330,7 @@ def download_noaa_gfs(
     timeout: float = 15.0,
     max_bytes: int = 5_000_000,
 ) -> CachedGrib:
-    return _download_noaa(
+    return _download_grib(
         build_noaa_gfs_url(request),
         cache_root,
         http_get=http_get,
@@ -362,7 +347,7 @@ def download_noaa_gefs(
     timeout: float = 15.0,
     max_bytes: int = 5_000_000,
 ) -> CachedGrib:
-    return _download_noaa(
+    return _download_grib(
         build_noaa_gefs_url(request),
         cache_root,
         http_get=http_get,
@@ -504,7 +489,7 @@ def _retry_delay(value: str | None) -> float:
     return min(max(delay, 0.0), 60.0)
 
 
-def _download_noaa(
+def _download_grib(
     url: str,
     cache_root: Path,
     *,
@@ -519,7 +504,7 @@ def _download_noaa(
     def load() -> bytes:
         payload = getter(url, timeout, max_bytes)
         if len(payload) > max_bytes:
-            raise ValueError("NOAA payload exceeds size limit")
+            raise ValueError("GRIB payload exceeds size limit")
         return _require_grib(payload)
 
     return _cached_grib(url, cache_root, load)
@@ -608,11 +593,11 @@ def _decompress_bz2(value: bytes, max_bytes: int) -> bytes:
                 chunk = b""
                 output.extend(decoded)
                 if len(output) > max_bytes:
-                    raise ValueError("DWD decompressed size exceeds limit")
+                    raise ValueError("CHMI decompressed size exceeds limit")
         if not decoder.eof:
-            raise ValueError("DWD payload is incomplete bzip2 data")
+            raise ValueError("CHMI payload is incomplete bzip2 data")
     except OSError as error:
-        raise ValueError("DWD payload is invalid bzip2 data") from error
+        raise ValueError("CHMI payload is invalid bzip2 data") from error
     return bytes(output)
 
 
@@ -625,21 +610,18 @@ def _require_utc(value: datetime, name: str) -> None:
         raise ValueError(f"{name} must be timezone-aware UTC")
 
 
-DWD_ICON_ROOT = "https://opendata.dwd.de/weather/nwp/icon-eu/grib"
-DWD_VARIABLES = {
-    "precipitation": ("tot_prec", "TOT_PREC"),
-    "surface_elevation": ("hsurf", "HSURF"),
-    "temperature_2m": ("t_2m", "T_2M"),
-    "wind_u_10m": ("u_10m", "U_10M"),
-    "wind_v_10m": ("v_10m", "V_10M"),
-}
-DWD_GLOBAL_ROOT = "https://opendata.dwd.de/weather/nwp/icon/grib"
 DWD_GLOBAL_VARIABLES = {
-    "precipitation": ("tot_prec", "TOT_PREC"),
-    "temperature_2m": ("t_2m", "T_2M"),
-    "wind_u_10m": ("u_10m", "U_10M"),
-    "wind_v_10m": ("v_10m", "V_10M"),
+    "precipitation": "TOT_PREC",
+    "temperature_2m": "T_2M",
+    "wind_u_10m": "U_10M",
+    "wind_v_10m": "V_10M",
 }
+DWD_GRID_VARIABLES = {
+    "surface_elevation": "HSURF",
+    "latitude": "CLAT",
+    "longitude": "CLON",
+}
+DWD_VARIABLES = DWD_GLOBAL_VARIABLES | DWD_GRID_VARIABLES
 CHMI_ALADIN_ROOT = "https://opendata.chmi.cz/meteorology/weather/nwp_aladin/CZ_1km"
 CHMI_ALADIN_VARIABLES = {
     "cloud_cover": "SURFNEBUL_TOTALE",

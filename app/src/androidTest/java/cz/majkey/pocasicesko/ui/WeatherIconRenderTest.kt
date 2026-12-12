@@ -67,7 +67,7 @@ class WeatherIconRenderTest {
         val dark = mutableStateOf(true)
         val codes = listOf(51, 61, 63, 65, 68, 71, 73, 75)
         val sunYellow = Color(0xFFFFD34F).toArgb()
-        val sunOutline = Color(0xFF343B46).toArgb()
+        val sunAmber = Color(0xFFBE7800).toArgb()
         lateinit var appearance: RenderedAppearance
         compose.setContent {
             WeatherTheme(config = AppearanceConfig(mode = if (dark.value) AppearanceMode.DARK else AppearanceMode.LIGHT)) {
@@ -104,11 +104,19 @@ class WeatherIconRenderTest {
         }
         for (night in listOf(true, false)) {
             compose.runOnIdle { dark.value = night }
+            val cloudColor = compose.runOnIdle { weatherIconTint(WeatherKind.CLOUDY, appearance).toArgb() }
+            for (code in codes) {
+                val image = compose.onNodeWithContentDescription("wet-$code").captureToImage().asAndroidBitmap()
+                assertTrue("Weather code $code uses the cloud color in dark=$night", image.containsColor(cloudColor))
+            }
             for (code in listOf(1, 2)) {
                 val image = compose.onNodeWithContentDescription("sky-$code").captureToImage().asAndroidBitmap()
-                val expected = weatherIconTint(WeatherKind.CLOUDY, appearance)
-                assertEquals("Sun shows through cloud interior", expected.toArgb(),
+                assertEquals("Sun shows through cloud interior", cloudColor,
                     image.getPixel((image.width * 0.75f).toInt(), (image.height * 0.75f).toInt()))
+                if (code == 2) {
+                    assertEquals("Partly cloudy covers the lower right of the sun", cloudColor,
+                        image.getPixel(image.width / 2, (image.height * 0.53f).toInt()))
+                }
                 assertTrue("Composite sun stays yellow for code=$code dark=$night", image.containsColor(sunYellow))
             }
             val smallSun = compose.onNodeWithContentDescription("small-sun").captureToImage().asAndroidBitmap()
@@ -118,7 +126,7 @@ class WeatherIconRenderTest {
                 val image = compose.onNodeWithContentDescription("symbol-$kind-$isDay").captureToImage().asAndroidBitmap()
                 if (isDay && kind == WeatherKind.CLEAR) {
                     assertTrue("Sun keeps its yellow fill in dark=$night", image.containsColor(sunYellow))
-                    if (!night) assertTrue("Sun uses a dark outline on light backgrounds", image.containsColor(sunOutline))
+                    if (!night) assertTrue("Sun has contrasting amber rays on light backgrounds", image.containsColor(sunAmber))
                 } else {
                     val expected = weatherIconTint(kind, appearance).toArgb()
                     assertTrue("$kind day=$isDay dark=$night uses its semantic color", image.containsColor(expected))

@@ -1,5 +1,10 @@
 # Changelog
 
+## [0.7.45] - 2026-12-12
+
+- Use the same cloud color for overcast skies, rain, drizzle, and snow. The sun stays yellow in the forecast and widget, even behind a cloud.
+- Make the difference between mostly sunny and partly cloudy clearer. Fog and thunderstorms now have their own cloud symbols.
+
 ## [0.7.44] - 2026-12-12
 
 - Clear the previous forecast and retry delay when you switch locations. Choose another location or retry if the forecast fails to load.

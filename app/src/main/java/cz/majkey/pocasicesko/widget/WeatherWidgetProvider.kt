@@ -324,9 +324,17 @@ class WeatherWidgetProvider : AppWidgetProvider() {
             views.setCharSequence(R.id.widget_clock, "setFormat24Hour", widgetClockPattern(settings.timeFormat, true))
             views.setTextColor(R.id.widget_clock, primaryColor)
             views.setViewVisibility(R.id.widget_icon, if (visibility.showIcon) View.VISIBLE else View.GONE)
-            views.setImageViewResource(R.id.widget_icon, widgetIconFor(kind, isDay,
+            val icon = widgetIconFor(kind, isDay,
                 widgetConditionKey(weather.getString(WeatherRepository.KEY_WIDGET_CONDITION_KEY, null)),
-                weather.getInt(WeatherRepository.KEY_WIDGET_WEATHER_CODE, -1)))
+                weather.getInt(WeatherRepository.KEY_WIDGET_WEATHER_CODE, -1))
+            // The ImageView filter applies only to the foreground. Reset both layers on every update.
+            val sun = when (icon) {
+                R.drawable.ic_weather_sun -> icon
+                R.drawable.ic_weather_partly_cloudy -> R.drawable.ic_weather_sun_behind_cloud
+                else -> 0
+            }
+            views.setInt(R.id.widget_icon, "setBackgroundResource", sun)
+            views.setImageViewResource(R.id.widget_icon, if (icon == R.drawable.ic_weather_sun) 0 else icon)
             views.setInt(R.id.widget_icon, "setColorFilter", primaryColor)
             views.setContentDescription(R.id.widget_icon, condition)
 
@@ -861,7 +869,7 @@ internal fun isWidgetDisplayChange(action: String?): Boolean = action == Intent.
     action == Intent.ACTION_TIMEZONE_CHANGED
 
 internal fun widgetIconFor(kind: WeatherKind, isDay: Boolean, key: WeatherConditionKey? = null, weatherCode: Int? = null): Int = when (kind) {
-    WeatherKind.CLEAR -> if (isDay) R.drawable.ic_weather_clear else R.drawable.ic_weather_moon
+    WeatherKind.CLEAR -> if (isDay) R.drawable.ic_weather_sun else R.drawable.ic_weather_moon
     WeatherKind.MAINLY_CLEAR, WeatherKind.PARTLY_CLOUDY ->
         if (isDay) R.drawable.ic_weather_partly_cloudy else R.drawable.ic_weather_partly_cloudy_night
     WeatherKind.CLOUDY, WeatherKind.UNKNOWN -> R.drawable.ic_weather_cloud

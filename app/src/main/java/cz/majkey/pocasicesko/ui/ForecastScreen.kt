@@ -922,10 +922,7 @@ internal fun DailyRow(
                     painterResource(icon),
                     contentDescription = null,
                     modifier = Modifier.size(27.dp),
-                    tint = weatherIconTint(
-                        if (day.displayPrecipitation == DailyPrecipitation.RAIN_AND_SNOW) WeatherKind.SNOW else WeatherKind.RAIN,
-                        LocalWeatherAppearance.current,
-                    ),
+                    tint = weatherIconTint(WeatherKind.CLOUDY, LocalWeatherAppearance.current),
                 )
             }
             Column(Modifier.weight(1.5f).padding(horizontal = 8.dp)) {

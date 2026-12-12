@@ -2,10 +2,6 @@ package cz.majkey.pocasicesko.ui
 
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Cloud
-import androidx.compose.material.icons.outlined.Bolt
-import androidx.compose.material.icons.outlined.Cloud
-import androidx.compose.material.icons.outlined.DarkMode
-import androidx.compose.material.icons.outlined.Dehaze
 import androidx.compose.material3.Icon
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.remember
@@ -18,6 +14,7 @@ import androidx.compose.ui.graphics.colorspace.ColorSpaces
 import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.graphics.toArgb
+import androidx.compose.ui.res.colorResource
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
@@ -41,15 +38,9 @@ fun WeatherIcon(
     }
     val appearance = LocalWeatherAppearance.current
     val tint = remember(kind, appearance) { weatherIconTint(kind, appearance) }
-    if (kind == WeatherKind.RAIN || kind == WeatherKind.SNOW) {
-        val resource = if (kind == WeatherKind.SNOW) snowIconResource(weatherCode) else precipitationIconResource(conditionKey, weatherCode)
-        Icon(painter = painterResource(resource), contentDescription = contentDescription,
-            modifier = modifier, tint = tint)
-        return
-    }
     if (kind == WeatherKind.MAINLY_CLEAR || kind == WeatherKind.PARTLY_CLOUDY) {
         val cloudFraction = compositeCloudFraction(kind)
-        val sunOrMoonFraction = if (kind == WeatherKind.MAINLY_CLEAR) 0.84f else 0.78f
+        val sunOrMoonFraction = if (kind == WeatherKind.MAINLY_CLEAR) 0.88f else 0.80f
         Box(
             if (contentDescription == null) {
                 modifier
@@ -72,18 +63,15 @@ fun WeatherIcon(
         return
     }
     val icon = when (kind) {
-        WeatherKind.CLEAR -> error("Handled above")
-        WeatherKind.MAINLY_CLEAR -> error("Handled above")
-        WeatherKind.PARTLY_CLOUDY -> error("Handled above")
-        WeatherKind.CLOUDY -> Icons.Outlined.Cloud
-        WeatherKind.FOG -> Icons.Outlined.Dehaze
-        WeatherKind.RAIN -> error("Handled above")
-        WeatherKind.STORM -> Icons.Outlined.Bolt
-        WeatherKind.SNOW -> error("Handled above")
-        WeatherKind.UNKNOWN -> Icons.Outlined.Cloud
+        WeatherKind.CLEAR, WeatherKind.MAINLY_CLEAR, WeatherKind.PARTLY_CLOUDY -> error("Handled above")
+        WeatherKind.CLOUDY, WeatherKind.UNKNOWN -> R.drawable.ic_weather_cloud
+        WeatherKind.FOG -> R.drawable.ic_weather_fog
+        WeatherKind.RAIN -> precipitationIconResource(conditionKey, weatherCode)
+        WeatherKind.STORM -> R.drawable.ic_weather_storm
+        WeatherKind.SNOW -> snowIconResource(weatherCode)
     }
     Icon(
-        imageVector = icon,
+        painter = painterResource(icon),
         contentDescription = contentDescription,
         modifier = modifier,
         tint = tint,
@@ -93,17 +81,18 @@ fun WeatherIcon(
 @Composable
 private fun SunOrMoonIcon(isDay: Boolean, contentDescription: String?, modifier: Modifier) {
     if (isDay) {
-        Icon(painterResource(R.drawable.ic_weather_sun), contentDescription, modifier, tint = Color.Unspecified)
+        val tint = if (LocalWeatherAppearance.current.dark) colorResource(R.color.weather_sun) else Color.Unspecified
+        Icon(painterResource(R.drawable.ic_weather_sun), contentDescription, modifier, tint = tint)
     } else {
         val appearance = LocalWeatherAppearance.current
         val tint = remember(appearance) { weatherIconTint(WeatherKind.CLEAR, appearance) }
-        Icon(Icons.Outlined.DarkMode, contentDescription, modifier, tint = tint)
+        Icon(painterResource(R.drawable.ic_weather_moon), contentDescription, modifier, tint = tint)
     }
 }
 
 internal fun compositeCloudFraction(kind: WeatherKind): Float = when (kind) {
-    WeatherKind.MAINLY_CLEAR -> 0.50f
-    WeatherKind.PARTLY_CLOUDY -> 0.64f
+    WeatherKind.MAINLY_CLEAR -> 0.66f
+    WeatherKind.PARTLY_CLOUDY -> 0.78f
     else -> error("Only composite conditions have a cloud fraction")
 }
 
@@ -126,14 +115,13 @@ internal fun weatherIconTint(kind: WeatherKind, appearance: RenderedAppearance):
     var contrastTarget = appearance.colors.onSurface
     val seed = when (kind) {
         WeatherKind.CLEAR -> if (dark) Color(0xFFC3C8FF) else Color(0xFF6569A3)
-        WeatherKind.MAINLY_CLEAR, WeatherKind.PARTLY_CLOUDY, WeatherKind.CLOUDY, WeatherKind.UNKNOWN -> {
+        WeatherKind.MAINLY_CLEAR, WeatherKind.PARTLY_CLOUDY, WeatherKind.CLOUDY,
+        WeatherKind.RAIN, WeatherKind.SNOW, WeatherKind.UNKNOWN -> {
             val luminance = contrastTarget.luminance()
             contrastTarget = Color(luminance, luminance, luminance, colorSpace = ColorSpaces.LinearSrgb)
                 .convert(ColorSpaces.Srgb)
             if (dark) Color(0xFFB0C4DD) else Color(0xFF48637E)
         }
-        WeatherKind.RAIN -> if (dark) Color(0xFF70C6F2) else Color(0xFF1A6FA4)
-        WeatherKind.SNOW -> if (dark) Color(0xFF9DDFF5) else Color(0xFF267A94)
         WeatherKind.STORM -> if (dark) Color(0xFFC4A7FF) else Color(0xFF78509C)
         WeatherKind.FOG -> if (dark) Color(0xFF9DCCC4) else Color(0xFF40786F)
     }

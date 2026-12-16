@@ -44,6 +44,24 @@
 
 ## Forecast data and accuracy
 
+### Reading one rainy hour
+
+A **High** confidence label and a low chance of rain can appear together. The models may agree that the hour looks dry. The rain percentage and the confidence label answer different questions.
+
+```mermaid
+flowchart TD
+    Provider["Provider probability"] --> Rain["Chance of precipitation"]
+    Models["Complete model inputs"] --> Agreement["Compare the same valid hour"]
+    Agreement --> Confidence["Confidence rating"]
+    Lead["Time until the forecast hour"] --> Confidence
+    Frozen["Forecast saved before the hour"] --> Score["Compare with observations later"]
+    Actual["Observed weather"] --> Score
+```
+
+[ForecastConfidence](app/src/main/java/cz/majkey/pocasicesko/data/ForecastConfidence.kt) describes agreement. To assess accuracy, use [the research workflow](research/README.md) with forecasts recorded before the observations arrived. Several models can agree and still miss a shower.
+
+### How the app combines forecasts
+
 The base forecast uses Open-Meteo Best Match worldwide. The app also requests verified provider-family series and calculates a robust median on the device when at least three values are available. Provider seamless series use local high-resolution grids inside their domains and global output elsewhere. Czech locations additionally request CHMI ALADIN. Suspended providers are excluded.
 
 Hourly cloud layers use the same contributing models as the total-cloud median. Missing selected layers stay unknown. Provider-specific layer definitions are preserved; they are not forced into a geometric union formula.

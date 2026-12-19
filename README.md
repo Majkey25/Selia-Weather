@@ -153,6 +153,10 @@ Developer and privacy contact: Matěj Teplý (Majkey25), [majkeylab@gmail.com](m
 
 The legal pages use local assets, keyboard navigation and visible focus indicators, with no tracking scripts or consent banner for nonexistent cookies. [Review evidence and unresolved requirements](docs/legal-audit-2026-09-08.md) distinguish implemented disclosures from legal and accessibility certification; no global compliance claim is made.
 
+## Contributing
+
+Anyone can contribute. See [Contributing](CONTRIBUTING.md) for the fork-and-PR process and how to check your change.
+
 ## License
 
 Source code is available under the [MIT License](LICENSE). MapLibre Native uses [BSD-2-Clause](app/src/main/assets/maplibre-native-LICENSE.txt). Weather data and radar remain subject to their providers' terms; see [third-party notices](NOTICE.md).

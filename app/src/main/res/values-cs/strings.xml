@@ -44,6 +44,9 @@
     <string name="apparent_temperature_range">Rozsah pocitové teploty</string>
     <string name="daily_wind_speed">Maximální denní vítr</string>
     <string name="daily_wind_gusts">Maximální denní nárazy</string>
+    <string name="daily_wind_peak">Vítr až %1$s</string>
+    <string name="daily_gust_peak">Nárazy větru až %1$s</string>
+    <string name="daily_wind_and_gusts">Vítr %1$s · nárazy až %2$s</string>
     <string name="dominant_wind">Převládající vítr</string>
     <string name="daylight_duration">Délka dne</string>
     <string name="sunshine_duration">Doba slunečního svitu</string>

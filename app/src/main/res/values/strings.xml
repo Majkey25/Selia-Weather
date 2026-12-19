@@ -45,6 +45,9 @@
     <string name="apparent_temperature_range">Apparent temperature range</string>
     <string name="daily_wind_speed">Maximum daily wind</string>
     <string name="daily_wind_gusts">Maximum daily gusts</string>
+    <string name="daily_wind_peak">Winds up to %1$s</string>
+    <string name="daily_gust_peak">Gusts up to %1$s</string>
+    <string name="daily_wind_and_gusts">Wind %1$s · gusts up to %2$s</string>
     <string name="dominant_wind">Dominant wind</string>
     <string name="daylight_duration">Daylight duration</string>
     <string name="sunshine_duration">Sunshine duration</string>

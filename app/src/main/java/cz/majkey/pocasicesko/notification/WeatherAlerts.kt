@@ -1,14 +1,17 @@
 package cz.majkey.pocasicesko.notification
 
 import android.Manifest
+import android.app.Notification
 import android.app.NotificationChannel
 import android.app.NotificationManager
 import android.app.PendingIntent
 import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
+import android.content.res.Configuration
 import android.location.Location
 import android.os.Build
+import android.text.format.DateFormat
 import androidx.core.app.NotificationCompat
 import androidx.core.app.NotificationManagerCompat
 import androidx.core.content.ContextCompat
@@ -21,6 +24,8 @@ import cz.majkey.pocasicesko.data.WeatherRepository
 import cz.majkey.pocasicesko.data.WeatherSnapshot
 import cz.majkey.pocasicesko.data.hasPrecipitationEvidence
 import cz.majkey.pocasicesko.locale.AppLocale
+import cz.majkey.pocasicesko.locale.normalizeLanguageTag
+import cz.majkey.pocasicesko.ui.precipitationSummaryResource
 import cz.majkey.pocasicesko.units.MeasurementSystem
 import cz.majkey.pocasicesko.units.MeasurementUnits
 import cz.majkey.pocasicesko.units.WeatherUnitFormatter
@@ -29,7 +34,8 @@ import java.time.LocalDateTime
 import java.time.ZoneId
 import java.time.ZoneOffset
 import java.time.format.DateTimeFormatter
-import java.time.format.FormatStyle
+import java.time.format.TextStyle
+import java.util.Locale
 import kotlin.math.roundToInt
 
 internal data class ForecastAlert(
@@ -37,6 +43,7 @@ internal data class ForecastAlert(
     val validAtEpochMillis: Long,
     val value: Double? = null,
     val lastValidAtEpochMillis: Long = validAtEpochMillis,
+    val precipitationHour: HourlyWeather? = null,
 )
 
 internal fun forecastAlerts(
@@ -49,17 +56,19 @@ internal fun forecastAlerts(
     val rainHorizon = nowEpochMillis + normalized.rainLeadHours * HOUR_MILLIS
     val future = snapshot.alertHours(normalized, nowEpochMillis, maxOf(horizon, rainHorizon) + HOUR_MILLIS)
     val decisions = linkedMapOf<WeatherAlertCategory, ForecastAlert>()
-    fun add(category: WeatherAlertCategory, time: Long, value: Double? = null, withinLeadTime: Boolean = true) {
+    fun add(category: WeatherAlertCategory, time: Long, value: Double? = null, precipitationHour: HourlyWeather? = null) {
         if (!normalized.isEnabled(category)) return
         val first = decisions[category]
         if (first == null) {
-            if (withinLeadTime) decisions[category] = ForecastAlert(category, time, value)
+            if (category != WeatherAlertCategory.RAIN || time <= rainHorizon) {
+                decisions[category] = ForecastAlert(category, time, value, precipitationHour = precipitationHour)
+            }
         } else if (time > first.lastValidAtEpochMillis && time - first.lastValidAtEpochMillis <= HOUR_MILLIS) {
             decisions[category] = first.copy(lastValidAtEpochMillis = time)
         }
     }
     future.forEachIndexed { index, (time, hour, rainStart) ->
-        if (rainStart != null) add(WeatherAlertCategory.RAIN, rainStart, withinLeadTime = rainStart <= rainHorizon)
+        if (rainStart != null) add(WeatherAlertCategory.RAIN, rainStart, precipitationHour = hour)
         if (time > horizon) return@forEachIndexed
         hour.temperature.takeIf { it.isFinite() && it in -100.0..70.0 }?.let { temperature ->
             if (temperature <= normalized.coldCelsius) add(WeatherAlertCategory.COLD, time, temperature)
@@ -188,6 +197,7 @@ object WeatherAlerts {
             val postedAt = preferences.getLong("${category.channelId}_posted_at", 0)
             val lastValidAtKey = "${category.channelId}_last_valid_at"
             val firstValidAt = previous?.substringAfterLast('|')?.toLongOrNull()
+            var refreshRain = false
             if (firstValidAt != null && postedAt in 1..now) {
                 val lastValidAt = preferences.getLong(lastValidAtKey, firstValidAt)
                 if (alert.validAtEpochMillis <= lastValidAt + HOUR_MILLIS &&
@@ -196,25 +206,34 @@ object WeatherAlerts {
                     if (alert.lastValidAtEpochMillis > lastValidAt) {
                         preferences.edit().putLong(lastValidAtKey, alert.lastValidAtEpochMillis).apply()
                     }
-                    return@forEach
+                    if (category != WeatherAlertCategory.RAIN || firstValidAt != alert.validAtEpochMillis) return@forEach
+                    refreshRain = true
                 }
             }
-            if (!shouldPostWeatherAlert(previous, postedAt, key, now)) return@forEach
-            val text = alertText(localized, alert, zone)
+            if (!refreshRain && !shouldPostWeatherAlert(previous, postedAt, key, now)) return@forEach
+            val content = forecastAlertContent(localized, alert, zone, now, location.name)
+            // A revised forecast can change rain into freezing rain. Never reopen a dismissed alert.
+            if (refreshRain) {
+                val active = context.getSystemService(NotificationManager::class.java).activeNotifications
+                    .firstOrNull { it.id == category.notificationId }?.notification ?: return@forEach
+                if (active.extras.getCharSequence(Notification.EXTRA_TITLE)?.toString() == content.title &&
+                    active.extras.getCharSequence(Notification.EXTRA_TEXT)?.toString() == content.text) return@forEach
+            }
             val notification = NotificationCompat.Builder(localized, category.channelId)
                 .setSmallIcon(R.drawable.ic_weather_cloud)
-                .setContentTitle(localized.getString(R.string.notification_location_title,
-                    localized.getString(category.labelResource), location.name))
-                .setContentText(text)
-                .setStyle(NotificationCompat.BigTextStyle().bigText(text))
+                .setContentTitle(content.title)
+                .setContentText(content.text)
+                .setStyle(NotificationCompat.BigTextStyle().bigText(content.text))
                 .setContentIntent(PendingIntent.getActivity(context, category.notificationId,
                     Intent(context, MainActivity::class.java), PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE))
                 .setAutoCancel(true)
                 .setOnlyAlertOnce(true)
+                .apply { if (refreshRain) setSilent(true).setWhen(postedAt) }
                 .setTimeoutAfter((alert.validAtEpochMillis + HOUR_MILLIS - now).coerceAtLeast(1))
                 .build()
             try {
                 manager.notify(category.notificationId, notification)
+                if (refreshRain) return@forEach
                 preferences.edit().putString(category.channelId, key)
                     .putLong("${category.channelId}_posted_at", now)
                     .putLong(lastValidAtKey, alert.lastValidAtEpochMillis).apply()
@@ -242,21 +261,65 @@ private fun forecastAlertZone(snapshot: WeatherSnapshot): ZoneId? =
     snapshot.utcOffsetSeconds?.takeIf { it in -64_800..64_800 }?.let(ZoneOffset::ofTotalSeconds)
         ?: runCatching { ZoneId.of(snapshot.timezone) }.getOrNull()
 
-private fun alertText(context: Context, alert: ForecastAlert, zone: ZoneId): String {
-    val locale = AppLocale.locale(context)
+internal fun notificationClock(locale: Locale, use24Hour: Boolean): DateTimeFormatter =
+    DateTimeFormatter.ofPattern(if (use24Hour) "HH:mm" else "h:mm a", locale)
+
+internal data class ForecastAlertContent(val title: String, val text: String)
+
+internal fun forecastAlertContent(
+    context: Context,
+    alert: ForecastAlert,
+    zone: ZoneId,
+    now: Long,
+    locationName: String,
+    use24Hour: Boolean = DateFormat.is24HourFormat(context),
+): ForecastAlertContent {
+    // Some devices resolve a multi-language list to default strings even when a later language is supported.
+    val locales = context.resources.configuration.locales
+    val locale = (0 until locales.size()).firstNotNullOfOrNull { index ->
+        locales[index].takeIf { normalizeLanguageTag(it.language).isNotEmpty() }
+    } ?: Locale.ENGLISH
+    val strings = if (locales[0] == locale) context else {
+        context.createConfigurationContext(Configuration(context.resources.configuration).apply { setLocale(locale) })
+    }
+    val clock = notificationClock(locale, use24Hour)
+    val start = Instant.ofEpochMilli(alert.validAtEpochMillis).atZone(zone)
+    val startTime = if (zone.rules.getValidOffsets(start.toLocalDateTime()).size > 1) {
+        start.format(clock) + " " + start.format(DateTimeFormatter.ofPattern("z", locale))
+    } else start.format(clock)
+    val today = Instant.ofEpochMilli(now).atZone(zone).toLocalDate()
+    // A notification can remain visible past midnight, when "tomorrow" would be misleading.
+    val day = if (start.toLocalDate() == today) "" else {
+        " (${start.dayOfWeek.getDisplayName(TextStyle.FULL_STANDALONE, locale)})"
+    }
+    val time = startTime + day
+    // The alert window can end before the rain does. Only the start is known.
+    val label = if (alert.category == WeatherAlertCategory.RAIN) {
+        strings.getString(R.string.notification_from, time)
+    } else strings.getString(alert.category.labelResource)
     val system = MeasurementUnits.current(context)
     val units = WeatherUnitFormatter(system, locale)
-    val time = Instant.ofEpochMilli(alert.validAtEpochMillis).atZone(zone)
-        .format(DateTimeFormatter.ofLocalizedDateTime(FormatStyle.SHORT).withLocale(locale))
-    return when (alert.category) {
-        WeatherAlertCategory.RAIN -> context.getString(R.string.notification_rain_advice, time)
-        WeatherAlertCategory.COLD -> context.getString(R.string.notification_cold_advice, time, units.temperature(requireNotNull(alert.value)))
-        WeatherAlertCategory.DROP -> context.getString(R.string.notification_drop_advice, time,
+    val text = when (alert.category) {
+        WeatherAlertCategory.RAIN -> precipitationAdvice(strings, alert.precipitationHour)
+        WeatherAlertCategory.COLD -> strings.getString(R.string.notification_cold_advice, time, units.temperature(requireNotNull(alert.value)))
+        WeatherAlertCategory.DROP -> strings.getString(R.string.notification_drop_advice, time,
             temperatureDropText(requireNotNull(alert.value), system))
-        WeatherAlertCategory.HEAT -> context.getString(R.string.notification_heat_advice, time, units.temperature(requireNotNull(alert.value)))
-        WeatherAlertCategory.WIND -> context.getString(R.string.notification_wind_advice, time, units.windSpeed(requireNotNull(alert.value)))
-        WeatherAlertCategory.UV -> context.getString(R.string.notification_uv_advice, time, requireNotNull(alert.value).roundToInt())
+        WeatherAlertCategory.HEAT -> strings.getString(R.string.notification_heat_advice, time, units.temperature(requireNotNull(alert.value)))
+        WeatherAlertCategory.WIND -> strings.getString(R.string.notification_wind_advice, time, units.windSpeed(requireNotNull(alert.value)))
+        WeatherAlertCategory.UV -> strings.getString(R.string.notification_uv_advice, time, requireNotNull(alert.value).roundToInt())
         WeatherAlertCategory.OFFICIAL -> error("Official warning text comes from its issuing authority.")
+    }
+    return ForecastAlertContent(strings.getString(R.string.notification_location_title, label, locationName), text)
+}
+
+private fun precipitationAdvice(context: Context, hour: HourlyWeather?): String {
+    val summary = hour?.let { precipitationSummaryResource(it) } ?: R.string.hour_summary_precipitation
+    val description = context.getString(summary)
+    return when (summary) {
+        R.string.hour_summary_freezing, R.string.hour_summary_storm -> description
+        R.string.hour_summary_rain, R.string.hour_summary_heavy, R.string.hour_summary_drizzle ->
+            context.getString(R.string.notification_rain_advice, description)
+        else -> context.getString(R.string.notification_waterproof_advice, description)
     }
 }
 

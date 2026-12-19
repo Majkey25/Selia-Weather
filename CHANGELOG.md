@@ -1,5 +1,11 @@
 # Changelog
 
+## [0.7.46] - 2026-12-19
+
+- See strong winds and peak gusts in the daily forecast without opening the day. Rain, snow and storm information stays visible.
+- Forecast alerts now show the local time without a date. Alerts for another day include the weekday. Rain and snow alerts name the expected weather when the forecast supports it.
+- If a forecast changes for the same hour, a visible precipitation notification updates silently. Dismissed alerts stay closed.
+
 ## [0.7.45] - 2026-12-12
 
 - Use the same cloud color for overcast skies, rain, drizzle, and snow. The sun stays yellow in the forecast and widget, even behind a cloud.

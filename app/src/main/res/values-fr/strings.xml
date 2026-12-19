@@ -44,6 +44,9 @@
     <string name="apparent_temperature_range">Plage de température ressentie</string>
     <string name="daily_wind_speed">Vent maximal du jour</string>
     <string name="daily_wind_gusts">Rafales maximales du jour</string>
+    <string name="daily_wind_peak">Vent jusqu’à %1$s</string>
+    <string name="daily_gust_peak">Rafales jusqu’à %1$s</string>
+    <string name="daily_wind_and_gusts">Vent de %1$s · rafales jusqu’à %2$s</string>
     <string name="dominant_wind">Vent dominant</string>
     <string name="daylight_duration">Durée du jour</string>
     <string name="sunshine_duration">Durée d’ensoleillement</string>

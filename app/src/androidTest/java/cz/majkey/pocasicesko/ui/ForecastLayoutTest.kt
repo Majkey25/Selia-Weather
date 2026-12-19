@@ -406,6 +406,40 @@ class ForecastLayoutTest {
     }
 
     @Test
+    fun dailyGustsFitBesideRainAndStormAndOpenTheSameDay() {
+        val windy = day.copy(displayWeatherCode = 61, displayHazardCodes = listOf(95),
+            windSpeedMax = 24.0, windGustsMax = 68.0)
+        var opened = false
+        compose.setContent {
+            TestSurface { DailyRow(windy, false, units, { opened = true }) }
+        }
+        val wind = context.getString(R.string.daily_wind_and_gusts, "24 km/h", "68 km/h")
+        assertTextFits(wind)
+        assertTextFits("123.4 mm", substring = true)
+        assertTextFits(context.getString(R.string.condition_storm), substring = true)
+        compose.onAllNodesWithText("24 km/h", substring = true, useUnmergedTree = true).assertCountEquals(1)
+        compose.onNodeWithText(wind).performClick()
+        compose.runOnIdle { assertTrue(opened) }
+    }
+
+    @Test
+    fun dailyWindShowsEachValueOnceInTheSelectedUnitsAndQuietDaysStayCompact() {
+        val imperial = WeatherUnitFormatter(MeasurementSystem.IMPERIAL, Locale.US)
+        val forecast = mutableStateOf(day.copy(windSpeedMax = 32.0, windGustsMax = null))
+        compose.setContent { TestSurface { DailyRow(forecast.value, true, imperial, {}) } }
+        val peak = context.getString(R.string.daily_wind_peak, "20 mph")
+        assertTextFits(peak)
+        compose.runOnIdle { forecast.value = day.copy(windSpeedMax = 49.9, windGustsMax = 50.1) }
+        assertTextFits(context.getString(R.string.daily_gust_peak, "31 mph"))
+        compose.runOnIdle { forecast.value = day.copy(windSpeedMax = Double.NaN, windGustsMax = 80.0) }
+        assertTextFits(context.getString(R.string.daily_gust_peak, "50 mph"))
+        compose.onNodeWithText(peak).assertDoesNotExist()
+        compose.runOnIdle { forecast.value = day.copy(windSpeedMax = 16.0, windGustsMax = 27.0) }
+        assertTextFits(" · 10 mph", substring = true)
+        compose.onNodeWithText("50 mph", substring = true).assertDoesNotExist()
+    }
+
+    @Test
     fun dailyRowDoesNotRepeatProviderStormWhenItBelongsToThePreviousDay() {
         compose.setContent { TestSurface { DailyRow(day.copy(displayWeatherCode = 3), true, units, {}) } }
         compose.onNodeWithText(context.getString(R.string.condition_storm), substring = true).assertDoesNotExist()

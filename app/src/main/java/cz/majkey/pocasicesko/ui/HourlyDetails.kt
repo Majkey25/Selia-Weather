@@ -434,6 +434,23 @@ internal fun ExpandedHourDetails(
     }
 }
 
+internal fun precipitationSummaryResource(
+    precipitation: HourlyWeather,
+    highlight: HourlyHighlight = hourlyHighlight(precipitation),
+): Int = when {
+    hourlyRainLevel(precipitation) == HourlyRainLevel.NONE && (precipitation.precipitationSpread?.wetModelCount ?: 0) > 0 ->
+        R.string.hour_summary_uncertain
+    highlight == HourlyHighlight.FREEZING -> R.string.hour_summary_freezing
+    precipitation.weatherCode in 95..99 -> R.string.hour_summary_storm
+    precipitation.weatherCode in 51..55 -> R.string.hour_summary_drizzle
+    highlight == HourlyHighlight.SNOW -> R.string.hour_summary_snow
+    highlight == HourlyHighlight.MIXED -> R.string.hour_summary_mixed
+    highlight == HourlyHighlight.RAIN && hourlyRainLevel(precipitation) == HourlyRainLevel.HEAVY ->
+        R.string.hour_summary_heavy
+    highlight == HourlyHighlight.RAIN -> R.string.hour_summary_rain
+    else -> R.string.hour_summary_precipitation
+}
+
 internal fun hourlyWeatherSummary(
     hour: HourlyWeather,
     units: WeatherUnitFormatter,
@@ -451,17 +468,7 @@ internal fun hourlyWeatherSummary(
         HourlyHighlight.RAIN, HourlyHighlight.SNOW, HourlyHighlight.MIXED,
         HourlyHighlight.FREEZING, HourlyHighlight.PRECIPITATION -> {
             val precipitation = requireNotNull(precipitationHour)
-            val resource = when {
-                highlight == HourlyHighlight.FREEZING -> R.string.hour_summary_freezing
-                precipitation.weatherCode in 95..99 -> R.string.hour_summary_storm
-                precipitation.weatherCode in 51..55 -> R.string.hour_summary_drizzle
-                highlight == HourlyHighlight.SNOW -> R.string.hour_summary_snow
-                highlight == HourlyHighlight.MIXED -> R.string.hour_summary_mixed
-                highlight == HourlyHighlight.RAIN && hourlyRainLevel(precipitation) == HourlyRainLevel.HEAVY ->
-                    R.string.hour_summary_heavy
-                highlight == HourlyHighlight.RAIN -> R.string.hour_summary_rain
-                else -> R.string.hour_summary_precipitation
-            }
+            val resource = precipitationSummaryResource(precipitation, highlight)
             val snow = precipitation.snowfall?.takeIf { it.isFinite() && it > 0.0 }
             val amount = if (highlight == HourlyHighlight.SNOW && snow != null) {
                 units.snowfall(snow)

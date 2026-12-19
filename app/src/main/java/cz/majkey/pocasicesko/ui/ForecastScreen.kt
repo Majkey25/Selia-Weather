@@ -884,6 +884,8 @@ internal fun DailyRow(
     val hazardCodes = day.displayHazardCodes.filter { it != day.displayWeatherCode || day.displayPrecipitation != null }
     val hazardLabel = hazardCodes.map { stringResource(conditionFor(it).labelResource()) }.distinct()
         .joinToString(separator = "") { " · " + it }
+    val wind = day.windSpeedMax.takeIf { it in 0.0..500.0 }?.let(units::windSpeed)
+    val windHighlight = dailyWindHighlight(day)
     val locale = LocalConfiguration.current.locales[0]
     Column(
         modifier = Modifier
@@ -957,6 +959,22 @@ internal fun DailyRow(
                 tint = MaterialTheme.colorScheme.onSurfaceVariant,
             )
         }
+        if (windHighlight != null) {
+            val label = when (windHighlight) {
+                DailyWindHighlight.WIND -> stringResource(R.string.daily_wind_peak, requireNotNull(wind))
+                DailyWindHighlight.GUSTS -> {
+                    val gusts = units.windSpeed(requireNotNull(day.windGustsMax))
+                    if (wind == null || wind == gusts) stringResource(R.string.daily_gust_peak, gusts)
+                    else stringResource(R.string.daily_wind_and_gusts, wind, gusts)
+                }
+            }
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                Icon(Icons.Rounded.Air, contentDescription = null, modifier = Modifier.size(18.dp),
+                    tint = MaterialTheme.colorScheme.primary)
+                Text(label, color = MaterialTheme.colorScheme.onSurface, fontSize = 13.sp,
+                    lineHeight = 18.sp, fontWeight = FontWeight.Medium)
+            }
+        }
         Row(verticalAlignment = Alignment.CenterVertically) {
             Icon(
                 Icons.Rounded.WaterDrop,
@@ -964,11 +982,13 @@ internal fun DailyRow(
                 modifier = Modifier.size(12.dp),
                 tint = MaterialTheme.colorScheme.secondary,
             )
+            val inlineWind = if (windHighlight == null && wind != null) " · $wind" else ""
             Text(
-                text = " ${dailyPrecipitationSummary(day, units)} · " + units.windSpeed(day.windSpeedMax) + hazardLabel,
-                color = MaterialTheme.colorScheme.secondary,
-                fontSize = 11.sp,
-                lineHeight = 16.sp,
+                text = " ${dailyPrecipitationSummary(day, units)}$inlineWind$hazardLabel",
+                color = if (hazardCodes.isEmpty()) MaterialTheme.colorScheme.secondary else MaterialTheme.colorScheme.onSurface,
+                fontSize = if (hazardCodes.isEmpty()) 11.sp else 13.sp,
+                fontWeight = if (hazardCodes.isEmpty()) FontWeight.Normal else FontWeight.Medium,
+                lineHeight = if (hazardCodes.isEmpty()) 16.sp else 18.sp,
             )
         }
         dailyNewSnowLabel(day, units)?.let { label ->
@@ -1284,6 +1304,19 @@ private fun DaySummaryMetric(label: String, value: String, modifier: Modifier = 
     Column(modifier) {
         Text(label, color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 11.sp)
         Text(value, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
+    }
+}
+
+internal enum class DailyWindHighlight { WIND, GUSTS }
+
+internal fun dailyWindHighlight(day: DailyWeather): DailyWindHighlight? {
+    val wind = day.windSpeedMax.takeIf { it in 0.0..500.0 }
+    val gusts = day.windGustsMax?.takeIf { it in 0.0..500.0 }
+    // Keep the hourly wind threshold, but only promote a single gust at the default wind alert threshold.
+    return when {
+        (wind ?: 0.0) < 30.0 && (gusts ?: 0.0) < 50.0 -> null
+        gusts != null && (wind == null || gusts > wind) -> DailyWindHighlight.GUSTS
+        else -> DailyWindHighlight.WIND
     }
 }
 

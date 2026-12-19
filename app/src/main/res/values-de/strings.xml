@@ -44,6 +44,9 @@
     <string name="apparent_temperature_range">Gefühlter Temperaturbereich</string>
     <string name="daily_wind_speed">Maximaler Tageswind</string>
     <string name="daily_wind_gusts">Maximale Tagesböen</string>
+    <string name="daily_wind_peak">Wind bis %1$s</string>
+    <string name="daily_gust_peak">Böen bis %1$s</string>
+    <string name="daily_wind_and_gusts">Wind %1$s · Böen bis %2$s</string>
     <string name="dominant_wind">Vorherrschender Wind</string>
     <string name="daylight_duration">Tageslichtdauer</string>
     <string name="sunshine_duration">Sonnenscheindauer</string>

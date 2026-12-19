@@ -30,7 +30,9 @@
     <string name="notification_uv_threshold">Índice UV mínimo de %1$d</string>
     <string name="notification_look_ahead">Consejos para las próximas %1$d h</string>
     <string name="notification_location_title">%1$s · %2$s</string>
-    <string name="notification_rain_advice">Puede llover o nevar durante la hora que empieza a las %1$s. Lleva paraguas o ropa impermeable.</string>
+    <string name="notification_from">Desde %1$s</string>
+    <string name="notification_rain_advice">%1$s Lleva paraguas.</string>
+    <string name="notification_waterproof_advice">%1$s Lleva ropa impermeable.</string>
     <string name="notification_cold_advice">Hacia %1$s se esperan %2$s. Lleva una prenda de abrigo.</string>
     <string name="notification_drop_advice">Para %1$s se prevé un descenso de unos %2$s en seis horas. Lleva una capa extra.</string>
     <string name="notification_heat_advice">Hacia %1$s se esperan %2$s. Lleva agua y busca sombra.</string>

@@ -44,6 +44,9 @@
     <string name="apparent_temperature_range">Rango de sensación térmica</string>
     <string name="daily_wind_speed">Viento máximo diario</string>
     <string name="daily_wind_gusts">Ráfagas máximas diarias</string>
+    <string name="daily_wind_peak">Viento de hasta %1$s</string>
+    <string name="daily_gust_peak">Ráfagas de hasta %1$s</string>
+    <string name="daily_wind_and_gusts">Viento de %1$s · ráfagas de hasta %2$s</string>
     <string name="dominant_wind">Viento dominante</string>
     <string name="daylight_duration">Duración del día</string>
     <string name="sunshine_duration">Duración del sol</string>

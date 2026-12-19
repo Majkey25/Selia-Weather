@@ -10,6 +10,7 @@ import android.content.Context
 import android.content.ContextWrapper
 import android.content.Intent
 import android.content.res.Configuration
+import android.os.LocaleList
 import android.os.SystemClock
 import cz.majkey.pocasicesko.data.CzechLocation
 import cz.majkey.pocasicesko.data.CurrentWeather
@@ -17,6 +18,7 @@ import cz.majkey.pocasicesko.data.DailyWeather
 import cz.majkey.pocasicesko.data.DeviceLocationFix
 import cz.majkey.pocasicesko.data.DeviceLocationRepository
 import cz.majkey.pocasicesko.data.HourlyWeather
+import cz.majkey.pocasicesko.data.PrecipitationModelSpread
 import cz.majkey.pocasicesko.data.WeatherRepository
 import cz.majkey.pocasicesko.data.WeatherSnapshot
 import cz.majkey.pocasicesko.data.WeatherWarning
@@ -88,6 +90,83 @@ class NotificationRecoveryTest {
             assertEquals("${place.latitude},${place.longitude}|${nextHour.toEpochMilli()}",
                 deliveries.getString(category.channelId, null))
         } finally {
+            WeatherAlertSettings().save(context)
+            WeatherAlertScheduler.scheduleRainCheck(context, null)
+            deliveries.edit().clear().commit()
+        }
+    }
+
+    @Test
+    fun revisedRainAdviceUpdatesSilentlyAndRespectsDismissal() = verifyRevisedRainAdvice(follow = false)
+
+    @Test
+    fun revisedRainAdviceSurvivesSmallChangesInDeviceCoordinates() {
+        val device = DeviceLocationRepository(base)
+        assumeTrue(device.hasLocationPermission() && device.isLocationEnabled())
+        verifyRevisedRainAdvice(follow = true)
+    }
+
+    private fun verifyRevisedRainAdvice(follow: Boolean) = runBlocking {
+        check(base.packageName.endsWith(".debug"))
+        assumeTrue(WeatherAlertScheduler.notificationsAllowed(base))
+        val context = object : ContextWrapper(base) {
+            override fun getApplicationContext(): Context = this
+            override fun getSharedPreferences(name: String, mode: Int) =
+                super.getSharedPreferences("rain_revisions_test_$name", mode)
+        }
+        var location = CzechLocation("Fixture forecast", "", 50.0755, 14.4378, "CZ")
+        val repository = WeatherRepository(context)
+        repository.selectLocation(location)
+        val category = WeatherAlertCategory.RAIN
+        val deliveries = context.getSharedPreferences("weather_alert_deliveries", Context.MODE_PRIVATE)
+        val manager = context.getSystemService(NotificationManager::class.java)
+        val now = Instant.now()
+        val end = now.truncatedTo(ChronoUnit.HOURS).plus(3, ChronoUnit.HOURS)
+        val hour = HourlyWeather(end.atOffset(ZoneOffset.UTC).toLocalDateTime().toString(),
+            4.0, 80, 80, 1.0, 61, 1010.0, 8.0, 180, false)
+        val snapshot = WeatherSnapshot("UTC", CurrentWeather("", 4.0, 4.0, 80, 0.0, 0, 3,
+            1010.0, 8.0, 180, 4.0, false), listOf(hour), emptyList(), now.toEpochMilli())
+        val settings = WeatherAlertSettings(backgroundAlertsAllowed = true, rainLeadHours = 2)
+        fun active() = manager.activeNotifications.firstOrNull { it.id == category.notificationId }?.notification
+        suspend fun publish(code: Int): Notification {
+            val data = snapshot.copy(hourly = listOf(hour.copy(weatherCode = code)))
+            val alert = forecastAlerts(settings, data, now.toEpochMilli()).single()
+            val expected = forecastAlertContent(cz.majkey.pocasicesko.locale.AppLocale.localized(context),
+                alert, ZoneOffset.UTC, now.toEpochMilli(), location.name)
+            WeatherAlerts.evaluateAndNotify(context, location, data)
+            return withTimeout(5000) {
+                var result = active()
+                while (result?.extras?.getCharSequence(Notification.EXTRA_TEXT)?.toString() != expected.text) {
+                    delay(25)
+                    result = active()
+                }
+                requireNotNull(result)
+            }
+        }
+        try {
+            deliveries.edit().clear().commit()
+            settings.save(context)
+            publish(61)
+            val posted = deliveries.getLong("${category.channelId}_posted_at", 0)
+            assertTrue(posted > 0)
+            for (code in listOf(66, 95)) {
+                if (follow && code == 95) {
+                    location = location.copy(latitude = 50.0756)
+                    repository.selectCurrentFix(DeviceLocationFix(location, System.currentTimeMillis(),
+                        SystemClock.elapsedRealtimeNanos()), followDevice = true)
+                }
+                val updated = publish(code)
+                assertEquals(posted, updated.`when`)
+                assertTrue(updated.flags and Notification.FLAG_ONLY_ALERT_ONCE != 0)
+                assertEquals(posted, deliveries.getLong("${category.channelId}_posted_at", 0))
+            }
+            manager.cancel(category.notificationId)
+            withTimeout(5000) { while (active() != null) delay(25) }
+            WeatherAlerts.evaluateAndNotify(context, location, snapshot)
+            delay(300)
+            assertNull(active())
+        } finally {
+            manager.cancel(category.notificationId)
             WeatherAlertSettings().save(context)
             WeatherAlertScheduler.scheduleRainCheck(context, null)
             deliveries.edit().clear().commit()
@@ -271,6 +350,97 @@ class NotificationRecoveryTest {
             previousSettings.save(context)
             scheduler.cancel(WeatherAlertScheduler.JOB_ID)
             previous?.let(scheduler::schedule)
+        }
+    }
+
+    @Test
+    fun notificationShowsTheFirstWetHourAndLocalizesItsDescription() {
+        val now = Instant.parse("2026-12-19T12:15:00Z").toEpochMilli()
+        val hour = HourlyWeather("2026-12-19T15:00", 4.0, 80, 65, 1.0, 61, 1010.0, 8.0, 180, true)
+        val snapshot = WeatherSnapshot("Europe/Prague", CurrentWeather("", 4.0, 4.0, 80, 0.0, 0, 3,
+            1010.0, 8.0, 180, 4.0, true), listOf(hour, hour.copy(time = "2026-12-19T16:00", weatherCode = 71)),
+            emptyList(), now)
+        val rain = forecastAlerts(WeatherAlertSettings(), snapshot, now).single()
+        val zone = ZoneId.of(snapshot.timezone)
+        val descriptions = mapOf("cs" to "Může pršet.", "en" to "Rain is possible.",
+            "de" to "Regen ist möglich.", "es" to "Puede llover.", "fr" to "Il peut pleuvoir.")
+        for ((language, description) in descriptions) {
+            val localized = base.createConfigurationContext(Configuration(base.resources.configuration).apply {
+                setLocale(Locale.forLanguageTag(language))
+            })
+            val content = forecastAlertContent(localized, rain, zone, now, "Praha", use24Hour = true)
+            assertTrue(content.title, content.title.endsWith("14:00 · Praha"))
+            assertTrue(content.text, content.text.startsWith(description))
+            if (language == "cs") {
+                assertEquals("Od 14:00 · Praha", content.title)
+                val shortWindow = forecastAlerts(WeatherAlertSettings(lookAheadHours = 1), snapshot, now).single()
+                assertEquals(content, forecastAlertContent(localized, shortWindow, zone, now, "Praha", use24Hour = true))
+            }
+            if (language == "en") {
+                assertEquals("From 2:00 PM · Praha",
+                    forecastAlertContent(localized, rain, zone, now, "Praha", use24Hour = false).title)
+            }
+        }
+    }
+
+    @Test
+    fun repeatedPragueHoursHaveDistinctNotificationTimes() {
+        val localized = base.createConfigurationContext(Configuration(base.resources.configuration).apply {
+            setLocale(Locale.forLanguageTag("cs"))
+        })
+        val now = Instant.parse("2026-10-24T23:30:00Z").toEpochMilli()
+        val rain = HourlyWeather("2026-10-25T03:00", 5.0, 80, 65, 1.0, 61, 1010.0, 8.0, 180, false)
+        val zone = ZoneId.of("Europe/Prague")
+        val snapshot = WeatherSnapshot(zone.id, CurrentWeather("", 5.0, 5.0, 80, 0.0, 0, 3,
+            1010.0, 8.0, 180, 5.0, false), listOf(rain), emptyList(), now, utcOffsetSeconds = 7200)
+        val titles = listOf(7200, 3600).map { offset ->
+            val alert = forecastAlerts(WeatherAlertSettings(rainLeadHours = 2), snapshot.copy(utcOffsetSeconds = offset), now).single()
+            forecastAlertContent(localized, alert, zone, now, "Praha", use24Hour = true).title
+        }
+        assertTrue(titles.toString(), titles.all { it.startsWith("Od 02:00 ") && "–" !in it })
+        assertTrue(titles.toString(), titles.first() != titles.last())
+    }
+
+    @Test
+    fun alertUsesTheLocationsDayAndKeepsSnowAndUncertainPrecipitationDistinct() {
+        val localized = base.createConfigurationContext(Configuration(base.resources.configuration).apply {
+            setLocale(Locale.forLanguageTag("cs"))
+        })
+        val now = Instant.parse("2026-12-19T22:30:00Z").toEpochMilli()
+        val start = Instant.parse("2026-12-19T23:00:00Z").toEpochMilli()
+        val zone = ZoneId.of("Europe/Prague")
+        val snow = HourlyWeather("2026-12-20T01:00", -1.0, 80, 65, 1.0, 71, 1010.0, 8.0, 180, false)
+        val alert = ForecastAlert(WeatherAlertCategory.RAIN, start, precipitationHour = snow)
+        val content = forecastAlertContent(localized, alert, zone, now, "Praha", use24Hour = true)
+        assertEquals("Od 00:00 (neděle) · Praha", content.title)
+        assertEquals("Může sněžit. Vezměte si nepromokavou bundu.", content.text)
+        val unsupported = base.createConfigurationContext(Configuration(base.resources.configuration).apply {
+            setLocale(Locale.forLanguageTag("pl-PL"))
+        })
+        assertEquals("From 00:00 (Sunday) · Praha",
+            forecastAlertContent(unsupported, alert, zone, now, "Praha", use24Hour = true).title)
+        val bilingual = base.createConfigurationContext(Configuration(base.resources.configuration).apply {
+            setLocales(LocaleList.forLanguageTags("pl-PL,cs-CZ"))
+        })
+        assertEquals(content, forecastAlertContent(bilingual, alert, zone, now, "Praha", use24Hour = true))
+        val unknown = alert.copy(precipitationHour = snow.copy(weatherCode = 3, precipitation = 0.0))
+        assertEquals("Mohou se objevit srážky. Vezměte si nepromokavou bundu.",
+            forecastAlertContent(localized, unknown, zone, now, "Praha", use24Hour = true).text)
+        val spread = alert.copy(precipitationHour = snow.copy(weatherCode = 3, precipitation = 0.0,
+            precipitationProbability = null, apparentTemperature = -2.0,
+            precipitationSpread = PrecipitationModelSpread(5, 3, 0.0, 0.2)))
+        assertTrue(forecastAlertContent(localized, spread, zone, now, "Praha", use24Hour = true).text
+            .startsWith("Srážky jsou možné, předpovědi se ale liší."))
+        for ((code, expected) in mapOf(66 to "Pozor na mrznoucí srážky a kluzké povrchy.", 95 to "Mohou přijít bouřky.")) {
+            val hazard = alert.copy(precipitationHour = snow.copy(weatherCode = code))
+            assertEquals(expected, forecastAlertContent(localized, hazard, zone, now, "Praha", use24Hour = true).text)
+        }
+        for (category in WeatherAlertCategory.entries - setOf(WeatherAlertCategory.RAIN, WeatherAlertCategory.OFFICIAL)) {
+            val other = ForecastAlert(category, start, 8.0)
+            val today = forecastAlertContent(localized, other, ZoneOffset.UTC, now, "Praha", use24Hour = true)
+            assertTrue(today.text, "23:00" in today.text && "19." !in today.text && "2026" !in today.text)
+            val tomorrow = forecastAlertContent(localized, other, zone, now, "Praha", use24Hour = true)
+            assertTrue(tomorrow.text, "00:00 (neděle)" in tomorrow.text)
         }
     }
 

@@ -107,7 +107,7 @@ class WeatherAlertsTest {
             assertTrue(forecastAlerts(settings, forecast, now).isEmpty())
             assertEquals(notifyAt, nextRainAlertTime(settings, forecast, now))
             assertTrue(forecastAlerts(settings, forecast, notifyAt - 1).isEmpty())
-            assertEquals(ForecastAlert(WeatherAlertCategory.RAIN, validAt),
+            assertEquals(ForecastAlert(WeatherAlertCategory.RAIN, validAt, precipitationHour = forecast.hourly.single()),
                 forecastAlerts(settings, forecast, notifyAt).single())
             assertEquals(validAt, forecastAlerts(settings, forecast, validAt).single().validAtEpochMillis)
             assertTrue(forecastAlerts(settings, forecast, validAt + 1).isEmpty())
@@ -224,7 +224,7 @@ class WeatherAlertsTest {
             val wind = ForecastAlert(WeatherAlertCategory.WIND, validAt, 60.0)
             assertEquals(notifyAt, nextRainAlertTime(allEnabled, data, fetched))
             assertEquals(listOf(wind), forecastAlerts(allEnabled, data, notifyAt - 1))
-            assertEquals(listOf(wind, ForecastAlert(WeatherAlertCategory.RAIN, validAt)),
+            assertEquals(listOf(wind, ForecastAlert(WeatherAlertCategory.RAIN, validAt, precipitationHour = data.hourly.last())),
                 forecastAlerts(allEnabled, data, notifyAt))
         }
     }

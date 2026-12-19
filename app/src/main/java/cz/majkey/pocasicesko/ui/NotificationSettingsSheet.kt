@@ -56,12 +56,12 @@ import cz.majkey.pocasicesko.locale.AppLocale
 import cz.majkey.pocasicesko.notification.WeatherAlertCategory
 import cz.majkey.pocasicesko.notification.WeatherAlertSettings
 import cz.majkey.pocasicesko.notification.BRIEFING_TIME
+import cz.majkey.pocasicesko.notification.notificationClock
 import cz.majkey.pocasicesko.notification.temperatureDropText
 import cz.majkey.pocasicesko.units.MeasurementSystem
 import cz.majkey.pocasicesko.units.WeatherUnitFormatter
 import kotlin.math.roundToInt
 import java.time.LocalTime
-import java.time.format.DateTimeFormatter
 
 enum class NotificationSettingsSection(val title: Int) {
     GENERAL(R.string.notifications),
@@ -98,8 +98,7 @@ fun NotificationSettingsSheet(
 ) {
     val context = LocalContext.current
     val units = WeatherUnitFormatter(measurementSystem, AppLocale.locale(context))
-    val timeText = briefingTime.format(DateTimeFormatter.ofPattern(
-        if (DateFormat.is24HourFormat(context)) "HH:mm" else "h:mm a", AppLocale.locale(context)))
+    val timeText = briefingTime.format(notificationClock(AppLocale.locale(context), DateFormat.is24HourFormat(context)))
     val current = settings.normalized()
     val temperatureCategories = listOf(WeatherAlertCategory.COLD, WeatherAlertCategory.DROP, WeatherAlertCategory.HEAT)
     val enabledTemperatureCategories = temperatureCategories.filter(current::isEnabled)

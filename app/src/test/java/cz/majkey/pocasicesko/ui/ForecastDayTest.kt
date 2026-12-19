@@ -105,6 +105,33 @@ class ForecastDayTest {
     }
 
     @Test
+    fun dayHighlightsStrongWindOrAPeakGustWithoutConfusingTheTwo() {
+        fun highlight(speed: Double, gust: Double?) = dailyWindHighlight(
+            day("2026-12-19").copy(windSpeedMax = speed, windGustsMax = gust),
+        )
+        assertEquals(null, highlight(16.0, null))
+        assertEquals(null, highlight(29.9, 49.9))
+        assertEquals(DailyWindHighlight.WIND, highlight(30.0, null))
+        assertEquals(DailyWindHighlight.GUSTS, highlight(37.0, 49.0))
+        assertEquals(DailyWindHighlight.GUSTS, highlight(20.0, 50.0))
+        assertEquals(DailyWindHighlight.GUSTS, highlight(42.0, 73.0))
+        assertEquals(DailyWindHighlight.WIND, highlight(67.0, 51.0))
+        assertEquals(DailyWindHighlight.WIND, highlight(67.0, 67.0))
+    }
+
+    @Test
+    fun invalidWindValuesNeitherHideValidGustsNorCreateHighlights() {
+        val day = day("2026-12-19")
+        for (invalid in listOf(-1.0, Double.NaN, Double.POSITIVE_INFINITY, 999.0)) {
+            assertEquals(null, dailyWindHighlight(day.copy(windSpeedMax = invalid, windGustsMax = invalid)))
+            assertEquals(DailyWindHighlight.GUSTS,
+                dailyWindHighlight(day.copy(windSpeedMax = invalid, windGustsMax = 66.0)))
+            assertEquals(DailyWindHighlight.WIND,
+                dailyWindHighlight(day.copy(windSpeedMax = 45.0, windGustsMax = invalid)))
+        }
+    }
+
+    @Test
     fun dailyRowsUsePlainWeatherIconsWithoutTargets() {
         val source = File(
             System.getProperty("user.dir"),

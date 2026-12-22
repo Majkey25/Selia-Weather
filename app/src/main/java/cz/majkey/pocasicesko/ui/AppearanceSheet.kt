@@ -30,13 +30,11 @@ import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.ModalBottomSheetProperties
 import androidx.compose.material3.Slider
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
-import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -73,10 +71,8 @@ fun AppearanceSheet(selectedAppearance: AppearanceConfig, onAppearance: (Appeara
         if (customAppearanceReadable(draft)) previewDraft = draft
     }
     val selectedDark = selectedAppearance.isDark(isSystemInDarkTheme())
-    ModalBottomSheet(onDismissRequest = onDismiss, containerColor = MaterialTheme.colorScheme.surface,
-        contentColor = MaterialTheme.colorScheme.onSurface, sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
+    WeatherSheet(onDismissRequest = onDismiss,
         properties = ModalBottomSheetProperties(shouldDismissOnBackPress = !customOpen)) {
-        SheetSystemBars()
         BackHandler(customOpen) { customOpen = false }
         SheetHeader(stringResource(if (customOpen) R.string.appearance_custom else R.string.appearance_title),
             onBack = { if (customOpen) customOpen = false else onDismiss() })

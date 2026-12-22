@@ -9,7 +9,6 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -51,7 +50,7 @@ internal fun ForecastConfidenceBadge(confidence: ForecastConfidence, units: Weat
     TextButton(onClick = { show = true }, modifier = Modifier.heightIn(min = 48.dp)) {
         ConfidenceRating(confidence.level, text = description, description = description)
     }
-    if (show) AlertDialog(onDismissRequest = { show = false },
+    if (show) WeatherDialog(onDismissRequest = { show = false },
         title = { Text(description) },
         text = {
             Column(Modifier.heightIn(max = LocalConfiguration.current.screenHeightDp.dp * 0.65f)

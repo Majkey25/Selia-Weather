@@ -4,17 +4,25 @@ import android.content.Context
 import android.content.res.Configuration
 import android.os.Build
 import androidx.compose.foundation.isSystemInDarkTheme
+import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.ColorScheme
+import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.ModalBottomSheet
+import androidx.compose.material3.ModalBottomSheetProperties
 import androidx.compose.material3.Shapes
+import androidx.compose.material3.SheetState
 import androidx.compose.material3.Typography
 import androidx.compose.material3.dynamicDarkColorScheme
 import androidx.compose.material3.dynamicLightColorScheme
+import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.staticCompositionLocalOf
+import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalView
@@ -22,6 +30,7 @@ import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.window.DialogProperties
 import androidx.compose.ui.window.DialogWindowProvider
 import androidx.core.view.WindowCompat
 import cz.majkey.pocasicesko.data.WeatherKind
@@ -32,8 +41,48 @@ internal val LocalWeatherAppearance = staticCompositionLocalOf {
     RenderedAppearance(palette, appearanceColors(palette, AppAppearance.WEATHER, true), true)
 }
 
+private val LocalTextScale = staticCompositionLocalOf { 1f }
+
+/** Sheets and dialogs open their own window, where Compose falls back to the system text size. */
 @Composable
-internal fun SheetSystemBars() {
+private fun WithTextScale(content: @Composable () -> Unit) {
+    val density = LocalDensity.current
+    CompositionLocalProvider(LocalDensity provides Density(density.density, density.fontScale * LocalTextScale.current), content = content)
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+internal fun WeatherSheet(
+    onDismissRequest: () -> Unit,
+    sheetState: SheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
+    properties: ModalBottomSheetProperties = ModalBottomSheetProperties(),
+    content: @Composable ColumnScope.() -> Unit,
+) {
+    ModalBottomSheet(onDismissRequest, sheetState = sheetState, properties = properties,
+        containerColor = MaterialTheme.colorScheme.surface, contentColor = MaterialTheme.colorScheme.onSurface) {
+        SheetSystemBars()
+        WithTextScale { content() }
+    }
+}
+
+@Composable
+internal fun WeatherDialog(
+    onDismissRequest: () -> Unit,
+    confirmButton: @Composable () -> Unit,
+    modifier: Modifier = Modifier,
+    dismissButton: (@Composable () -> Unit)? = null,
+    icon: (@Composable () -> Unit)? = null,
+    title: @Composable () -> Unit,
+    text: @Composable () -> Unit,
+    properties: DialogProperties = DialogProperties(),
+) {
+    AlertDialog(onDismissRequest, confirmButton = { WithTextScale(confirmButton) }, modifier = modifier,
+        dismissButton = dismissButton?.let { { WithTextScale(it) } }, icon = icon,
+        title = { WithTextScale(title) }, text = { WithTextScale(text) }, properties = properties)
+}
+
+@Composable
+private fun SheetSystemBars() {
     val view = LocalView.current
     val lightBars = MaterialTheme.colorScheme.onSurface.luminance() <= 0.5f
     SideEffect {
@@ -93,7 +142,7 @@ fun WeatherTheme(
             }
         }
     }
-    CompositionLocalProvider(LocalWeatherAppearance provides rendered,
+    CompositionLocalProvider(LocalWeatherAppearance provides rendered, LocalTextScale provides settings.textScale,
         LocalDensity provides Density(density.density, density.fontScale * settings.textScale)) {
         MaterialTheme(colorScheme = rendered.colors, typography = typography,
             shapes = Shapes(large = RoundedCornerShape(settings.cornerRadius.dp),

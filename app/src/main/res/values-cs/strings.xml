@@ -170,6 +170,7 @@
     <string name="enable_system_location">Zapněte systémovou polohu</string>
     <string name="favorite_limit">Byl dosažen limit oblíbených položek</string>
     <string name="server_error">Chyba serveru. Zkuste to později.</string>
+    <string name="service_unreachable">Nelze se spojit se zdrojem předpovědi. Zkontrolujte připojení k internetu.</string>
     <string name="settings">Nastavení</string>
     <string name="units">Jednotky</string>
     <string name="units_metric">Metrické</string>

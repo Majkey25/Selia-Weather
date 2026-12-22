@@ -152,6 +152,7 @@ class NotificationRecoveryTest {
             for (code in listOf(66, 95)) {
                 if (follow && code == 95) {
                     location = location.copy(latitude = 50.0756)
+                    repository.beginFollowingLocation() // Stores the exact new coordinates.
                     repository.selectCurrentFix(DeviceLocationFix(location, System.currentTimeMillis(),
                         SystemClock.elapsedRealtimeNanos()), followDevice = true)
                 }
@@ -247,6 +248,7 @@ class NotificationRecoveryTest {
         val report = WeatherWarningsResult(WeatherWarningsStatus.AVAILABLE, listOf(warning), checkedAt, "ČHMÚ", warning.webUrl)
 
         fun publish(location: CzechLocation, result: WeatherWarningsResult) {
+            repository.beginFollowingLocation() // Stores the exact new coordinates.
             repository.selectCurrentFix(DeviceLocationFix(location, System.currentTimeMillis(),
                 SystemClock.elapsedRealtimeNanos()), followDevice = true)
             OfficialWarningNotifications.publish(context, location, result)

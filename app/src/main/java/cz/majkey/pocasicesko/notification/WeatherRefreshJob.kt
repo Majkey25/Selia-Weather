@@ -9,6 +9,8 @@ import android.content.ComponentName
 import android.content.Context
 import android.util.Log
 import cz.majkey.pocasicesko.data.CzechLocation
+import cz.majkey.pocasicesko.data.DeviceLocationException
+import cz.majkey.pocasicesko.data.LocationPermissionException
 import cz.majkey.pocasicesko.data.WeatherRepository
 import cz.majkey.pocasicesko.data.WeatherWarningsRepository
 import cz.majkey.pocasicesko.locale.AppLocale
@@ -37,7 +39,8 @@ internal object WeatherRefreshScheduler {
         val result = scheduler.schedule(
             JobInfo.Builder(JOB_ID, ComponentName(context, WeatherRefreshJob::class.java))
                 .setRequiredNetworkType(JobInfo.NETWORK_TYPE_ANY)
-                .setBackoffCriteria(TimeUnit.MINUTES.toMillis(15), JobInfo.BACKOFF_POLICY_EXPONENTIAL)
+                // Doubling the wait after an outage could leave widgets stale for five hours.
+                .setBackoffCriteria(TimeUnit.MINUTES.toMillis(15), JobInfo.BACKOFF_POLICY_LINEAR)
                 .setPersisted(true)
                 .build(),
         )
@@ -98,7 +101,17 @@ open class WeatherRefreshJob : JobService() {
             var resolvedLocation: CzechLocation? = null
             try {
                 if (!hasWidgets && !WeatherAlertSettings.load(this).backgroundAlertsAllowed) return@submit
-                val location = runBlocking { repository.refreshFollowedLocation(requireBackgroundPermission = true) }
+                val location = try {
+                    runBlocking { repository.refreshFollowedLocation(requireBackgroundPermission = true) }
+                } catch (failure: DeviceLocationException) {
+                    // A widget names its place, so it can still get a current forecast for the last known one.
+                    if (hasWidgets && params.jobId != WeatherAlertScheduler.JOB_ID) {
+                        repository.fetchForecastBlocking(repository.lastLocation())
+                    }
+                    // Only the user can restore the permission. The next widget update tries again.
+                    if (failure is LocationPermissionException) return@submit
+                    throw failure
+                }
                 resolvedLocation = location
                 if (checkForecast) {
                     val cached = repository.cachedForecast(location)
@@ -138,7 +151,10 @@ open class WeatherRefreshJob : JobService() {
                         if (run == generation && !Thread.currentThread().isInterrupted) Log.w("WeatherWarnings", "Warning check failed", error)
                     }
                 }
-                if (run == generation && !Thread.currentThread().isInterrupted) jobFinished(params, retry)
+                // The alert job repeats every 15 minutes. A failure delay would first rush it, then pause it for hours.
+                if (run == generation && !Thread.currentThread().isInterrupted) {
+                    jobFinished(params, retry && params.jobId != WeatherAlertScheduler.JOB_ID)
+                }
             }
         }
         return true

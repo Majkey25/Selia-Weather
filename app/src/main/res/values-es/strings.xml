@@ -170,6 +170,7 @@
     <string name="enable_system_location">Activar ubicación del sistema</string>
     <string name="favorite_limit">Se alcanzó el límite de favoritos</string>
     <string name="server_error">Error del servidor. Inténtelo más tarde.</string>
+    <string name="service_unreachable">No se puede conectar con el servicio meteorológico. Compruebe su conexión a internet.</string>
     <string name="settings">Ajustes</string>
     <string name="units">Unidades</string>
     <string name="units_metric">Métricas</string>

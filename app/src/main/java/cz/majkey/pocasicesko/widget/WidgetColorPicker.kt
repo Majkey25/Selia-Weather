@@ -14,7 +14,6 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
@@ -37,6 +36,7 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.DialogProperties
 import cz.majkey.pocasicesko.R
+import cz.majkey.pocasicesko.ui.WeatherDialog
 import java.util.Locale
 import kotlin.math.roundToInt
 
@@ -80,7 +80,7 @@ private fun WidgetColorDialog(value: String, label: String, opaqueOnly: Boolean,
     LaunchedEffect(draft) { if (isWidgetColor(draft)) lastColor = draft }
     val preview = widgetHexOrNull(draft) ?: lastColor
     val argb = requireNotNull(widgetArgbOrNull(preview))
-    AlertDialog(
+    WeatherDialog(
         onDismissRequest = onDismiss,
         modifier = Modifier.safeDrawingPadding(),
         properties = DialogProperties(decorFitsSystemWindows = false),

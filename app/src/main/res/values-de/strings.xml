@@ -170,6 +170,7 @@
     <string name="enable_system_location">Systemstandort aktivieren</string>
     <string name="favorite_limit">Favoritenlimit erreicht</string>
     <string name="server_error">Serverfehler. Später erneut versuchen.</string>
+    <string name="service_unreachable">Der Wetterdienst ist nicht erreichbar. Prüfen Sie Ihre Internetverbindung.</string>
     <string name="settings">Einstellungen</string>
     <string name="units">Einheiten</string>
     <string name="units_metric">Metrisch</string>

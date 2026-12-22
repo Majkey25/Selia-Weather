@@ -54,7 +54,6 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
-import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -1041,13 +1040,7 @@ internal fun DayDetailSheet(
         initialPage = initialPage.coerceIn(days.indices),
         pageCount = { days.size },
     )
-    ModalBottomSheet(
-        onDismissRequest = onDismiss,
-        containerColor = MaterialTheme.colorScheme.surface,
-        contentColor = MaterialTheme.colorScheme.onSurface,
-        sheetState = sheetState,
-    ) {
-        SheetSystemBars()
+    WeatherSheet(onDismissRequest = onDismiss, sheetState = sheetState) {
         Column(Modifier.fillMaxWidth().fillMaxHeight()) {
             SheetHeader(
                 title = dayForPage(days, pagerState.currentPage)?.let { formatFullDay(it.date, locale) }

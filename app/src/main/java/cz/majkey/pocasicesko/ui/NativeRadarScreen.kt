@@ -102,9 +102,12 @@ internal fun NativeRadarScreen(
     val defaultSpeeds = remember { (RadarForecastRange.entries.dropLast(1).map { it.defaultSpeed } +
         10 + RadarForecastRange.NOWCAST.defaultSpeed).toIntArray() }
     var speeds by rememberSaveable { mutableStateOf(defaultSpeeds.copyOf()) }
-    var camera by remember(location.latitude, location.longitude) {
-        mutableStateOf(CameraPosition.Builder().target(LatLng(location.latitude, location.longitude))
-            .zoom(location.radarHomeZoom()).build())
+    // The key keeps a saved view with its own place.
+    var camera by key(location.latitude, location.longitude) {
+        rememberSaveable {
+            mutableStateOf(CameraPosition.Builder().target(LatLng(location.latitude, location.longitude))
+                .zoom(location.radarHomeZoom()).build())
+        }
     }
     var viewport by remember(location.latitude, location.longitude) {
         val latitude = location.latitude.coerceIn(-82.0, 82.0)
@@ -207,8 +210,13 @@ internal fun NativeRadarScreen(
         delay(15_000)
         if (!ready && !renderer.closed) failed = true
     }
-    DisposableEffect(renderer, ready) {
+    // A new place gets new view state, so the listener must be registered again to write into it.
+    DisposableEffect(renderer, ready, location.latitude, location.longitude) {
         val map = renderer.map
+        if (ready && map != null) {
+            val target = CameraPosition.Builder(map.cameraPosition).target(camera.target).zoom(camera.zoom).build()
+            map.moveCamera(CameraUpdateFactory.newCameraPosition(target))
+        }
         val coordinates = DoubleArray(4)
         val idle = MapLibreMap.OnCameraIdleListener {
             if (!renderer.closed && map != null && renderer.view.width > 0 && renderer.view.height > 0) {
@@ -242,13 +250,6 @@ internal fun NativeRadarScreen(
         onDispose {
             map?.removeOnCameraIdleListener(idle)
             renderer.view.removeOnLayoutChangeListener(resized)
-        }
-    }
-    LaunchedEffect(location.latitude, location.longitude) {
-        renderer.map?.let { map ->
-            val target = CameraPosition.Builder(map.cameraPosition)
-                .target(LatLng(location.latitude, location.longitude)).zoom(location.radarHomeZoom()).build()
-            map.moveCamera(CameraUpdateFactory.newCameraPosition(target))
         }
     }
     LaunchedEffect(location.latitude, location.longitude, ready, renderer) {
@@ -521,7 +522,7 @@ internal fun NativeRadarScreen(
             zone = zone,
             playing = playing,
             ready = ready,
-            loading = loading || frameLoading,
+            loading = visible && (loading || frameLoading),
             failed = failed,
             onPlayPause = {
                 if (!playing) skippedFrames = false
@@ -578,8 +579,7 @@ internal fun NativeRadarScreen(
             skippedFrames = skippedFrames,
         )
     }
-    if (showDetails) ModalBottomSheet(onDismissRequest = { showDetails = false }) {
-        SheetSystemBars()
+    if (showDetails) WeatherSheet(onDismissRequest = { showDetails = false }, sheetState = rememberModalBottomSheetState()) {
         val links = LocalUriHandler.current
         Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(24.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp)) {

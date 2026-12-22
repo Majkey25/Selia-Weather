@@ -26,11 +26,9 @@ import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
-import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -106,13 +104,7 @@ internal fun WeatherWarningsSheet(
     val formatter = remember(locale, zone) { DateTimeFormatter.ofPattern("d MMM, HH:mm z", locale).withZone(zone) }
     val refreshLabel = stringResource(if (refreshing) R.string.warnings_loading else R.string.warnings_refresh)
     val warnings = result?.takeIf { it.status == WeatherWarningsStatus.AVAILABLE }?.warnings.orEmpty()
-    ModalBottomSheet(
-        onDismissRequest = onDismiss,
-        containerColor = MaterialTheme.colorScheme.surface,
-        contentColor = MaterialTheme.colorScheme.onSurface,
-        sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
-    ) {
-        SheetSystemBars()
+    WeatherSheet(onDismissRequest = onDismiss) {
         Column(Modifier.fillMaxWidth().fillMaxHeight().navigationBarsPadding()) {
             SheetHeader(stringResource(R.string.warnings_title), onBack = onDismiss, subtitle = location.name)
             LazyColumn(

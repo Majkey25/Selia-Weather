@@ -1,5 +1,18 @@
 # Changelog
 
+## [0.7.47] - 2026-12-22
+
+- Load the radar again after you choose another place. Since 0.7.43, the map moved to the new place but stayed empty.
+- Show a more accurate current temperature in hills and mountains. Stations more than 200 m higher or lower no longer replace the local value.
+- Rate forecast confidence without letting one or two outlying models or a single uncertain hour mark the whole day as Low. High keeps its strict conditions.
+- Keep the forecast, open details and radar view when your followed location shifts by less than 1 km.
+- Save about 1.5 MB on each check for Czech weather warnings, which runs every 15 minutes. The app no longer downloads an unchanged warning file again.
+- Open notifications and widgets in the running app instead of stacking another copy of it.
+- Check for alerts every 15 minutes again after an outage, and keep widgets current when background location is off.
+- Apply the text size setting to sheets and dialogs. Draw the Moon with the correct side lit. Keep the radar view and the search text when you rotate the phone.
+- Explain when the forecast source cannot be reached. Stop loading animations that ran on hidden pages.
+- Halve the GitHub download to 24 MB. It now supports ARM phones and tablets; devices with Intel or AMD processors can use Google Play.
+
 ## [0.7.46] - 2026-12-19
 
 - See strong winds and peak gusts in the daily forecast without opening the day. Rain, snow and storm information stays visible.

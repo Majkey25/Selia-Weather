@@ -45,6 +45,7 @@ import java.time.Instant
 import java.time.ZoneOffset
 import java.time.temporal.ChronoUnit
 import java.util.concurrent.CompletableFuture
+import java.util.concurrent.ConcurrentLinkedQueue
 import java.util.concurrent.atomic.AtomicBoolean
 import kotlinx.coroutines.CompletableDeferred
 import org.junit.Assert.assertFalse
@@ -64,11 +65,9 @@ import org.maplibre.android.style.sources.ImageSource
 class NativeRadarTest {
     @get:Rule val compose = createAndroidComposeRule<ComponentActivity>()
 
-    @Test fun dayPlaybackContinuesPastAnUnavailableImageAndCanSeekToItAfterRecovery() {
-        val now = Instant.now()
+    /** Serves an hourly worldwide forecast without a network. [onImage] sees every full image request. */
+    private fun hourlyForecast(now: Instant, onImage: (String) -> Unit): NativeRadarData {
         val run = Instant.ofEpochSecond(now.epochSecond / 43_200 * 43_200)
-        val start = now.truncatedTo(ChronoUnit.HOURS).plusSeconds(3600)
-        val missing = start.plusSeconds(7200)
         val source = NativeRadarSource.GDPS_HOURLY
         val times = (1..72).joinToString(",") { run.plusSeconds(it * 3600L).toString() }
         val metadata = """
@@ -92,15 +91,42 @@ class NativeRadarTest {
         }
         val probe = png(1)
         val image = png(16)
-        val available = AtomicBoolean(false)
-        val provider = NativeRadarData { url, _ ->
+        return NativeRadarData { url, _ ->
             val query = URLDecoder.decode(url, "UTF-8")
             when {
                 "request=GetCapabilities" in query -> metadata
                 "width=1&height=1&" in query -> probe
-                "time=$missing&" in query && !available.get() -> throw IOException("Test image unavailable.")
-                else -> image
+                else -> image.also { onImage(query) }
             }
+        }
+    }
+
+    @Test fun choosingAnotherPlaceLoadsItsRadar() {
+        val requests = ConcurrentLinkedQueue<String>()
+        val provider = hourlyForecast(Instant.now()) { requests += it }
+        val place = mutableStateOf(CzechLocation("Berlin", "", 52.52, 13.405, "DE"))
+        compose.setContent {
+            WeatherTheme(config = AppearanceConfig()) { NativeRadarScreen(place.value, provider = provider) }
+        }
+        fun shownTime() = compose.onNodeWithTag("radar-frame-time").fetchSemanticsNode()
+            .config[SemanticsProperties.Text].joinToString { it.text }
+        compose.waitUntil(20_000) { shownTime().contains("·") }
+        for (next in listOf(CzechLocation("Madrid", "", 40.4168, -3.7038, "ES"),
+            CzechLocation("New York", "", 40.7128, -74.006, "US"))) {
+            requests.clear()
+            compose.runOnIdle { place.value = next }
+            compose.waitUntil(20_000) { requests.isNotEmpty() && shownTime().contains("·") }
+            compose.onNodeWithTag("radar-play").assertIsEnabled()
+        }
+    }
+
+    @Test fun dayPlaybackContinuesPastAnUnavailableImageAndCanSeekToItAfterRecovery() {
+        val now = Instant.now()
+        val start = now.truncatedTo(ChronoUnit.HOURS).plusSeconds(3600)
+        val missing = start.plusSeconds(7200)
+        val available = AtomicBoolean(false)
+        val provider = hourlyForecast(now) { query ->
+            if ("time=$missing&" in query && !available.get()) throw IOException("Test image unavailable.")
         }
         val context = compose.activity
         compose.setContent {

@@ -32,7 +32,6 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.ListItem
 import androidx.compose.material3.ListItemDefaults
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.ModalBottomSheetProperties
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Text
@@ -100,14 +99,11 @@ fun SettingsSheet(
     var page by rememberSaveable { mutableStateOf(SettingsPage.ROOT) }
     val rootListState = rememberLazyListState()
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
-    ModalBottomSheet(
+    WeatherSheet(
         onDismissRequest = onDismiss,
-        containerColor = MaterialTheme.colorScheme.surface,
-        contentColor = MaterialTheme.colorScheme.onSurface,
         sheetState = sheetState,
         properties = ModalBottomSheetProperties(shouldDismissOnBackPress = page == SettingsPage.ROOT),
     ) {
-        SheetSystemBars()
         BackHandler(enabled = page != SettingsPage.ROOT) { page = SettingsPage.ROOT }
         SheetHeader(stringResource(page.title), onBack = {
             if (page == SettingsPage.ROOT) onDismiss() else page = SettingsPage.ROOT

@@ -100,13 +100,16 @@ class WeatherRepository(context: Context) {
                 throw CancellationException("Selected location changed during device lookup")
             }
             if (!fix.isFresh()) throw LocationTimeoutException()
+            val language = AppLocale.languageTag(appContext)
             val stayed = followDevice && locationMode() == LocationMode.FOLLOW_DEVICE &&
+                preferences.getString(KEY_DEVICE_LOCATION_LANGUAGE, language) == language &&
                 lastDeviceLocationTimeMillis() != null && lastLocation().stillDescribes(fix.location)
             preferences.edit {
                 // Position drift must not discard the forecast, an open day or the radar view.
                 if (!stayed) putLocation(fix.location)
                 putString(KEY_LOCATION_MODE, if (followDevice) LocationMode.FOLLOW_DEVICE.name else LocationMode.FIXED.name)
                 putLong(KEY_LOCATION_REVISION, preferences.getLong(KEY_LOCATION_REVISION, 0) + 1)
+                putString(KEY_DEVICE_LOCATION_LANGUAGE, language)
                 putLong(KEY_DEVICE_LOCATION_TIME, fix.updatedAtEpochMillis)
                 putLong(KEY_DEVICE_LOCATION_ELAPSED_NANOS, fix.elapsedRealtimeNanos)
                 putInt(KEY_DEVICE_LOCATION_BOOT_COUNT, bootCount())
@@ -561,6 +564,7 @@ class WeatherRepository(context: Context) {
         private const val KEY_LOCATION_MODE = "location_mode"
         private const val KEY_LOCATION_REVISION = "location_revision"
         private const val KEY_DEVICE_LOCATION_TIME = "device_location_time"
+        private const val KEY_DEVICE_LOCATION_LANGUAGE = "device_location_language"
         private const val KEY_DEVICE_LOCATION_ELAPSED_NANOS = "device_location_elapsed_nanos"
         private const val KEY_DEVICE_LOCATION_BOOT_COUNT = "device_location_boot_count"
         private const val KEY_CACHE_JSON = "cache_json"

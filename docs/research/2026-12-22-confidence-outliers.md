@@ -12,7 +12,7 @@ High only when every compared hour is High. The conditions for High, the numeric
 The rating compared the highest and lowest model. That range can only widen as models are added.
 With nine or ten models, one outlier marked an hour as Low. One Low hour then marked the whole day as Low.
 On live data for Prague, Berlin, London, Madrid and New York on 22 December 2026, 39 of 40 days were Low
-and one was not rated. After the change, 26 are Low, 13 are Medium and one is not rated.
+and one was not rated. After the change, 29 are Low, 10 are Medium and one is not rated.
 
 ## Test
 

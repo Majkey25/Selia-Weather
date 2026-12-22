@@ -522,7 +522,7 @@ internal fun NativeRadarScreen(
             zone = zone,
             playing = playing,
             ready = ready,
-            loading = visible && (loading || frameLoading),
+            loading = loading || frameLoading,
             failed = failed,
             onPlayPause = {
                 if (!playing) skippedFrames = false
@@ -577,6 +577,7 @@ internal fun NativeRadarScreen(
             smoothed = estimating,
             offerNowcast = czechRadar && !showClouds,
             skippedFrames = skippedFrames,
+            visible = visible,
         )
     }
     if (showDetails) WeatherSheet(onDismissRequest = { showDetails = false }, sheetState = rememberModalBottomSheetState()) {

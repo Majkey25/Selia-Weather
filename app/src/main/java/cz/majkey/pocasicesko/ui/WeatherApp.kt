@@ -1035,7 +1035,8 @@ internal fun LocationSearchSheet(
                 val follow = pendingFollow
                 val fix = deviceLocationRepository.currentFix()
                 repository.selectCurrentFix(fix, followDevice = follow, expectedSelectionRevision = selectionRevision)
-                if (follow) onFollow(fix.location) else onSelect(fix.location)
+                // Following can keep the stored place when the fix is nearby.
+                if (follow) onFollow(repository.lastLocation()) else onSelect(fix.location)
             } catch (failure: Exception) {
                 if (failure is CancellationException) throw failure
                 error = locationError(failure)

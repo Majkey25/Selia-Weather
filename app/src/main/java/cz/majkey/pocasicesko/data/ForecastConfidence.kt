@@ -174,9 +174,9 @@ internal fun hourlyForecastConfidence(
     val temperatureRange = inputs?.map { it.temperatureCelsius }?.centralRange()?.width ?: evidence.temperatureRangeCelsius
     val windRange = inputs?.centralWindRange() ?: evidence.windRangeKmh
     val cloudRange = inputs?.map { it.cloudCoverPercent }?.centralRange()?.width ?: evidence.cloudRangePercent
-    val rainfall = rain.modelInputs.takeIf { it.isNotEmpty() }?.map { it.precipitationMm }?.centralRange()
-        ?: rain.minimumPrecipitationMm..rain.maximumPrecipitationMm
-    val rainfallConflict = rainfall.width > maxOf(1.0, rainfall.endInclusive * 0.5)
+    fun amountsConflict(range: ClosedFloatingPointRange<Double>) = range.width > maxOf(1.0, range.endInclusive * 0.5)
+    val fullRainfall = rain.minimumPrecipitationMm..rain.maximumPrecipitationMm
+    val rainfall = rain.modelInputs.takeIf { it.isNotEmpty() }?.map { it.precipitationMm }?.centralRange() ?: fullRainfall
     // Adjacent sky codes can split at a cloud threshold despite a tight continuous spread.
     val skyAgreement = paired?.all { it.first in SKY_CONDITION_KINDS } ?: (evidence.allSkyConditions == true)
     val disagreements = buildList {
@@ -185,7 +185,7 @@ internal fun hourlyForecastConfidence(
         if (cloudRange > 60) add(ForecastDisagreement.CLOUDS)
         if (compareConditions && conditionShare < 0.6 && !skyAgreement) add(ForecastDisagreement.CONDITIONS)
         if (!wetConsensus && !dryConsensus) add(ForecastDisagreement.RAIN_OCCURRENCE)
-        if (rainfallConflict) add(ForecastDisagreement.RAIN_AMOUNT)
+        if (amountsConflict(rainfall)) add(ForecastDisagreement.RAIN_AMOUNT)
         if (strongMismatch) add(ForecastDisagreement.DISPLAYED_CONDITION)
         if (occurrenceMismatch) add(ForecastDisagreement.DISPLAYED_PRECIPITATION_OCCURRENCE)
         else if (wetMismatch) add(ForecastDisagreement.DISPLAYED_PRECIPITATION)
@@ -193,7 +193,8 @@ internal fun hourlyForecastConfidence(
     val conflicting = disagreements.isNotEmpty()
     // High still needs every model: the wider rule did not make High hours more accurate than Medium ones.
     val agreeing = count >= 5 && evidence.temperatureRangeCelsius <= 2 && evidence.windRangeKmh <= 10 &&
-        evidence.cloudRangePercent <= 25 && (conditionShare >= 0.8 || skyAgreement) && (wetConsensus || dryConsensus)
+        evidence.cloudRangePercent <= 25 && (conditionShare >= 0.8 || skyAgreement) && (wetConsensus || dryConsensus) &&
+        !amountsConflict(fullRainfall)
     val (level, reason) = when {
         fetchedAgeMillis > Duration.ofHours(12).toMillis() -> ConfidenceLevel.LOW to ConfidenceReason.FETCH_AGE
         lead > 168 -> ConfidenceLevel.LOW to ConfidenceReason.LONG_RANGE

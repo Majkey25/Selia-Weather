@@ -377,6 +377,18 @@ class ForecastConfidenceTest {
     }
 
     @Test
+    fun oneVeryWetModelStillRulesOutHigh() {
+        fun rating(wettest: Double): ConfidenceLevel {
+            val inputs = List(10) { HourlyModelInput("model_$it", 20.0, 10.0, 180.0, 0.0, 0, if (it == 0) wettest else 0.0) }
+            val rain = HourlyModelAgreement(10, 0.0, 0.0, 0.0, 10, if (wettest > 0) 1 else 0, 0.0, wettest, WeatherKind.CLEAR, true, inputs)
+            val sky = hour().copy(modelAgreement = rain)
+            return hourlyForecastConfidence(sky, sky.copy(time = "2026-10-07T14:00"), now, 0).level
+        }
+        assertEquals(ConfidenceLevel.HIGH, rating(0.0))
+        assertEquals(ConfidenceLevel.MODERATE, rating(5.0))
+    }
+
+    @Test
     fun mostlyUncertainDayIsLowAndAnyUncertainHourRulesOutHigh() {
         val start = LocalDateTime.parse("2026-10-08T00:00")
         fun day(lowCount: Int): ForecastConfidence {

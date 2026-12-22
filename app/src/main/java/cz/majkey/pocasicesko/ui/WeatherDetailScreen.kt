@@ -584,16 +584,16 @@ private fun HistoryDateRangeDialog(
     DatePickerDialog(
         onDismissRequest = onDismiss,
         confirmButton = {
-            TextButton(onClick = { selected?.let(onConfirm) }, enabled = selected != null) {
+            WithTextScale { TextButton(onClick = { selected?.let(onConfirm) }, enabled = selected != null) {
                 Text(stringResource(android.R.string.ok))
-            }
+            } }
         },
-        dismissButton = { TextButton(onClick = onDismiss) { Text(stringResource(android.R.string.cancel)) } },
+        dismissButton = { WithTextScale { TextButton(onClick = onDismiss) { Text(stringResource(android.R.string.cancel)) } } },
     ) {
         DateRangePicker(
             state = picker,
             modifier = Modifier.heightIn(max = LocalConfiguration.current.screenHeightDp.dp * 0.72f),
-            title = { Text(stringResource(R.string.history_custom_period), Modifier.padding(24.dp)) },
+            title = { WithTextScale { Text(stringResource(R.string.history_custom_period), Modifier.padding(24.dp)) } },
         )
     }
 }

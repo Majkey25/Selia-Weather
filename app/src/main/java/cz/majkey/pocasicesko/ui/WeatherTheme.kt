@@ -43,9 +43,9 @@ internal val LocalWeatherAppearance = staticCompositionLocalOf {
 
 private val LocalTextScale = staticCompositionLocalOf { 1f }
 
-/** Sheets and dialogs open their own window, where Compose falls back to the system text size. */
+/** Sheets, dialogs and menus open their own window, where Compose falls back to the system text size. */
 @Composable
-private fun WithTextScale(content: @Composable () -> Unit) {
+internal fun WithTextScale(content: @Composable () -> Unit) {
     val density = LocalDensity.current
     CompositionLocalProvider(LocalDensity provides Density(density.density, density.fontScale * LocalTextScale.current), content = content)
 }

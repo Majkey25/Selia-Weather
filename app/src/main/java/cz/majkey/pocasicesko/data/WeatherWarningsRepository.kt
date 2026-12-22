@@ -18,7 +18,6 @@ import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
-import org.xml.sax.SAXException
 
 class WeatherWarningsRepository internal constructor(
     private val orpMapping: Map<Int, String>,
@@ -61,6 +60,7 @@ class WeatherWarningsRepository internal constructor(
                         else -> "https://severeweather.wmo.int/sources.html"
                     },
                 )
+            var received = false
             try {
                 require(location.latitude.isFinite() && location.latitude in -90.0..90.0 &&
                     location.longitude.isFinite() && location.longitude in -180.0..180.0)
@@ -76,15 +76,16 @@ class WeatherWarningsRepository internal constructor(
                 val feed = cachedFeed?.takeIf { it.url == url && it.checkedAt.isFreshAt(now, FEED_CACHE_SECONDS) }
                     ?: CachedFeed(url, if (orp == null || savedFeed == null) fetchText(url) else savedFeed.fetch(url), now)
                         .also { cachedFeed = it }
+                received = true
                 currentCoroutineContext().ensureActive()
                 val warnings = if (orp != null) parseChmiWarnings(feed.text, orp, language, now) else parseNwsWarnings(feed.text, now)
                 result(WeatherWarningsStatus.AVAILABLE, warnings, feed.checkedAt)
             } catch (error: CancellationException) {
                 throw error
-            } catch (error: Exception) {
+            } catch (_: Exception) {
                 cachedFeed = null
-                // A damaged copy would otherwise be reused until the feed changes.
-                if (error is SAXException) savedFeed?.discard()
+                // An unreadable copy would otherwise be reused until the feed changes.
+                if (received) savedFeed?.discard()
                 result(WeatherWarningsStatus.UNAVAILABLE)
             }
         }

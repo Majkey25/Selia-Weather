@@ -160,6 +160,7 @@ internal fun RadarPlaybackPanel(
     smoothed: Boolean = false,
     offerNowcast: Boolean = false,
     skippedFrames: Boolean = false,
+    visible: Boolean = true,
 ) {
     val colors = MaterialTheme.colorScheme
     val locale = LocalConfiguration.current.locales[0]
@@ -178,7 +179,8 @@ internal fun RadarPlaybackPanel(
     }
     // The caller's loading flag drops between its load phases; the selection the map has not drawn yet does not.
     val pending = frames.getOrNull(frameIndex)?.let { it.validTime != shownTime } == true
-    val waiting = !failed && (loading || !ready || pending)
+    // A hidden page must not keep an animation running.
+    val waiting = visible && !failed && (loading || !ready || pending)
     Surface(modifier, shape = RoundedCornerShape(24.dp), color = colors.surface,
         border = BorderStroke(1.dp, colors.outlineVariant)) {
         Column(Modifier.verticalScroll(rememberScrollState()).padding(horizontal = 12.dp, vertical = 8.dp)) {
@@ -482,7 +484,7 @@ private fun RadarSpeedMenu(mode: NativeRadarMode, range: RadarForecastRange, spe
             Text(value)
             Icon(Icons.Rounded.ArrowDropDown, contentDescription = null, modifier = Modifier.size(18.dp))
         }
-        DropdownMenu(expanded = expanded, onDismissRequest = { expanded = false }) {
+        DropdownMenu(expanded = expanded, onDismissRequest = { expanded = false }) { WithTextScale {
             Text(label, Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
                 style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
             radarSpeedOptions(mode, range, speed).forEach { option ->
@@ -491,7 +493,7 @@ private fun RadarSpeedMenu(mode: NativeRadarMode, range: RadarForecastRange, spe
                     trailingIcon = if (option == speed) { { Icon(Icons.Rounded.Check, contentDescription = null) } } else null,
                     onClick = { expanded = false; onSpeed(option) })
             }
-        }
+        } }
     }
 }
 

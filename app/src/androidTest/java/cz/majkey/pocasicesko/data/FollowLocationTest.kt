@@ -141,6 +141,10 @@ class FollowLocationTest {
         val drifted = prague.copy(name = "Praha 2", latitude = prague.latitude + 0.003)
         assertEquals(prague, repository.refreshFollowedLocation { fix(drifted) })
         assertTrue("The drifted fix must still count as fresh", requireNotNull(repository.lastDeviceLocationTimeMillis()) > 1)
+        assertTrue(preferences.edit().putString("device_location_language", "xx").commit())
+        assertEquals("A new app language needs a newly resolved name", drifted, repository.refreshFollowedLocation { fix(drifted) })
+        repository.beginFollowingLocation()
+        repository.selectCurrentFix(fix(prague), followDevice = true)
         val moved = prague.copy(name = "Letňany", latitude = prague.latitude + 0.02)
         assertEquals(moved, repository.refreshFollowedLocation { fix(moved) })
 

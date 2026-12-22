@@ -108,14 +108,22 @@ class NativeRadarTest {
         compose.setContent {
             WeatherTheme(config = AppearanceConfig()) { NativeRadarScreen(place.value, provider = provider) }
         }
-        fun shownTime() = compose.onNodeWithTag("radar-frame-time").fetchSemanticsNode()
-            .config[SemanticsProperties.Text].joinToString { it.text }
-        compose.waitUntil(20_000) { shownTime().contains("·") }
+        val map = CompletableFuture<MapLibreMap>()
+        compose.runOnIdle {
+            descendants(compose.activity.window.decorView).filterIsInstance<MapView>().single().getMapAsync { map.complete(it) }
+        }
+        // The panel can keep the previous time while the map is empty, so check the layer itself.
+        fun rainIsDrawn() = map.isDone && compose.runOnIdle {
+            val style = map.join().style ?: return@runOnIdle false
+            style.sources.any { it is ImageSource && it.id.startsWith("weather-") &&
+                style.getLayerAs<RasterLayer>(it.id)?.visibility?.value == Property.VISIBLE }
+        }
+        compose.waitUntil(20_000) { rainIsDrawn() }
         for (next in listOf(CzechLocation("Madrid", "", 40.4168, -3.7038, "ES"),
             CzechLocation("New York", "", 40.7128, -74.006, "US"))) {
             requests.clear()
             compose.runOnIdle { place.value = next }
-            compose.waitUntil(20_000) { requests.isNotEmpty() && shownTime().contains("·") }
+            compose.waitUntil(20_000) { requests.isNotEmpty() && rainIsDrawn() }
             compose.onNodeWithTag("radar-play").assertIsEnabled()
         }
     }

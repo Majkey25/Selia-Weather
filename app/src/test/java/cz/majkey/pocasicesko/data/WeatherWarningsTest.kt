@@ -139,11 +139,13 @@ class WeatherWarningsTest {
             assertTrue(headlines().single() != first.single())
             assertEquals(2, downloads.size)
 
-            file.writeText("<alert")
-            file.setLastModified(version)
-            assertEquals(WeatherWarningsStatus.UNAVAILABLE, repository().fetch(brno, "cs", now).status)
-            assertEquals("A damaged copy must be downloaded again", 1, headlines().size)
-            assertEquals(3, downloads.size)
+            for ((index, damaged) in listOf("<alert", "<!DOCTYPE html><html/>").withIndex()) {
+                file.writeText(damaged)
+                file.setLastModified(version)
+                assertEquals(WeatherWarningsStatus.UNAVAILABLE, repository().fetch(brno, "cs", now).status)
+                assertEquals("A damaged copy must be downloaded again", 1, headlines().size)
+                assertEquals(3 + index, downloads.size)
+            }
         } finally {
             file.delete()
         }

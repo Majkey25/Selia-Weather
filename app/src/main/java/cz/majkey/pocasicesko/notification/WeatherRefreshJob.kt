@@ -10,7 +10,7 @@ import android.content.Context
 import android.util.Log
 import cz.majkey.pocasicesko.data.CzechLocation
 import cz.majkey.pocasicesko.data.DeviceLocationException
-import cz.majkey.pocasicesko.data.LocationPermissionException
+import cz.majkey.pocasicesko.data.LocationTimeoutException
 import cz.majkey.pocasicesko.data.WeatherRepository
 import cz.majkey.pocasicesko.data.WeatherWarningsRepository
 import cz.majkey.pocasicesko.locale.AppLocale
@@ -105,11 +105,10 @@ open class WeatherRefreshJob : JobService() {
                     runBlocking { repository.refreshFollowedLocation(requireBackgroundPermission = true) }
                 } catch (failure: DeviceLocationException) {
                     // A widget names its place, so it can still get a current forecast for the last known one.
-                    if (hasWidgets && params.jobId != WeatherAlertScheduler.JOB_ID) {
-                        repository.fetchForecastBlocking(repository.lastLocation())
-                    }
-                    // Only the user can restore the permission. The next widget update tries again.
-                    if (failure is LocationPermissionException) return@submit
+                    val refreshWidgets = hasWidgets && params.jobId != WeatherAlertScheduler.JOB_ID
+                    if (refreshWidgets) repository.fetchForecastBlocking(repository.lastLocation())
+                    // Only the user can restore location access. A pending retry would block the next widget update.
+                    if (failure !is LocationTimeoutException || refreshWidgets && briefingDay == null) return@submit
                     throw failure
                 }
                 resolvedLocation = location

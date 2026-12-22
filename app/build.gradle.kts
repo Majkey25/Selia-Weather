@@ -38,8 +38,8 @@ android {
         applicationId = "com.majkeylab.weatheraladin"
         minSdk = 29
         targetSdk = 36
-        versionCode = 92
-        versionName = "0.7.46"
+        versionCode = 93
+        versionName = "0.7.47"
 
         manifestPlaceholders["adMobAppId"] = adMobAppId ?: testAdMobAppId
         buildConfigField("boolean", "MONETIZATION_CONFIGURED", "false")
@@ -72,12 +72,20 @@ android {
                 getDefaultProguardFile("proguard-android-optimize.txt"),
                 "proguard-rules.pro",
             )
+            // Google Play sends each device only its own libraries. The GitHub APK holds them all,
+            // so it leaves out the x86 copies that emulators use.
+            if (distributionChannel == "github") ndk { abiFilters += listOf("arm64-v8a", "armeabi-v7a") }
         }
     }
 
     compileOptions {
         sourceCompatibility = JavaVersion.VERSION_17
         targetCompatibility = JavaVersion.VERSION_17
+    }
+
+    androidResources {
+        // Match res/xml/locales_config.xml. Libraries bring about 80 languages the app cannot show.
+        localeFilters += listOf("en", "cs", "de", "es", "fr")
     }
 
     buildFeatures {

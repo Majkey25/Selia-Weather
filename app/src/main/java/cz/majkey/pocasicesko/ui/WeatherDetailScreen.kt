@@ -1139,14 +1139,8 @@ internal fun precipitationOutlookResource(hourly: List<HourlyWeather>, currentTi
     else -> R.string.no_rain_next_24h
 }
 
-internal fun nextPrecipitationLabel(hour: HourlyWeather, locale: java.util.Locale): String? {
-    val accumulation = listOf(hour.precipitation, hour.rain, hour.showers, hour.snowfall)
-        .any { it != null && it.isFinite() && it > 0.0 }
-    if (accumulation || hour.precipitationProbability?.let { it > 0 } == true) return hourlyPrecipitationInterval(hour.time, locale)
-    return runCatching {
-        LocalDateTime.parse(hour.time).format(DateTimeFormatter.ofPattern("d MMM uuuu, HH:mm", locale))
-    }.getOrNull()
-}
+internal fun nextPrecipitationLabel(hour: HourlyWeather, locale: java.util.Locale): String? =
+    hourlyPrecipitationInterval(hour.time, locale)
 
 internal fun maximumPrecipitationProbability(hourly: List<HourlyWeather>, currentTime: String): Int? {
     val probabilities = detailUpcomingHours(hourly, currentTime).map { it.precipitationProbability ?: return null }

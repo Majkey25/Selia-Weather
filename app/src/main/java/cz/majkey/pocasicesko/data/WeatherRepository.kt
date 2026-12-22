@@ -19,10 +19,11 @@ import java.net.URL
 import java.nio.charset.StandardCharsets
 import java.time.Instant
 import java.time.LocalDateTime
+import java.time.YearMonth
 import java.time.ZoneId
-import java.time.temporal.ChronoUnit
 import java.util.Locale
 import java.util.concurrent.CancellationException
+import java.util.concurrent.atomic.AtomicLong
 import kotlin.math.roundToInt
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
@@ -113,7 +114,9 @@ class WeatherRepository(context: Context) {
         preferences.getLong(KEY_DEVICE_LOCATION_TIME, 0).takeIf { it > 0 }
 
     suspend fun refreshFollowedLocation(requireBackgroundPermission: Boolean = false): CzechLocation =
-        refreshFollowedLocation { DeviceLocationRepository(appContext).currentFix(requireBackgroundPermission) }
+        refreshFollowedLocation {
+            DeviceLocationRepository(appContext).currentFix(requireBackgroundPermission, preferNetwork = true)
+        }
 
     internal suspend fun refreshFollowedLocation(resolveFix: suspend () -> DeviceLocationFix): CzechLocation {
         val coroutine = currentCoroutineContext()
@@ -228,21 +231,33 @@ class WeatherRepository(context: Context) {
     suspend fun fetchForecast(
         location: CzechLocation,
         onProgress: (suspend (WeatherSnapshot) -> Unit)? = null,
-    ): WeatherSnapshot = withContext(Dispatchers.IO) {
-        fetchForecastAndPersist(location, onProgress) {
-            ensureActive()
-            ensureForecastThreadActive()
+    ): WeatherSnapshot {
+        val requestSequence = beginForecastRequest()
+        return withContext(Dispatchers.IO) {
+            fetchForecastAndPersist(location, onProgress, requestSequence) {
+                ensureActive()
+                ensureForecastThreadActive()
+            }
         }
     }
 
     internal suspend fun fetchHistory(location: CzechLocation): HistoryArchive =
         historyRepository.fetch(location)
 
+    internal suspend fun fetchTemperatureOutlook(
+        location: CzechLocation,
+        range: TemperatureOutlookRange,
+        month: YearMonth,
+    ): List<TemperatureOutlookPoint> = runInterruptible(Dispatchers.IO) {
+        parseTemperatureOutlook(request(temperatureOutlookUrl(location, range, month)), range, month)
+    }
+
     fun fetchForecastBlocking(location: CzechLocation): WeatherSnapshot = runBlocking { fetchForecast(location) }
 
     private suspend fun fetchForecastAndPersist(
         location: CzechLocation,
         onProgress: (suspend (WeatherSnapshot) -> Unit)?,
+        requestSequence: Long,
         checkActive: () -> Unit,
     ): WeatherSnapshot = coroutineScope {
         checkActive()
@@ -358,13 +373,27 @@ class WeatherRepository(context: Context) {
             JSONObject(blend.json).putForecastCalculation(observedCalculation).toString(), observedCurrent,
         )
         val snapshot = modelSnapshot.copy(current = observedCurrent, calculation = observedCalculation)
-        synchronized(PERSISTENCE_LOCK) {
-            checkActive()
-            if (location.matches(lastLocation())) {
-                persist(location, correctedJson, snapshot)
-                WeatherWidgetProvider.updateAll(appContext)
-            }
+        publishForecast(requestSequence, location, correctedJson, snapshot, checkActive)
+    }
+
+    internal fun beginForecastRequest(): Long = FORECAST_SEQUENCE.incrementAndGet()
+
+    internal fun publishForecast(
+        requestSequence: Long,
+        location: CzechLocation,
+        json: String,
+        snapshot: WeatherSnapshot,
+        checkActive: () -> Unit,
+    ): WeatherSnapshot = synchronized(PERSISTENCE_LOCK) {
+        checkActive()
+        if (!location.matches(lastLocation())) return@synchronized snapshot
+        // A newer same-place forecast already supplied the cache and widgets. Return it to UI and alert callers too.
+        if (requestSequence < persistedForecastSequence) {
+            cachedForecast(location)?.let { return@synchronized it }
         }
+        persist(location, json, snapshot)
+        persistedForecastSequence = requestSequence
+        WeatherWidgetProvider.updateAll(appContext)
         snapshot
     }
 
@@ -392,15 +421,7 @@ class WeatherRepository(context: Context) {
     private fun persist(location: CzechLocation, json: String, snapshot: WeatherSnapshot) {
         val today = snapshot.currentDay()
         val condition = conditionFor(snapshot.current.weatherCode, snapshot.current.isDay)
-        val currentHour = snapshot.current.time.take(13)
-        val nextHours = snapshot.hourly.dropWhile { it.time.take(13) < currentHour }.take(3)
-        // Probabilities describe the preceding hour, unlike the labelled temperatures.
-        val precipitationEnd = runCatching {
-            LocalDateTime.parse(snapshot.current.time).truncatedTo(ChronoUnit.HOURS).plusHours(1)
-        }.getOrNull()
-        val precipitationHour = snapshot.hourly.singleOrNull {
-            precipitationEnd != null && runCatching { LocalDateTime.parse(it.time) }.getOrNull() == precipitationEnd
-        }
+        val nextHours = snapshot.widgetHours()
         val moon = runCatching {
             MoonCalculator.calculate(
                 LocalDateTime.parse(snapshot.current.time).atZone(ZoneId.of(snapshot.timezone)),
@@ -429,7 +450,7 @@ class WeatherRepository(context: Context) {
             putFloat(KEY_WIDGET_LOW, today.temperatureMin.toFloat())
             putInt(
                 KEY_WIDGET_PRECIPITATION_PROBABILITY,
-                precipitationHour?.precipitationProbability ?: -1,
+                nextHours.precipitationProbability ?: -1,
             )
             putFloat(KEY_WIDGET_WIND_SPEED, snapshot.current.windSpeed.toFloat())
             putInt(KEY_WIDGET_HUMIDITY, snapshot.current.humidity)
@@ -440,11 +461,8 @@ class WeatherRepository(context: Context) {
             putString(KEY_WIDGET_MOON_PHASE, moon?.phase?.name.orEmpty())
             putFloat(KEY_WIDGET_MOON_ILLUMINATION, moon?.illuminatedFraction?.toFloat() ?: Float.NaN)
             putLong(KEY_WIDGET_UPDATED_AT, snapshot.updatedAtEpochMillis)
-            putString(KEY_WIDGET_HOURLY_TIMES, nextHours.joinToString("|") { it.time.takeLast(5) })
-            putString(
-                KEY_WIDGET_HOURLY_TEMPERATURES,
-                nextHours.joinToString("|") { it.temperature.roundToInt().toString() },
-            )
+            putString(KEY_WIDGET_HOURLY_TIMES, nextHours.times)
+            putString(KEY_WIDGET_HOURLY_TEMPERATURES, nextHours.temperatures)
         }
     }
 
@@ -472,6 +490,8 @@ class WeatherRepository(context: Context) {
 
     companion object {
         private val PERSISTENCE_LOCK = Any()
+        private val FORECAST_SEQUENCE = AtomicLong()
+        private var persistedForecastSequence = 0L
 
         internal fun forecastUri(location: CzechLocation): Uri = Uri.parse(forecastUrl(location))
 
@@ -577,6 +597,20 @@ class WeatherRepository(context: Context) {
             countryCode = "CZ",
         )
     }
+}
+
+internal data class WidgetHours(val times: String, val temperatures: String, val precipitationProbability: Int?)
+
+internal fun WeatherSnapshot.widgetHours(): WidgetHours {
+    val currentHour = current.time.take(13)
+    val nextHours = hourly.asSequence().dropWhile { it.time.take(13) < currentHour }.take(3).toList()
+    val precipitationHour = nextHours.firstOrNull()?.takeIf { it.time.startsWith(currentHour) }
+        ?.let { precipitationByStart[it.time] }
+    return WidgetHours(
+        times = nextHours.joinToString("|") { it.time.substringAfter('T').take(5) },
+        temperatures = nextHours.joinToString("|") { it.temperature.roundToInt().toString() },
+        precipitationProbability = precipitationHour?.precipitationProbability,
+    )
 }
 
 internal enum class ForecastFetchStage { BEST_MATCH, MODELS, REGIONAL_SKY, CALIBRATION, BLEND, METAR, CHMI }

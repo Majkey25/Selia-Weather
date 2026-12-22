@@ -1,0 +1,27 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="temperature_outlook">Temperaturausblick</string>
+    <string name="temperature_outlook_days">%1$d Tage</string>
+    <string name="temperature_outlook_mean">Tagesmitteltemperatur (%1$s)</string>
+    <string name="temperature_outlook_median">Median</string>
+    <string name="temperature_outlook_middle" formatted="false">Mittlere 50 %</string>
+    <string name="temperature_outlook_range">Gesamte Spannweite</string>
+    <string name="temperature_outlook_explanation">Die Bänder zeigen, wie stark sich die Szenarien unterscheiden. Die tatsächliche Temperatur kann außerhalb dieser Spannweite liegen.</string>
+    <string name="temperature_outlook_source">ECMWF-IFS-Ensemble über Open-Meteo</string>
+    <string name="temperature_outlook_show_values">Werte anzeigen</string>
+    <string name="temperature_outlook_hide_values">Werte ausblenden</string>
+    <string name="temperature_outlook_coverage">Ausblick für %1$d von %2$d Tagen verfügbar.</string>
+    <string name="temperature_outlook_unavailable">Der Temperaturausblick ist nicht verfügbar.</string>
+    <string name="temperature_outlook_day_values">Median %1$s. Mittlere Hälfte %2$s bis %3$s. Gesamte Spannweite %4$s bis %5$s. Anzahl der Szenarien %6$d.</string>
+    <string name="temperature_outlook_six_months">6 Monate</string>
+    <string name="temperature_outlook_year">1 Jahr</string>
+    <string name="temperature_outlook_monthly_mean">Monatsmitteltemperatur (%1$s)</string>
+    <string name="temperature_outlook_season_explanation">Regionaler saisonaler Ausblick für diesen und die nächsten fünf Monate. Die Bänder zeigen die Streuung der Monatsmittel zwischen den Szenarien.</string>
+    <string name="temperature_outlook_climate_explanation">Klimavergleich für die kommenden zwölf Kalendermonate. Jeder Punkt zeigt, wie das Monatsmittel zwischen 1991 und 2020 schwankte.</string>
+    <string name="temperature_outlook_ec46_source">ECMWF-EC46-Ensemble über Open-Meteo</string>
+    <string name="temperature_outlook_season_source">ECMWF-SEAS5-Ensemble über Open-Meteo</string>
+    <string name="temperature_outlook_climate_source">NASA POWER MERRA-2, 1991 bis 2020</string>
+    <string name="temperature_outlook_month_coverage">Ausblick für %1$d von %2$d Monaten verfügbar.</string>
+    <string name="temperature_outlook_period_unavailable">Für diesen Zeitraum liegen zu wenige Daten vor.</string>
+    <string name="temperature_outlook_climate_values">Median %1$s. Mittlere Hälfte %2$s bis %3$s. Gesamte Spannweite %4$s bis %5$s. Anzahl der Jahre %6$d.</string>
+</resources>

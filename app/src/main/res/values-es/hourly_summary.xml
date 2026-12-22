@@ -6,6 +6,7 @@
     <string name="hour_summary_snow">Puede nevar.</string>
     <string name="hour_summary_mixed">Puede llover y nevar.</string>
     <string name="hour_summary_heavy">Puede llover con intensidad.</string>
+    <string name="hour_summary_drizzle">Puede lloviznar.</string>
     <string name="hour_summary_rain">Puede llover.</string>
     <string name="hour_summary_precipitation">Puede haber precipitaciones.</string>
     <string name="hour_summary_water_equivalent">%1$s de equivalente en agua</string>

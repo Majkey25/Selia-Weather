@@ -16,17 +16,18 @@ The common requested provider IDs are:
 
 - `icon_seamless`;
 - `ecmwf_ifs025`;
-- `ecmwf_aifs025`;
+- `ecmwf_aifs025_single`;
 - `gfs_seamless`;
 - `gem_seamless`;
 - `meteofrance_seamless`;
 - `ukmo_seamless`;
 - `cma_grapes_global`;
-- `jma_seamless`;
-- `bom_access_global`.
+- `jma_seamless`.
 
-Czech coordinates prepend `chmi_aladin_seamless`. `kma_seamless` is excluded while Open-Meteo
-reports that KMA updates are suspended during its KIM source migration.
+Czech coordinates prepend `chmi_aladin_seamless`. The series uses ALADIN for the regional model's
+three-day run and ECMWF IFS HRES for later forecasts. The confidence explanation identifies this
+handoff because the later series shares its source model with other IFS output. The live request
+excludes `bom_access_global`, which Open-Meteo no longer updates, and `kma_seamless` during its KIM migration.
 
 ## Live sample
 
@@ -45,6 +46,32 @@ Prague returned CHMI ALADIN plus ICON, IFS, GFS, GEM, Météo-France, UKMO, CMA,
 samples returned the same set without CHMI. AIFS and BOM did not expose a finite value for that
 first requested hour. The runtime correctly omitted them instead of converting missing values to
 zero. A later valid timestamp can contain a different contributor count.
+
+## Czech temperature comparison, November 2026
+
+In a 30 November Forecast API sample for Prague, Ostrava, and Churáňov, the final 250 hours of
+the ALADIN Seamless series matched ECMWF IFS HRES for temperature, cloud cover, weather code,
+precipitation, wind speed, and wind direction. The native ALADIN 1 km series supplied no values
+for those hours. BOM had zero complete rows at all three points.
+
+A separate diagnostic paired nominal day 1 and day 5 temperature forecasts with ČHMÚ quality-0
+2 m observations at 12 UTC. Selection used July through September 2026, excluding observations
+at or after the first evaluation forecast's nominal issuance. The 1–30 October comparison gave
+30 paired dates per site and lead. The archive returned HTTP 429 after 96 of the planned 112
+requests, so the diagnostic used verified cached forecasts for these declared cohorts only.
+Day 1 compared native ALADIN 1 km, ICON Global, GFS Global, IFS 0.25°, and AIFS. Day 5 used the
+same global models. Both the station and pooled training selections chose AIFS at every site.
+
+| Station | Day 1 AIFS / median MAE, °C | Day 5 AIFS / median MAE, °C |
+| --- | ---: | ---: |
+| Praha Vinohrady | 0.730 / 0.787 | 1.373 / 1.435 |
+| Bohumín Záblatí | 1.000 / 0.750 | 1.453 / 1.578 |
+| Nedvězí | 0.897 / 0.803 | 1.613 / 1.748 |
+
+The day 1 selection lost to the median at two stations. The smaller day 5 errors come from 87
+training dates per station after the issuance cutoff and a three-station cohort. These archived
+inputs have nominal leads and differ from the live model combination. They qualify no production
+weights or changes to confidence thresholds.
 
 ## Calculation state
 
@@ -92,6 +119,7 @@ deliverable; it does not establish that any blend is more accurate worldwide.
 - [Open-Meteo JSON timestamp writer](https://github.com/open-meteo/open-meteo/blob/main/Sources/App/Helper/Writer/JsonWriter.swift)
 - [Open-Meteo GFS and HRRR API](https://open-meteo.com/en/docs/gfs-api)
 - [Open-Meteo ECMWF API](https://open-meteo.com/en/docs/ecmwf-api)
+- [Open-Meteo CHMI ALADIN API](https://open-meteo.com/en/docs/chmi-api)
 - [Open-Meteo JMA API](https://open-meteo.com/en/docs/jma-api)
 - [Open-Meteo KMA status](https://open-meteo.com/en/docs/kma-api)
 - [Global regional ensemble design](../superpowers/specs/2026-08-30-global-regional-ensemble-design.md)

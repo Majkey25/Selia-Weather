@@ -12,4 +12,11 @@
     <string name="native_radar_failed">This frame is unavailable. Retry or choose another time.</string>
     <string name="native_radar_model_note">Future · model totals for the interval ending at this time</string>
     <string name="native_radar_observed_note">Observed radar · RainViewer · shaded areas have no radar coverage</string>
+    <string name="native_radar_duration_hours">%1$d h</string>
+    <string name="native_radar_full_range">Full forecast</string>
+    <string name="native_radar_speed">Playback speed</string>
+    <string name="native_radar_speed_minutes">%1$d min/s</string>
+    <string name="native_radar_speed_hours">%1$d h/s</string>
+    <string name="native_radar_clouds">Cloud cover</string>
+    <string name="native_radar_cloud_note">Model forecast · cloud cover at the time shown</string>
 </resources>

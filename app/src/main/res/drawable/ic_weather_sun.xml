@@ -5,15 +5,15 @@
     android:viewportWidth="24"
     android:viewportHeight="24">
     <path
-        android:fillColor="#FFD34F"
-        android:fillType="evenOdd"
-        android:strokeColor="#343B46"
-        android:strokeWidth="0.85"
-        android:strokeLineJoin="round"
-        android:pathData="M12,6a6,6 0,1 0,0 12a6,6 0,1 0,0 -12z
-            M12,8a4,4 0,1 0,0 8a4,4 0,1 0,0 -8z
-            M10.9,0.7h2.2v3.2h-2.2z M10.9,20.1h2.2v3.2h-2.2z
-            M0.7,10.9h3.2v2.2H0.7z M20.1,10.9h3.2v2.2h-3.2z
-            M4.55,3l2.5,2.5l-1.55,1.55L3,4.55z M19.45,3L21,4.55l-2.5,2.5l-1.55,-1.55z
-            M3,19.45l2.5,-2.5l1.55,1.55L4.55,21z M16.95,18.5l1.55,-1.55l2.5,2.5L19.45,21z" />
+        android:fillColor="@color/weather_sun"
+        android:strokeColor="@color/weather_sun_amber"
+        android:strokeWidth="0.65"
+        android:pathData="M12,6.4a5.6,5.6 0,1 0,0 11.2a5.6,5.6 0,1 0,0 -11.2z" />
+    <path
+        android:strokeColor="@color/weather_sun_amber"
+        android:strokeWidth="1.7"
+        android:strokeLineCap="round"
+        android:pathData="M12,1.35V3.8M12,20.2V22.65M1.35,12H3.8M20.2,12H22.65
+            M4.47,4.47L6.2,6.2M17.8,17.8L19.53,19.53
+            M4.47,19.53L6.2,17.8M17.8,6.2L19.53,4.47" />
 </vector>

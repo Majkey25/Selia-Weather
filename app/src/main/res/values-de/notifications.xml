@@ -30,7 +30,9 @@
     <string name="notification_uv_threshold">UV-Index mindestens %1$d</string>
     <string name="notification_look_ahead">Prognosehinweise für die nächsten %1$d Std.</string>
     <string name="notification_location_title">%1$s · %2$s</string>
-    <string name="notification_rain_advice">In der Stunde ab %1$s sind Regen oder Schnee möglich. Regenschirm oder wetterfeste Kleidung mitnehmen.</string>
+    <string name="notification_from">Ab %1$s</string>
+    <string name="notification_rain_advice">%1$s Regenschirm mitnehmen.</string>
+    <string name="notification_waterproof_advice">%1$s Wetterfeste Kleidung tragen.</string>
     <string name="notification_cold_advice">Gegen %1$s werden %2$s erwartet. Warme Kleidung mitnehmen.</string>
     <string name="notification_drop_advice">Bis %1$s wird innerhalb von sechs Stunden ein Abfall um etwa %2$s erwartet. Eine zusätzliche Schicht mitnehmen.</string>
     <string name="notification_heat_advice">Gegen %1$s werden %2$s erwartet. Wasser mitnehmen und Schatten suchen.</string>

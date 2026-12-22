@@ -98,33 +98,32 @@ class WeatherAlertsTest {
     }
 
     @Test
-    fun codeOnlyRainKeepsItsInstantAndWaitsForTheConfiguredLead() {
+    fun codeOnlyRainUsesTheStartOfItsIntervalAndWaitsForTheConfiguredLead() {
         val settings = WeatherAlertSettings()
         val notifyAt = Instant.parse("2026-09-22T09:00:00Z").toEpochMilli()
         val validAt = Instant.parse("2026-09-22T10:00:00Z").toEpochMilli()
         for (probability in listOf(0, null)) {
-            val forecast = snapshot(listOf(hour().copy(weatherCode = 51, precipitationProbability = probability)))
+            val forecast = snapshot(listOf(hour("2026-09-22T13:00").copy(weatherCode = 51, precipitationProbability = probability)))
             assertTrue(forecastAlerts(settings, forecast, now).isEmpty())
             assertEquals(notifyAt, nextRainAlertTime(settings, forecast, now))
             assertTrue(forecastAlerts(settings, forecast, notifyAt - 1).isEmpty())
-            assertEquals(ForecastAlert(WeatherAlertCategory.RAIN, validAt),
+            assertEquals(ForecastAlert(WeatherAlertCategory.RAIN, validAt, precipitationHour = forecast.hourly.single()),
                 forecastAlerts(settings, forecast, notifyAt).single())
-            assertTrue(forecastAlerts(settings, forecast, validAt).isEmpty())
+            assertEquals(validAt, forecastAlerts(settings, forecast, validAt).single().validAtEpochMillis)
+            assertTrue(forecastAlerts(settings, forecast, validAt + 1).isEmpty())
         }
     }
 
     @Test
-    fun mixedRainEvidenceKeepsTheFirstEligibleIntervalOrInstant() {
+    fun rainAmountAndCodeForOneHourNeverScheduleASecondAlertWhenItEnds() {
         val settings = WeatherAlertSettings()
         val wet = hour().copy(precipitation = 0.2, weatherCode = 51)
         val forecast = snapshot(listOf(wet))
         assertEquals(Instant.parse("2026-09-22T09:00:00Z").toEpochMilli(),
             forecastAlerts(settings, forecast, now).single().validAtEpochMillis)
-        assertEquals(Instant.parse("2026-09-22T09:00:00Z").toEpochMilli(),
-            nextRainAlertTime(settings, forecast, now))
+        assertEquals(null, nextRainAlertTime(settings, forecast, now))
         val duringInterval = Instant.parse("2026-09-22T09:30:00Z").toEpochMilli()
-        assertEquals(Instant.parse("2026-09-22T10:00:00Z").toEpochMilli(),
-            forecastAlerts(settings, forecast, duringInterval).single().validAtEpochMillis)
+        assertTrue(forecastAlerts(settings, forecast, duringInterval).isEmpty())
         assertTrue(forecastAlerts(settings, snapshot(listOf(wet.copy(weatherCode = 0))), duringInterval).isEmpty())
         assertEquals(Instant.parse("2026-09-22T10:00:00Z").toEpochMilli(),
             nextRainAlertTime(settings, snapshot(listOf(wet.copy(time = "2026-09-22T14:00"))), now))
@@ -195,6 +194,39 @@ class WeatherAlertsTest {
         assertTrue(forecastAlerts(settings, forecast, notifyAt - 1).isEmpty())
         assertEquals(Instant.parse("2026-10-25T01:00:00Z").toEpochMilli(),
             forecastAlerts(settings, forecast, notifyAt).single().validAtEpochMillis)
+    }
+
+    @Test
+    fun repeatedAutumnHourCannotTriggerAdviceBasedOnRowOrder() {
+        val due = Instant.parse("2026-10-24T22:00:00Z").toEpochMilli()
+        val wet = hour("2026-10-25T02:00").copy(precipitation = 1.0, windGusts = 75.0)
+        val dry = hour("2026-10-25T02:00:00")
+        for (rows in listOf(listOf(wet, dry), listOf(dry, wet))) {
+            val forecast = snapshot(rows).copy(updatedAtEpochMillis = due - 1)
+            assertEquals(emptyList<ForecastAlert>(), forecastAlerts(allEnabled, forecast, due))
+            assertEquals(null, nextRainAlertTime(allEnabled, forecast, due - 1))
+        }
+    }
+
+    @Test
+    fun rainAlarmSkipsRepeatedIntervalBoundariesButKeepsTheNextUnambiguousHour() {
+        val fetched = Instant.parse("2026-10-24T21:30:00Z").toEpochMilli()
+        val forecast = snapshot(listOf(
+            hour("2026-10-25T02:00"),
+            hour("2026-10-25T02:00:00").copy(precipitation = 1.0),
+            hour("2026-10-25T03:00").copy(precipitation = 1.0, windSpeed = 60.0),
+            hour("2026-10-25T04:00").copy(precipitation = 1.0),
+        )).copy(updatedAtEpochMillis = fetched)
+        for ((offset, trigger) in listOf(7200 to "2026-10-25T00:00:00Z", null to "2026-10-25T01:00:00Z")) {
+            val data = forecast.copy(utcOffsetSeconds = offset)
+            val notifyAt = Instant.parse(trigger).toEpochMilli()
+            val validAt = Instant.parse(trigger).plusSeconds(3600).toEpochMilli()
+            val wind = ForecastAlert(WeatherAlertCategory.WIND, validAt, 60.0)
+            assertEquals(notifyAt, nextRainAlertTime(allEnabled, data, fetched))
+            assertEquals(listOf(wind), forecastAlerts(allEnabled, data, notifyAt - 1))
+            assertEquals(listOf(wind, ForecastAlert(WeatherAlertCategory.RAIN, validAt, precipitationHour = data.hourly.last())),
+                forecastAlerts(allEnabled, data, notifyAt))
+        }
     }
 
     @Test

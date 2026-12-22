@@ -1,0 +1,1 @@
+See which forecast hours have low confidence and why. Daily rain, gust and storm summaries handle midnight correctly. The radar timeline reports the selected time to screen readers.

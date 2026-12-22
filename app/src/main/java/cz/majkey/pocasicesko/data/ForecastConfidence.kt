@@ -259,11 +259,11 @@ internal fun dailyForecastConfidence(
     if (covered.size * 4 < expected * 3) return ForecastConfidence(ConfidenceLevel.LIMITED, ConfidenceReason.PARTIAL_DAY,
         coveredHours = covered.size, expectedHours = expected, lowHours = lowHours)
     if (covered.isEmpty()) return ForecastConfidence(ConfidenceLevel.LIMITED, ConfidenceReason.MISSING_MODELS)
-    // One uncertain hour does not describe a whole day. The low hours stay listed.
-    val typicalLevel = covered.map { it.level }.sorted()[covered.size / 2]
-    val typical = if (typicalLevel == ConfidenceLevel.HIGH && lowHours.isNotEmpty()) {
-        covered.first { it.level == ConfidenceLevel.LOW }.copy(level = ConfidenceLevel.MODERATE)
-    } else covered.first { it.level == typicalLevel }
+    val leastCertain = covered.maxBy { it.level.ordinal }
+    // One uncertain hour does not describe a whole day, but it rules out High. The low hours stay listed.
+    val level = if (leastCertain.level == ConfidenceLevel.HIGH) ConfidenceLevel.HIGH
+        else maxOf(ConfidenceLevel.MODERATE, covered.map { it.level }.sorted()[covered.size / 2])
+    val typical = (covered.firstOrNull { it.level == level } ?: leastCertain).copy(level = level)
     return if (covered.size < expected && typical.level == ConfidenceLevel.HIGH) {
         typical.copy(level = ConfidenceLevel.MODERATE, reason = ConfidenceReason.PARTIAL_DAY, coveredHours = covered.size, expectedHours = expected, lowHours = lowHours)
     } else typical.copy(coveredHours = covered.size, expectedHours = expected, lowHours = lowHours)

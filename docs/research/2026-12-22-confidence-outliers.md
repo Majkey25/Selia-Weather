@@ -4,8 +4,8 @@
 
 Compare the 80% of models closest to the median when checking for conflicts in temperature, wind,
 cloud cover and precipitation amount. The rain-occurrence check already used an 80% share.
-Rate a day by its typical (median) hour instead of its least certain hour. A day with any Low hour
-is never High. The conditions for High, the numeric limits and the rain-occurrence check are unchanged.
+Rate a day by its typical (median) hour instead of its least certain hour. A day is
+High only when every compared hour is High. The conditions for High, the numeric limits and the rain-occurrence check are unchanged.
 
 ## Defect
 

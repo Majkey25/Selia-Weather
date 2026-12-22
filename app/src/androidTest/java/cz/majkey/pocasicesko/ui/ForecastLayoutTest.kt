@@ -97,7 +97,8 @@ class ForecastLayoutTest {
         val start = LocalDateTime.parse(hour(10).time).toLocalDate().atStartOfDay()
         val hours = (0L..23L).map { offset ->
             val shown = hour(10).copy(time = start.plusHours(offset).toString(), weatherCode = 0)
-            val evidence = if (offset == 15L) agreement.copy(cloudRangePercent = 70.0) else agreement
+            val evidence = if (offset == 15L) agreement.copy(cloudRangePercent = 70.0,
+                modelInputs = sky.dropLast(1) + sky.last().copy(cloudCoverPercent = 70.0)) else agreement
             shown.copy(modelAgreement = evidence)
         }
         val rainByStart = hours.associate { hour ->
@@ -106,7 +107,7 @@ class ForecastLayoutTest {
         val confidence = cz.majkey.pocasicesko.data.dailyForecastConfidence(day.date, hours, rainByStart, start, 0)
         compose.setContent { TestSurface { ForecastConfidenceBadge(confidence, units) } }
         compose.onNode(hasClickAction()).performClick()
-        val title = context.getString(R.string.confidence_label, context.getString(R.string.confidence_low_hours_spoken, 1, 24))
+        val title = context.getString(R.string.confidence_label, context.getString(R.string.confidence_moderate))
         compose.onAllNodesWithText(title).assertCountEquals(1)
         compose.onNodeWithText("15:00").assertIsDisplayed()
         compose.onNodeWithText(context.getString(R.string.confidence_conflict_clouds), substring = true).assertIsDisplayed()

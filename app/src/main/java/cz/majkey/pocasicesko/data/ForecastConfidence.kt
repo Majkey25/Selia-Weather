@@ -89,6 +89,31 @@ internal data class ForecastConfidence(
     val evidenceIsDay: Boolean = true,
 )
 
+/**
+ * The 80% of models closest to the middle, the share the rain check already requires.
+ * A full range only widens as models are added, so one outlier among ten would mark almost every hour as uncertain.
+ */
+private fun <T> List<T>.withoutOutliers(distance: (T) -> Double): List<T> = sortedBy(distance).take(size - size / 5)
+
+private fun List<Double>.centralRange(): ClosedFloatingPointRange<Double> {
+    val ordered = sorted()
+    val middle = (ordered[(size - 1) / 2] + ordered[size / 2]) / 2
+    val kept = withoutOutliers { kotlin.math.abs(it - middle) }
+    return kept.min()..kept.max()
+}
+
+private val ClosedFloatingPointRange<Double>.width get() = endInclusive - start
+
+private fun List<HourlyModelInput>.centralWindRange(): Double {
+    fun middle(value: (HourlyModelInput) -> Double) = map(value).sorted().let { (it[(size - 1) / 2] + it[size / 2]) / 2 }
+    val east = middle { it.eastWind }
+    val north = middle { it.northWind }
+    val kept = withoutOutliers { kotlin.math.hypot(it.eastWind - east, it.northWind - north) }
+    return kept.maxOf { first -> kept.maxOf { second ->
+        kotlin.math.hypot(first.eastWind - second.eastWind, first.northWind - second.northWind)
+    } }
+}
+
 internal fun hourlyForecastConfidence(
     hour: HourlyWeather,
     precipitationHour: HourlyWeather?,
@@ -144,14 +169,20 @@ internal fun hourlyForecastConfidence(
         kotlin.math.abs(SKY_CONDITION_KINDS.indexOf(shownCondition.kind) - SKY_CONDITION_KINDS.indexOf(dominantKind)) > 1)
     val wetMismatch = precipitationHour.precipitation < rain.minimumPrecipitationMm - 1e-6 ||
         precipitationHour.precipitation > rain.maximumPrecipitationMm + 1e-6
-    val rainfallSpread = rain.maximumPrecipitationMm - rain.minimumPrecipitationMm
-    val rainfallConflict = rainfallSpread > maxOf(1.0, rain.maximumPrecipitationMm * 0.5)
+    // Older caches hold only the full ranges.
+    val inputs = evidence.modelInputs.takeIf { it.isNotEmpty() }
+    val temperatureRange = inputs?.map { it.temperatureCelsius }?.centralRange()?.width ?: evidence.temperatureRangeCelsius
+    val windRange = inputs?.centralWindRange() ?: evidence.windRangeKmh
+    val cloudRange = inputs?.map { it.cloudCoverPercent }?.centralRange()?.width ?: evidence.cloudRangePercent
+    val rainfall = rain.modelInputs.takeIf { it.isNotEmpty() }?.map { it.precipitationMm }?.centralRange()
+        ?: rain.minimumPrecipitationMm..rain.maximumPrecipitationMm
+    val rainfallConflict = rainfall.width > maxOf(1.0, rainfall.endInclusive * 0.5)
     // Adjacent sky codes can split at a cloud threshold despite a tight continuous spread.
     val skyAgreement = paired?.all { it.first in SKY_CONDITION_KINDS } ?: (evidence.allSkyConditions == true)
     val disagreements = buildList {
-        if (evidence.temperatureRangeCelsius > 5) add(ForecastDisagreement.TEMPERATURE)
-        if (evidence.windRangeKmh > 25) add(ForecastDisagreement.WIND)
-        if (evidence.cloudRangePercent > 60) add(ForecastDisagreement.CLOUDS)
+        if (temperatureRange > 5) add(ForecastDisagreement.TEMPERATURE)
+        if (windRange > 25) add(ForecastDisagreement.WIND)
+        if (cloudRange > 60) add(ForecastDisagreement.CLOUDS)
         if (compareConditions && conditionShare < 0.6 && !skyAgreement) add(ForecastDisagreement.CONDITIONS)
         if (!wetConsensus && !dryConsensus) add(ForecastDisagreement.RAIN_OCCURRENCE)
         if (rainfallConflict) add(ForecastDisagreement.RAIN_AMOUNT)
@@ -160,6 +191,7 @@ internal fun hourlyForecastConfidence(
         else if (wetMismatch) add(ForecastDisagreement.DISPLAYED_PRECIPITATION)
     }
     val conflicting = disagreements.isNotEmpty()
+    // High still needs every model: the wider rule did not make High hours more accurate than Medium ones.
     val agreeing = count >= 5 && evidence.temperatureRangeCelsius <= 2 && evidence.windRangeKmh <= 10 &&
         evidence.cloudRangePercent <= 25 && (conditionShare >= 0.8 || skyAgreement) && (wetConsensus || dryConsensus)
     val (level, reason) = when {
@@ -226,11 +258,15 @@ internal fun dailyForecastConfidence(
     }
     if (covered.size * 4 < expected * 3) return ForecastConfidence(ConfidenceLevel.LIMITED, ConfidenceReason.PARTIAL_DAY,
         coveredHours = covered.size, expectedHours = expected, lowHours = lowHours)
-    val leastCertain = covered.maxByOrNull { it.level.ordinal }
-        ?: return ForecastConfidence(ConfidenceLevel.LIMITED, ConfidenceReason.MISSING_MODELS)
-    return if (covered.size < expected && leastCertain.level == ConfidenceLevel.HIGH) {
-        leastCertain.copy(level = ConfidenceLevel.MODERATE, reason = ConfidenceReason.PARTIAL_DAY, coveredHours = covered.size, expectedHours = expected)
-    } else leastCertain.copy(coveredHours = covered.size, expectedHours = expected, lowHours = lowHours)
+    if (covered.isEmpty()) return ForecastConfidence(ConfidenceLevel.LIMITED, ConfidenceReason.MISSING_MODELS)
+    // One uncertain hour does not describe a whole day. The low hours stay listed.
+    val typicalLevel = covered.map { it.level }.sorted()[covered.size / 2]
+    val typical = if (typicalLevel == ConfidenceLevel.HIGH && lowHours.isNotEmpty()) {
+        covered.first { it.level == ConfidenceLevel.LOW }.copy(level = ConfidenceLevel.MODERATE)
+    } else covered.first { it.level == typicalLevel }
+    return if (covered.size < expected && typical.level == ConfidenceLevel.HIGH) {
+        typical.copy(level = ConfidenceLevel.MODERATE, reason = ConfidenceReason.PARTIAL_DAY, coveredHours = covered.size, expectedHours = expected, lowHours = lowHours)
+    } else typical.copy(coveredHours = covered.size, expectedHours = expected, lowHours = lowHours)
 }
 
 internal fun HourlyModelAgreement.toJson(): JSONObject = JSONObject().put("schema_version", 2)

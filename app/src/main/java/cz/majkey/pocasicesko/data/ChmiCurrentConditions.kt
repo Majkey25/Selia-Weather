@@ -111,6 +111,7 @@ internal fun parseCurrentStationObservation(
         windSpeed = values["F"]?.times(3.6),
         windDirection = values["D"],
         sunshineSeconds = sunshine,
+        elevationMeters = station.elevation,
     )
 }
 

@@ -64,6 +64,7 @@ private fun parseMetarObservation(value: JSONObject): CurrentStationObservation?
             cloudCoverRange = if (cloudCover != null) CLOUD_COVER_RANGES[cover] else null,
             isMetarReport = true,
             skyObscured = cover == "OVX" || cover == "VV",
+            elevationMeters = value.numberOrNull("elev"),
         )
     } catch (_: IllegalArgumentException) {
         null

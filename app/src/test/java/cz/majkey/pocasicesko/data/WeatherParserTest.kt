@@ -57,7 +57,8 @@ class WeatherParserTest {
             assertEquals(observation.time, reloaded.skyObservationTime)
             val rating = dailyForecastConfidence("2026-10-07", hours, rain, now, 0, reloaded,
                 utcOffsetSeconds = root.getInt("utc_offset_seconds"))
-            assertEquals(if (observationMinute == 0L) ConfidenceLevel.LOW else ConfidenceLevel.HIGH, rating.level)
+            assertEquals(if (observationMinute == 0L) ConfidenceLevel.MODERATE else ConfidenceLevel.HIGH, rating.level)
+            assertEquals(if (observationMinute == 0L) 1 else 0, rating.lowHours.size)
             assertEquals(ConfidenceLevel.MODERATE,
                 dailyForecastConfidence("2026-10-07", hours, rain, now, 0, reloaded).level)
             val conflictingHours = hours.mapIndexed { index, hour ->
@@ -66,8 +67,8 @@ class WeatherParserTest {
             for (offset in listOf(null, 7200)) {
                 val conflict = dailyForecastConfidence("2026-10-07", conflictingHours, rain, now, 0, reloaded,
                     utcOffsetSeconds = offset)
-                assertEquals(ConfidenceLevel.LOW, conflict.level)
-                org.junit.Assert.assertTrue(conflict.disagreements.contains(ForecastDisagreement.CLOUDS))
+                assertEquals(1, conflict.lowHours.size)
+                org.junit.Assert.assertTrue(conflict.lowHours.single().disagreements.contains(ForecastDisagreement.CLOUDS))
             }
         }
     }

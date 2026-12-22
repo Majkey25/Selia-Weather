@@ -749,4 +749,23 @@ class CurrentConditionsTest {
             }
         """.trimIndent()
     }
+
+    @Test
+    fun stationAtAnotherAltitudeCannotReplaceMountainTemperature() {
+        val now = Instant.parse("2026-12-22T12:00:00Z")
+        val location = CzechLocation("Obergurgl", "", 46.8703, 11.0275, "AT")
+        val model = CurrentWeather("2026-12-22T13:00", -6.0, -10.0, 80, 0.0, 0, 0, 1013.0, 10.0, 180, 10.0, true, dewPoint = -9.0)
+        fun valley(elevation: Double?) = CurrentStationObservation("LOWI", 47.26, 11.344, now, 4.0, 50, null, 20.0, 90.0, null,
+            dewPoint = 1.0, elevationMeters = elevation)
+        val mountain = fuseCurrentConditions(model, location, listOf(valley(578.0)), now, elevationMeters = 1907.0)
+        assertEquals(-6.0, mountain.temperature, 0.0)
+        assertEquals(80, mountain.humidity)
+        assertEquals(-9.0, mountain.dewPoint!!, 0.0)
+        assertEquals("Wind and other values keep their existing rules", 20.0, mountain.windSpeed, 0.0)
+        for ((station, place) in listOf(578.0 to 700.0, null to 1907.0, 578.0 to null)) {
+            assertEquals(4.0, fuseCurrentConditions(model, location, listOf(valley(station)), now, place).temperature, 0.0)
+        }
+        val near = valley(1800.0).copy(stationId = "NEAR", longitude = 11.1, latitude = 46.9, temperature = -5.0)
+        assertEquals(-5.0, fuseCurrentConditions(model, location, listOf(valley(578.0), near), now, 1907.0).temperature, 0.0)
+    }
 }

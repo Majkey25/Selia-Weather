@@ -2,9 +2,12 @@ package cz.majkey.pocasicesko.data
 
 import android.content.Context
 import cz.majkey.pocasicesko.BuildConfig
+import java.io.File
 import java.io.IOException
 import java.net.HttpURLConnection
 import java.net.URL
+import java.nio.file.Files
+import java.nio.file.StandardCopyOption
 import java.time.Duration
 import java.time.Instant
 import java.util.Locale
@@ -15,13 +18,16 @@ import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
+import org.xml.sax.SAXException
 
 class WeatherWarningsRepository internal constructor(
     private val orpMapping: Map<Int, String>,
-    private val fetchText: (String) -> String = ::requestWarningText,
+    private val savedFeed: SavedFeed? = null,
+    private val fetchText: (String) -> String = { requestWarning(it).text.orEmpty() },
 ) {
     constructor(context: Context) : this(
         context.assets.open("csu-ruian-orp.csv").bufferedReader().use { parseWarningOrpMapping(it.readText()) },
+        SavedFeed(File(context.cacheDir, "chmi_warnings.xml")),
     )
 
     private val mutex = Mutex()
@@ -68,14 +74,17 @@ class WeatherWarningsRepository internal constructor(
                 val orp = if (country == "CZ") orp(location, now) else null
                 val url = if (country == "CZ") CHMI_CAP_URL else nwsUrl(location)
                 val feed = cachedFeed?.takeIf { it.url == url && it.checkedAt.isFreshAt(now, FEED_CACHE_SECONDS) }
-                    ?: CachedFeed(url, fetchText(url), now).also { cachedFeed = it }
+                    ?: CachedFeed(url, if (orp == null || savedFeed == null) fetchText(url) else savedFeed.fetch(url), now)
+                        .also { cachedFeed = it }
                 currentCoroutineContext().ensureActive()
                 val warnings = if (orp != null) parseChmiWarnings(feed.text, orp, language, now) else parseNwsWarnings(feed.text, now)
                 result(WeatherWarningsStatus.AVAILABLE, warnings, feed.checkedAt)
             } catch (error: CancellationException) {
                 throw error
-            } catch (_: Exception) {
+            } catch (error: Exception) {
                 cachedFeed = null
+                // A damaged copy would otherwise be reused until the feed changes.
+                if (error is SAXException) savedFeed?.discard()
                 result(WeatherWarningsStatus.UNAVAILABLE)
             }
         }
@@ -118,7 +127,43 @@ private data class CachedFeed(val url: String, val text: String, val checkedAt: 
 
 private fun Instant.isFreshAt(now: Instant, lifetimeSeconds: Long): Boolean = Duration.between(this, now).seconds in 0 until lifetimeSeconds
 
-private fun requestWarningText(url: String): String {
+internal class WarningResponse(val text: String?, val lastModified: Long)
+
+/** ČHMÚ sends 1.5 MB without compression. The server confirms an unchanged feed without sending it again. */
+internal class SavedFeed(
+    private val file: File,
+    private val request: (url: String, knownVersion: Long) -> WarningResponse = ::requestWarning,
+) {
+    fun fetch(url: String): String {
+        // The file time holds the server's Last-Modified value.
+        val response = request(url, file.lastModified())
+        val text = response.text ?: return file.readText()
+        try {
+            save(text, response.lastModified)
+        } catch (_: IOException) {
+            // A full disk must not hide the downloaded warnings.
+        }
+        return text
+    }
+
+    fun discard() {
+        file.delete()
+    }
+
+    private fun save(text: String, lastModified: Long) {
+        val temporary = File.createTempFile(file.name, ".tmp", file.parentFile)
+        try {
+            temporary.writeText(text)
+            if (lastModified > 0 && temporary.setLastModified(lastModified)) {
+                Files.move(temporary.toPath(), file.toPath(), StandardCopyOption.ATOMIC_MOVE, StandardCopyOption.REPLACE_EXISTING)
+            } else discard()
+        } finally {
+            temporary.delete()
+        }
+    }
+}
+
+private fun requestWarning(url: String, knownVersion: Long = 0): WarningResponse {
     val connection = URL(url).openConnection() as HttpURLConnection
     return try {
         connection.connectTimeout = 5_000
@@ -127,8 +172,14 @@ private fun requestWarningText(url: String): String {
         connection.useCaches = false
         connection.setRequestProperty("Accept", "application/geo+json, application/json, application/cap+xml, text/xml")
         connection.setRequestProperty("User-Agent", "Selia-Weather/${BuildConfig.VERSION_NAME} (Android; https://github.com/Majkey25/Selia-Weather)")
-        if (connection.responseCode != HttpURLConnection.HTTP_OK) throw IOException("Warning source returned HTTP ${connection.responseCode}.")
-        connection.inputStream.use { readLimited(it, MAX_WARNING_RESPONSE_BYTES).toString(Charsets.UTF_8) }
+        if (knownVersion > 0) connection.ifModifiedSince = knownVersion
+        when (val status = connection.responseCode) {
+            HttpURLConnection.HTTP_OK -> WarningResponse(connection.inputStream.use {
+                readLimited(it, MAX_WARNING_RESPONSE_BYTES).toString(Charsets.UTF_8)
+            }, connection.lastModified)
+            HttpURLConnection.HTTP_NOT_MODIFIED -> WarningResponse(null, knownVersion)
+            else -> throw IOException("Warning source returned HTTP $status.")
+        }
     } finally {
         connection.disconnect()
     }

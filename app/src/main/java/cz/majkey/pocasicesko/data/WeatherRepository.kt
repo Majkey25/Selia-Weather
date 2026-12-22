@@ -2,6 +2,7 @@ package cz.majkey.pocasicesko.data
 
 import android.content.Context
 import android.content.SharedPreferences
+import android.location.Location
 import android.net.Uri
 import android.os.SystemClock
 import android.provider.Settings
@@ -99,8 +100,11 @@ class WeatherRepository(context: Context) {
                 throw CancellationException("Selected location changed during device lookup")
             }
             if (!fix.isFresh()) throw LocationTimeoutException()
+            val stayed = followDevice && locationMode() == LocationMode.FOLLOW_DEVICE &&
+                lastDeviceLocationTimeMillis() != null && lastLocation().stillDescribes(fix.location)
             preferences.edit {
-                putLocation(fix.location)
+                // Position drift must not discard the forecast, an open day or the radar view.
+                if (!stayed) putLocation(fix.location)
                 putString(KEY_LOCATION_MODE, if (followDevice) LocationMode.FOLLOW_DEVICE.name else LocationMode.FIXED.name)
                 putLong(KEY_LOCATION_REVISION, preferences.getLong(KEY_LOCATION_REVISION, 0) + 1)
                 putLong(KEY_DEVICE_LOCATION_TIME, fix.updatedAtEpochMillis)
@@ -354,7 +358,8 @@ class WeatherRepository(context: Context) {
             calibratedValueCount = blend.calibratedValueCount,
             currentSkyModelId = blend.currentSkyModelId,
         )
-        val forecastJson = JSONObject(blend.json).putForecastCalculation(calculation).toString()
+        val forecastRoot = JSONObject(blend.json).putForecastCalculation(calculation)
+        val forecastJson = forecastRoot.toString()
         val updatedAt = System.currentTimeMillis()
         val modelSnapshot = WeatherParser.parseForecast(forecastJson, updatedAt)
         val observations = metar.await() + chmi.await()
@@ -365,6 +370,7 @@ class WeatherRepository(context: Context) {
             observations = observations,
             // Count station network time toward observation age; keep updatedAt unchanged.
             now = Instant.now(),
+            elevationMeters = forecastRoot.optDouble("elevation").takeIf(Double::isFinite),
         )
         val observedCalculation = if (observedCurrent.skyObservationTime == null &&
             observedCurrent.weatherCode == modelSnapshot.current.weatherCode &&
@@ -470,6 +476,13 @@ class WeatherRepository(context: Context) {
         kotlin.math.abs(latitude - other.latitude) <= COORDINATE_EPSILON &&
             kotlin.math.abs(longitude - other.longitude) <= COORDINATE_EPSILON
 
+    /** A place saved while the geocoder was unavailable has no country and takes the next named fix. */
+    private fun CzechLocation.stillDescribes(fix: CzechLocation): Boolean {
+        val metres = FloatArray(1)
+        Location.distanceBetween(latitude, longitude, fix.latitude, fix.longitude, metres)
+        return metres[0] <= SAME_PLACE_METRES && (countryCode != null || fix.countryCode == null)
+    }
+
     private fun request(url: String, readTimeoutMillis: Int = READ_TIMEOUT_MILLIS): String {
         ensureForecastThreadActive()
         val connection = URL(url).openConnection() as HttpURLConnection
@@ -556,6 +569,7 @@ class WeatherRepository(context: Context) {
         private const val KEY_CACHE_UPDATED_AT = "cache_updated_at"
         private const val KEY_FAVORITE_LOCATIONS = "favorite_locations"
         private const val COORDINATE_EPSILON = 0.000_001
+        private const val SAME_PLACE_METRES = 1_000f
         private const val MAX_FAVORITE_LOCATIONS = 12
         private const val MINIMUM_SEARCH_LENGTH = 2
         private const val CONNECT_TIMEOUT_MILLIS = 10_000

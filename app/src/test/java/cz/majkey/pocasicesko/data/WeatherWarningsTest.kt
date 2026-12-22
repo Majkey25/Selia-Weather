@@ -116,6 +116,42 @@ class WeatherWarningsTest {
     }
 
     @Test
+    fun unchangedCzechFeedIsReusedFromDiskByANewProcessAndReplacedWhenItChanges() = runBlocking {
+        val file = File.createTempFile("warnings", ".xml").apply { delete() }
+        try {
+            var version = 1_790_000_000_000L
+            var headline = "Wind"
+            val downloads = mutableListOf<Long>()
+            fun repository() = WeatherWarningsRepository(mapOf(1317 to "6203"), SavedFeed(file) { url, known ->
+                assertTrue(url.endsWith(".xml"))
+                if (known == version) WarningResponse(null, known) else {
+                    downloads += known
+                    WarningResponse(cap(info("cs", "6203", headline)), version)
+                }
+            }) { """{"features":[{"attributes":{"kod":1317}}]}""" }
+            suspend fun headlines() = repository().fetch(brno, "cs", now).warnings.map { it.headline }
+            val first = headlines()
+            assertEquals(1, first.size)
+            assertEquals(first, headlines())
+            assertEquals(listOf(0L), downloads)
+            version += 60_000
+            headline = "Ice"
+            assertTrue(headlines().single() != first.single())
+            assertEquals(2, downloads.size)
+
+            for ((index, damaged) in listOf("<alert", "<!DOCTYPE html><html/>").withIndex()) {
+                file.writeText(damaged)
+                file.setLastModified(version)
+                assertEquals(WeatherWarningsStatus.UNAVAILABLE, repository().fetch(brno, "cs", now).status)
+                assertEquals("A damaged copy must be downloaded again", 1, headlines().size)
+                assertEquals(3 + index, downloads.size)
+            }
+        } finally {
+            file.delete()
+        }
+    }
+
+    @Test
     fun repositoryDistinguishesUnsupportedAndUnavailableAndPropagatesCancellation() = runBlocking {
         val repository = WeatherWarningsRepository(emptyMap()) { throw AssertionError("No network expected") }
         val uk = repository.fetch(brno.copy(countryCode = "GB"), now = now)

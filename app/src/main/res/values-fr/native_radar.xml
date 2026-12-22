@@ -12,4 +12,11 @@
     <string name="native_radar_failed">Image indisponible. Réessayez ou choisissez une autre heure.</string>
     <string name="native_radar_model_note">Futur · cumul du modèle sur l’intervalle se terminant à cette heure</string>
     <string name="native_radar_observed_note">Radar observé · RainViewer · les zones ombrées ne sont pas couvertes par le radar</string>
+    <string name="native_radar_duration_hours">%1$d h</string>
+    <string name="native_radar_full_range">Prévision complète</string>
+    <string name="native_radar_speed">Vitesse de lecture</string>
+    <string name="native_radar_speed_minutes">%1$d min/s</string>
+    <string name="native_radar_speed_hours">%1$d h/s</string>
+    <string name="native_radar_clouds">Couverture nuageuse</string>
+    <string name="native_radar_cloud_note">Prévision du modèle · couverture nuageuse à l’heure indiquée</string>
 </resources>

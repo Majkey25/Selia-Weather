@@ -30,7 +30,9 @@
     <string name="notification_uv_threshold">Indice UV minimal de %1$d</string>
     <string name="notification_look_ahead">Conseils pour les %1$d prochaines h</string>
     <string name="notification_location_title">%1$s · %2$s</string>
-    <string name="notification_rain_advice">Pluie ou neige possible pendant une heure à partir de %1$s. Prenez un parapluie ou un vêtement imperméable.</string>
+    <string name="notification_from">À partir de %1$s</string>
+    <string name="notification_rain_advice">%1$s Prenez un parapluie.</string>
+    <string name="notification_waterproof_advice">%1$s Portez un vêtement imperméable.</string>
     <string name="notification_cold_advice">Vers %1$s : %2$s prévus. Prenez un vêtement chaud.</string>
     <string name="notification_drop_advice">Pour %1$s : une baisse de près de %2$s est prévue en six heures. Prenez une couche supplémentaire.</string>
     <string name="notification_heat_advice">Vers %1$s : %2$s prévus. Prenez de l’eau et cherchez de l’ombre.</string>

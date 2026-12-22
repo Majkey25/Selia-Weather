@@ -1,5 +1,88 @@
 # Changelog
 
+## [0.7.47] - 2026-12-22
+
+- Load the radar again after you choose another place. Since 0.7.43, the map moved to the new place but stayed empty.
+- Show a more accurate current temperature in hills and mountains. Stations more than 200 m higher or lower no longer replace the local value.
+- Rate forecast confidence without letting one or two outlying models or a single uncertain hour mark the whole day as Low. High keeps its strict conditions.
+- Keep the forecast, open details and radar view when your followed location shifts by less than 1 km.
+- Save about 1.5 MB on each check for Czech weather warnings, which runs every 15 minutes. The app no longer downloads an unchanged warning file again.
+- Open notifications and widgets in the running app instead of stacking another copy of it.
+- Check for alerts every 15 minutes again after an outage, and keep widgets current when background location is off.
+- Apply the text size setting to sheets and dialogs. Draw the Moon with the correct side lit. Keep the radar view and the search text when you rotate the phone.
+- Explain when the forecast source cannot be reached. Stop loading animations that ran on hidden pages.
+- Halve the GitHub download to 24 MB. It now supports ARM phones and tablets; devices with Intel or AMD processors can use Google Play.
+
+## [0.7.46] - 2026-12-19
+
+- See strong winds and peak gusts in the daily forecast without opening the day. Rain, snow and storm information stays visible.
+- Forecast alerts now show the local time without a date. Alerts for another day include the weekday. Rain and snow alerts name the expected weather when the forecast supports it.
+- If a forecast changes for the same hour, a visible precipitation notification updates silently. Dismissed alerts stay closed.
+
+## [0.7.45] - 2026-12-12
+
+- Use the same cloud color for overcast skies, rain, drizzle, and snow. The sun stays yellow in the forecast and widget, even behind a cloud.
+- Make the difference between mostly sunny and partly cloudy clearer. Fog and thunderstorms now have their own cloud symbols.
+
+## [0.7.44] - 2026-12-12
+
+- Clear the previous forecast and retry delay when you switch locations. Choose another location or retry if the forecast fails to load.
+- Show the last update in the forecast location's time zone. Omit rain chances from the chart and widget when an hour is missing or repeated.
+- Skip conflicting hourly readings in weather alerts. Keep a delayed morning briefing separate from the next day's alarm.
+- Generate weather history CSV files faster by formatting shared details once per export.
+
+## [0.7.43] - 2026-12-12
+
+- Match daily icons to the precipitation types forecast throughout the day. Keep brief intense showers visible beside the prevailing sky.
+- Show daily fresh snowfall in the list and day details. Tap the next rain or snow period above the hourly graph to open its first hour.
+- Align hourly precipitation icons, model comparisons and alerts with the same time interval.
+- Check radar images against the visible map before switching providers. Handle views across the date line and clear mismatched layers after a failed switch.
+
+## [0.7.42] - 2026-12-10
+
+- Use hourly ČHMÚ ALADIN precipitation and cloud images for Czech forecast maps. Show the available duration when it is shorter than the selected window.
+- Recover from slow forecast sources and missing or unreadable images across playback ranges.
+- Smooth transitions between hourly images and keep the timeline in step with the map.
+
+## [0.7.41] - 2026-12-10
+
+- Prepare radar frames before their playback step, keep the current image visible during loading, and reduce flashes in the radar map and controls.
+- Keep the 24-hour precipitation animation moving when individual model images time out. Flag missing frames and keep their original times on the slider.
+- Add ČHMÚ radar observations every five minutes and a separate one-hour nowcast with ten-minute steps for Czech locations.
+- Use ČHMÚ ALADIN hourly precipitation images for the 24-hour window in Czechia, with the established forecast sources available as fallbacks.
+
+## [0.7.40] - 2026-12-10
+
+- Add forecast radar windows for 6, 24 and 72 hours with independent playback speeds and a cloud-cover layer.
+- Play each available frame in the 6- and 24-hour windows, with smoother movement between model frames and a compact map controller.
+
+## [0.7.39] - 2026-12-08
+
+- Show sustained drizzle, rain and snow in the daily forecast, including overnight periods. Combine precipitation types when several are expected and show when the day is mostly overcast.
+
+## [0.7.38] - 2026-12-04
+
+- Add a temperature outlook under the daily forecast with 7-, 14-, and 28-day scenario ranges, a six-month seasonal outlook, and a 12-month climate reference.
+
+## [0.7.37] - 2026-11-30
+
+- Redraw the forecast sun with a solid center and rounded rays that stay distinct in small icons.
+- Explain when the Czech ALADIN series switches to ECMWF IFS HRES and stop requesting retired BOM forecast data.
+
+## [0.7.36] - 2026-11-30
+
+- Show which forecast hours have low confidence and why. Distinguish model agreement from rain chance.
+- Use the correct local day for rain, gusts, and thunderstorms near midnight. Preserve newer saved forecasts when refreshes overlap.
+- Announce the selected radar time and let screen reader users step between two available frames.
+
+## [0.7.35] - 2026-11-27
+
+- Recenter the radar immediately when Android animations are disabled.
+
+## [0.7.34] - 2026-11-26
+
+- Check automatic location at most every five minutes while the app is open. Reuse recent Android fixes and try the network provider before GPS.
+
 ## [0.7.33] - 2026-11-25
 
 - Suppress repeated notifications for continuous forecast conditions. Keep official alerts quiet when previously delivered warnings are removed or return unchanged.

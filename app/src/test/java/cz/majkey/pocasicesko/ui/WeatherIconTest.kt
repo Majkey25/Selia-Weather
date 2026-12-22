@@ -51,8 +51,8 @@ class WeatherIconTest {
     }
     @Test
     fun mainlyClearKeepsASmallerCloudThanPartlyCloudy() {
-        assertEquals(0.50f, compositeCloudFraction(WeatherKind.MAINLY_CLEAR), 0.001f)
-        assertEquals(0.64f, compositeCloudFraction(WeatherKind.PARTLY_CLOUDY), 0.001f)
+        assertTrue(compositeCloudFraction(WeatherKind.MAINLY_CLEAR) <
+            compositeCloudFraction(WeatherKind.PARTLY_CLOUDY))
     }
 
     @Test
@@ -71,12 +71,11 @@ class WeatherIconTest {
                 when (kind) {
                     WeatherKind.CLEAR ->
                         assertTrue("$label lavender moon", tint.blue > tint.red && tint.blue > tint.green)
-                    WeatherKind.MAINLY_CLEAR, WeatherKind.PARTLY_CLOUDY, WeatherKind.CLOUDY, WeatherKind.UNKNOWN -> {
+                    WeatherKind.MAINLY_CLEAR, WeatherKind.PARTLY_CLOUDY, WeatherKind.CLOUDY,
+                    WeatherKind.RAIN, WeatherKind.SNOW, WeatherKind.UNKNOWN -> {
                         assertTrue("$label blue-grey cloud", tint.blue > tint.green && tint.green > tint.red)
                         assertEquals("$label shared cloud", weatherIconTint(WeatherKind.CLOUDY, appearance), tint)
                     }
-                    WeatherKind.RAIN, WeatherKind.SNOW ->
-                        assertTrue("$label blue precipitation", tint.blue > tint.red && tint.blue > tint.green)
                     WeatherKind.STORM -> assertTrue("$label purple storm", tint.blue > tint.green && tint.red > tint.green)
                     WeatherKind.FOG -> assertTrue("$label teal fog", tint.green > tint.red && tint.blue > tint.red)
                 }

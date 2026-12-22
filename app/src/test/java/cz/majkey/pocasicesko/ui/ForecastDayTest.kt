@@ -105,6 +105,33 @@ class ForecastDayTest {
     }
 
     @Test
+    fun dayHighlightsStrongWindOrAPeakGustWithoutConfusingTheTwo() {
+        fun highlight(speed: Double, gust: Double?) = dailyWindHighlight(
+            day("2026-12-19").copy(windSpeedMax = speed, windGustsMax = gust),
+        )
+        assertEquals(null, highlight(16.0, null))
+        assertEquals(null, highlight(29.9, 49.9))
+        assertEquals(DailyWindHighlight.WIND, highlight(30.0, null))
+        assertEquals(DailyWindHighlight.GUSTS, highlight(37.0, 49.0))
+        assertEquals(DailyWindHighlight.GUSTS, highlight(20.0, 50.0))
+        assertEquals(DailyWindHighlight.GUSTS, highlight(42.0, 73.0))
+        assertEquals(DailyWindHighlight.WIND, highlight(67.0, 51.0))
+        assertEquals(DailyWindHighlight.WIND, highlight(67.0, 67.0))
+    }
+
+    @Test
+    fun invalidWindValuesNeitherHideValidGustsNorCreateHighlights() {
+        val day = day("2026-12-19")
+        for (invalid in listOf(-1.0, Double.NaN, Double.POSITIVE_INFINITY, 999.0)) {
+            assertEquals(null, dailyWindHighlight(day.copy(windSpeedMax = invalid, windGustsMax = invalid)))
+            assertEquals(DailyWindHighlight.GUSTS,
+                dailyWindHighlight(day.copy(windSpeedMax = invalid, windGustsMax = 66.0)))
+            assertEquals(DailyWindHighlight.WIND,
+                dailyWindHighlight(day.copy(windSpeedMax = 45.0, windGustsMax = invalid)))
+        }
+    }
+
+    @Test
     fun dailyRowsUsePlainWeatherIconsWithoutTargets() {
         val source = File(
             System.getProperty("user.dir"),
@@ -146,11 +173,15 @@ class ForecastDayTest {
     }
 
     @Test
-    fun formatsUpdatedAtInSelectedLocale() {
+    fun formatsCachedUpdateInTheForecastTimeAndSelectedLocale() {
         val epochMillis = Instant.parse("2026-08-24T10:00:00Z").toEpochMilli()
 
-        assertEquals("8/24/26, 12:00 PM", formatUpdatedAt(epochMillis, Locale.US))
-        assertEquals("24.08.26 12:00", formatUpdatedAt(epochMillis, Locale.forLanguageTag("cs-CZ")))
+        val czech = Locale.forLanguageTag("cs-CZ")
+        assertEquals("8/24/26, 12:00 PM", formatUpdatedAt(epochMillis, Locale.US, "Europe/Prague", null))
+        assertEquals("24.08.26 12:00", formatUpdatedAt(epochMillis, czech, "Europe/Prague", null))
+        assertEquals("24.08.26 6:00", formatUpdatedAt(epochMillis, czech, "America/New_York", null))
+        assertEquals("24.08.26 15:30", formatUpdatedAt(epochMillis, czech, "unknown", 19_800))
+        assertEquals("24.08.26 10:00 UTC", formatUpdatedAt(epochMillis, czech, "unknown", null))
     }
 
     private fun hour(time: String) = HourlyWeather(

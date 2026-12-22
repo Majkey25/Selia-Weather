@@ -1,4 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <color name="launcher_background">#08072B</color>
+    <color name="weather_sun">#FFD34F</color>
+    <color name="weather_sun_amber">#BE7800</color>
 </resources>

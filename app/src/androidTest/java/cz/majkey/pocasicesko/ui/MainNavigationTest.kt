@@ -1,5 +1,6 @@
 package cz.majkey.pocasicesko.ui
 
+import android.app.UiAutomation.FLAG_DONT_SUPPRESS_ACCESSIBILITY_SERVICES
 import android.content.ComponentCallbacks
 import android.content.Context
 import android.content.ContextWrapper
@@ -155,7 +156,7 @@ class MainNavigationTest {
         var height = 0
         compose.runOnIdle { view.getLocationOnScreen(origin); width = view.width; height = view.height }
         val started = SystemClock.uptimeMillis()
-        val automation = InstrumentationRegistry.getInstrumentation().uiAutomation
+        val automation = InstrumentationRegistry.getInstrumentation().getUiAutomation(FLAG_DONT_SUPPRESS_ACCESSIBILITY_SERVICES)
         fun send(action: Int, fraction: Float) {
             val event = MotionEvent.obtain(started, SystemClock.uptimeMillis(), action,
                 origin[0] + width * fraction, origin[1] + height * 0.45f, 0)

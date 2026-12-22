@@ -23,13 +23,14 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.pager.HorizontalPager
 import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowRight
+import androidx.compose.material.icons.automirrored.rounded.ShowChart
 import androidx.compose.material.icons.rounded.AcUnit
 import androidx.compose.material.icons.rounded.Air
 import androidx.compose.material.icons.rounded.Compress
@@ -53,7 +54,6 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
-import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -72,6 +72,7 @@ import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.heading
@@ -87,17 +88,24 @@ import androidx.compose.ui.res.stringResource
 import cz.majkey.pocasicesko.R
 import cz.majkey.pocasicesko.data.CzechLocation
 import cz.majkey.pocasicesko.data.CurrentWeather
+import cz.majkey.pocasicesko.data.DailyPrecipitation
 import cz.majkey.pocasicesko.data.DailyWeather
 import cz.majkey.pocasicesko.data.HistoryArchive
 import cz.majkey.pocasicesko.data.HourlyWeather
+import cz.majkey.pocasicesko.data.isPrecipitationCode
+import cz.majkey.pocasicesko.data.WeatherCondition
 import cz.majkey.pocasicesko.data.WeatherKind
 import cz.majkey.pocasicesko.data.WeatherSnapshot
 import cz.majkey.pocasicesko.data.WeatherWarningsResult
+import cz.majkey.pocasicesko.data.TemperatureOutlookPoint
+import cz.majkey.pocasicesko.data.TemperatureOutlookRange
 import cz.majkey.pocasicesko.data.ForecastConfidence
 import cz.majkey.pocasicesko.data.ConfidenceLevel
 import cz.majkey.pocasicesko.data.ConfidenceReason
 import cz.majkey.pocasicesko.data.dailyForecastConfidence
+import cz.majkey.pocasicesko.data.forecastHoursByDate
 import cz.majkey.pocasicesko.data.hourlyForecastConfidence
+import cz.majkey.pocasicesko.data.hourlyPrecipitationByStart
 import cz.majkey.pocasicesko.data.conditionFor
 import cz.majkey.pocasicesko.data.skyConditionTime
 import cz.majkey.pocasicesko.units.MeasurementSystem
@@ -105,6 +113,7 @@ import cz.majkey.pocasicesko.units.WeatherUnitFormatter
 import java.time.Instant
 import java.time.LocalDate
 import java.time.LocalDateTime
+import java.time.YearMonth
 import java.time.ZoneOffset
 import java.time.temporal.ChronoUnit
 import java.time.ZoneId
@@ -157,6 +166,7 @@ internal fun ForecastScreen(
     refreshError: String?,
     measurementSystem: MeasurementSystem,
     loadHistory: suspend (CzechLocation) -> HistoryArchive,
+    loadTemperatureOutlook: suspend (CzechLocation, TemperatureOutlookRange, YearMonth) -> List<TemperatureOutlookPoint>,
     onSearch: () -> Unit,
     onRefresh: () -> Unit,
     onSettings: () -> Unit,
@@ -169,16 +179,19 @@ internal fun ForecastScreen(
     val localNow = rememberForecastLocalTime(snapshot.timezone, snapshot.utcOffsetSeconds)
     val currentDate = localNow?.toLocalDate()?.toString()
     val currentDayIndex = forecastStartIndex(snapshot.daily, currentDate)
-    val precipitationByStart = remember(snapshot.hourly) { hourlyPrecipitationByStart(snapshot.hourly) }
+    val precipitationByStart = snapshot.precipitationByStart
+    val forecastDays = remember(snapshot.daily, currentDayIndex) { snapshot.daily.drop(currentDayIndex).take(14) }
+    val hoursByDate = remember(snapshot.hourly) { forecastHoursByDate(snapshot.hourly) }
     val fetchedAge = System.currentTimeMillis() - snapshot.updatedAtEpochMillis
     val dailyConfidence = remember(snapshot, localNow) {
-        snapshot.daily.associate { it.date to dailyForecastConfidence(it.date, snapshot.hourly, precipitationByStart, localNow, fetchedAge,
+        forecastDays.associate { it.date to dailyForecastConfidence(it.date, hoursByDate[it.date].orEmpty(), precipitationByStart, localNow, fetchedAge,
             snapshot.current, snapshot.calculation?.currentSkyModelId, snapshot.utcOffsetSeconds) }
     }
     var selectedDayIndex by rememberSaveable(location.latitude, location.longitude) { mutableStateOf<Int?>(null) }
-    var selectedHourTime by rememberSaveable(location.latitude, location.longitude) { mutableStateOf<String?>(null) }
+    var selectedHourKey by rememberSaveable(location.latitude, location.longitude) { mutableStateOf<String?>(null) }
     var showDetails by rememberSaveable(location.latitude, location.longitude) { mutableStateOf(false) }
     var openHistory by rememberSaveable(location.latitude, location.longitude) { mutableStateOf(false) }
+    var showOutlook by rememberSaveable(location.latitude, location.longitude) { mutableStateOf(false) }
     Box(Modifier.fillMaxSize()) {
         LazyColumn(
             modifier = Modifier
@@ -191,8 +204,9 @@ internal fun ForecastScreen(
                 LocationHeader(
                     location = location,
                     refreshing = refreshing,
-                    fromCache = fromCache || refreshError != null,
-                    updatedAt = snapshot.updatedAtEpochMillis,
+                    cachedAt = if (fromCache || refreshError != null) {
+                        formatUpdatedAt(snapshot.updatedAtEpochMillis, locale, snapshot.timezone, snapshot.utcOffsetSeconds)
+                    } else null,
                     onSearch = onSearch,
                     onRefresh = onRefresh,
                     onSettings = onSettings,
@@ -203,29 +217,33 @@ internal fun ForecastScreen(
                 WeatherHero(snapshot = snapshot, units = units, localNow = localNow)
             }
             item {
-                HourlyGraphPanel(snapshot = snapshot, units = units, localNow = localNow,
-                    onHourClick = { time ->
-                        snapshot.daily.indexOfFirst { it.date == time.take(10) }.takeIf { it >= 0 }?.let {
-                            selectedHourTime = time
+                HourlyGraphPanel(snapshot = snapshot, units = units, localNow = localNow, precipitationByStart = precipitationByStart,
+                    onHourClick = { key ->
+                        snapshot.daily.indexOfFirst { it.date == key.take(10) }.takeIf { it >= 0 }?.let {
+                            selectedHourKey = key
                             selectedDayIndex = it
                         }
                     })
             }
             item {
-                CurrentMetrics(snapshot = snapshot, units = units, localNow = localNow)
-            }
-            item {
                 DailyForecastPanel(
-                    days = snapshot.daily.drop(currentDayIndex),
+                    days = forecastDays,
                     units = units,
                     currentDate = currentDate,
-                    onDayClick = { selectedHourTime = null; selectedDayIndex = currentDayIndex + it },
+                    onDayClick = { selectedHourKey = null; selectedDayIndex = currentDayIndex + it },
                     confidenceByDay = dailyConfidence,
                 )
             }
             item {
+                CurrentMetrics(snapshot = snapshot, units = units, localNow = localNow)
+            }
+            item {
                 WeatherPanel {
                     Column {
+                        WeatherDetailAction(R.string.temperature_outlook, Icons.AutoMirrored.Rounded.ShowChart) {
+                            showOutlook = true
+                        }
+                        HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
                         WeatherDetailAction {
                             openHistory = false
                             showDetails = true
@@ -251,10 +269,12 @@ internal fun ForecastScreen(
             units = units,
             onDismiss = { selectedDayIndex = null },
             updatedAtEpochMillis = snapshot.updatedAtEpochMillis,
-            initialHourTime = selectedHourTime,
+            initialHourKey = selectedHourKey,
             current = snapshot.current,
             currentSkyModelId = snapshot.calculation?.currentSkyModelId,
             utcOffsetSeconds = snapshot.utcOffsetSeconds,
+            confidenceByDay = dailyConfidence,
+            precipitationByStart = precipitationByStart,
         )
     }
     if (showDetails) {
@@ -268,10 +288,21 @@ internal fun ForecastScreen(
             onDismiss = { showDetails = false },
         )
     }
+    if (showOutlook) {
+        val date = localNow?.toLocalDate()
+            ?: snapshot.daily.getOrNull(currentDayIndex)?.date?.let { runCatching { LocalDate.parse(it) }.getOrNull() }
+            ?: LocalDate.now(ZoneOffset.UTC)
+        TemperatureOutlookSheet(location, YearMonth.from(date), units, loadTemperatureOutlook,
+            onDismiss = { showOutlook = false })
+    }
 }
 
 @Composable
-private fun WeatherDetailAction(label: Int = R.string.open_weather_details, onClick: () -> Unit) {
+private fun WeatherDetailAction(
+    label: Int = R.string.open_weather_details,
+    icon: ImageVector = if (label == R.string.history_title) Icons.Rounded.History else Icons.Rounded.Info,
+    onClick: () -> Unit,
+) {
     Surface(
         onClick = onClick,
         modifier = Modifier.fillMaxWidth().heightIn(min = 56.dp),
@@ -281,7 +312,7 @@ private fun WeatherDetailAction(label: Int = R.string.open_weather_details, onCl
             modifier = Modifier.padding(horizontal = 16.dp, vertical = 16.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            Icon(if (label == R.string.history_title) Icons.Rounded.History else Icons.Rounded.Info,
+            Icon(icon,
                 contentDescription = null, modifier = Modifier.padding(end = 12.dp).size(22.dp),
                 tint = MaterialTheme.colorScheme.onSurfaceVariant)
             Text(
@@ -302,14 +333,12 @@ private fun WeatherDetailAction(label: Int = R.string.open_weather_details, onCl
 private fun LocationHeader(
     location: CzechLocation,
     refreshing: Boolean,
-    fromCache: Boolean,
-    updatedAt: Long,
+    cachedAt: String?,
     onSearch: () -> Unit,
     onRefresh: () -> Unit,
     onSettings: () -> Unit,
     locationStatus: String? = null,
 ) {
-    val locale = LocalConfiguration.current.locales[0]
     Column(horizontalAlignment = Alignment.CenterHorizontally) {
         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
             IconButton(
@@ -365,9 +394,9 @@ private fun LocationHeader(
             fontSize = 12.sp,
             modifier = Modifier.padding(top = 2.dp),
         )
-        if (fromCache) {
+        if (cachedAt != null) {
             Text(
-                text = stringResource(R.string.cached_data, formatUpdatedAt(updatedAt, locale)),
+                text = stringResource(R.string.cached_data, cachedAt),
                 color = MaterialTheme.colorScheme.primary,
                 fontSize = 12.sp,
                 modifier = Modifier.padding(top = 4.dp),
@@ -420,29 +449,124 @@ internal fun WeatherHero(snapshot: WeatherSnapshot, units: WeatherUnitFormatter,
     }
 }
 
-@Composable
-internal fun HourlyGraphPanel(snapshot: WeatherSnapshot, units: WeatherUnitFormatter, localNow: LocalDateTime?, onHourClick: (String) -> Unit) {
-    val locale = LocalConfiguration.current.locales[0]
-    val precipitationByStart = remember(snapshot.hourly) { hourlyPrecipitationByStart(snapshot.hourly) }
-    val currentHour = localNow?.toString()?.take(13) ?: snapshot.current.time.take(13)
-    val hours = upcomingHours(snapshot.hourly, currentHour)
-    val confidenceByTime = remember(snapshot, localNow) {
-        val age = System.currentTimeMillis() - snapshot.updatedAtEpochMillis
-        hours.associate { hour ->
-            val shownCurrent = snapshot.current.takeIf {
-                isCurrentForecastHour(hour.time, localNow) && isCurrentForecastHour(it.time, localNow)
-            }
-            hour.time to hourlyForecastConfidence(hour, precipitationByStart[hour.time], localNow, age,
-                hourlyDisplayCondition(hour, shownCurrent, localNow).first,
-                if (shownCurrent != null) snapshot.calculation?.currentSkyModelId else hour.skySourceModelId,
-                shownConditionTime = if (shownCurrent != null) shownCurrent.skyConditionTime(snapshot.utcOffsetSeconds) else hour.time)
+// A single contiguous event. Trace totals without a matching condition cannot start one.
+internal fun nextPrecipitationWindow(
+    hours: List<HourlyWeather>,
+    ends: Map<String, HourlyWeather?>,
+    now: LocalDateTime,
+): List<HourlyWeather> {
+    val startHour = now.withMinute(0).withSecond(0).withNano(0)
+    val limit = startHour.plusDays(1)
+    val window = mutableListOf<HourlyWeather>()
+    for (hour in hours) {
+        val end = ends[hour.time]
+        val measurable = end != null && end.precipitation.isFinite() && end.precipitation >= 0.1
+        if (end == null || !isPrecipitationCode(end.weatherCode) || !measurable && end.weatherCode !in 95..99) {
+            if (window.isNotEmpty()) break
+            continue
         }
+        if (window.isNotEmpty() && (window.last().time != hour.time || end.weatherCode != window.first().weatherCode)) break
+        val start = LocalDateTime.parse(hour.time)
+        if (start > startHour && start < limit) window += end
+    }
+    return window
+}
+
+@Composable
+private fun PrecipitationWindow(
+    window: List<HourlyWeather>,
+    units: WeatherUnitFormatter,
+    locale: java.util.Locale,
+    onHourClick: (String) -> Unit,
+) {
+    val first = window.first()
+    val start = LocalDateTime.parse(first.time).minusHours(1)
+    val end = LocalDateTime.parse(window.last().time)
+    val condition = conditionFor(first.weatherCode)
+    val interval = "${formatDay(start.toLocalDate().toString(), locale)} ${start.toLocalTime()}–${end.toLocalTime()}"
+    val amount = if (condition.kind == WeatherKind.SNOW) {
+        // Missing snowfall cannot be replaced with millimetres of water.
+        val snow = window.mapNotNull { it.snowfall?.takeIf { cm -> cm.isFinite() && cm >= 0 } }
+        if (snow.size == window.size) units.positiveSnowfall(snow.sum()) else null
+    } else window.sumOf { it.precipitation }.takeIf { it.isFinite() && it > 0 }?.let(units::precipitation)
+    Row(Modifier.fillMaxWidth().clip(MaterialTheme.shapes.medium)
+        .clickable { onHourClick(start.toString()) }.heightIn(min = 48.dp),
+        verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        WeatherIcon(kind = condition.kind, conditionKey = condition.key, weatherCode = first.weatherCode,
+            isDay = true, contentDescription = null, modifier = Modifier.size(22.dp))
+        Column(Modifier.weight(1f).padding(vertical = 6.dp)) {
+            Text(stringResource(condition.labelResource()), style = MaterialTheme.typography.titleSmall)
+            Text(interval, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        }
+        if (amount != null) Text(amount, style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.primary)
+        Icon(Icons.AutoMirrored.Rounded.KeyboardArrowRight, stringResource(R.string.open_hourly_detail),
+            tint = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.size(18.dp))
+    }
+}
+
+internal data class ForecastHourRow(
+    val hour: HourlyWeather,
+    val key: String,
+    val isCurrent: Boolean,
+    val condition: WeatherCondition,
+    val iconIsDay: Boolean,
+    val confidence: ForecastConfidence,
+    val precipitationHour: HourlyWeather?,
+)
+
+internal fun hourlyForecastRows(
+    hours: List<HourlyWeather>,
+    precipitationByStart: Map<String, HourlyWeather?>,
+    localNow: LocalDateTime?,
+    fetchedAgeMillis: Long,
+    current: CurrentWeather?,
+    currentSkyModelId: String?,
+    utcOffsetSeconds: Int?,
+): List<ForecastHourRow> {
+    // A repeated local hour has no per-row offset. Keep source order without guessing which row is current.
+    val currentTime = hours.singleOrNull { isCurrentForecastHour(it.time, localNow) }?.time
+    val occurrences = mutableMapOf<String, Int>()
+    return hours.map { hour ->
+        val occurrence = occurrences.getOrDefault(hour.time, 0) + 1
+        occurrences[hour.time] = occurrence
+        val key = if (occurrence == 1) hour.time else "${hour.time}#$occurrence"
+        val isCurrent = hour.time == currentTime
+        val shownCurrent = current?.takeIf { isCurrent && isCurrentForecastHour(it.time, localNow) }
+        val precipitationHour = precipitationByStart[hour.time]
+        val (condition, iconIsDay) = hourlyDisplayCondition(hour, shownCurrent, localNow, precipitationHour)
+        val confidence = hourlyForecastConfidence(hour, precipitationHour, localNow, fetchedAgeMillis, condition,
+            if (shownCurrent != null) currentSkyModelId else hour.skySourceModelId,
+            shownConditionTime = if (shownCurrent != null) shownCurrent.skyConditionTime(utcOffsetSeconds) else hour.time)
+        ForecastHourRow(hour, key, isCurrent, condition, iconIsDay, confidence, precipitationHour)
+    }
+}
+
+@Composable
+internal fun HourlyGraphPanel(
+    snapshot: WeatherSnapshot,
+    units: WeatherUnitFormatter,
+    localNow: LocalDateTime?,
+    precipitationByStart: Map<String, HourlyWeather?> = snapshot.precipitationByStart,
+    onHourClick: (String) -> Unit,
+) {
+    val locale = LocalConfiguration.current.locales[0]
+    val currentHour = localNow?.toString()?.take(13) ?: snapshot.current.time.take(13)
+    val hours = remember(snapshot.hourly, currentHour) { upcomingHours(snapshot.hourly, currentHour) }
+    val rows = remember(snapshot, localNow, precipitationByStart) {
+        hourlyForecastRows(hours, precipitationByStart, localNow, System.currentTimeMillis() - snapshot.updatedAtEpochMillis,
+            snapshot.current, snapshot.calculation?.currentSkyModelId, snapshot.utcOffsetSeconds)
     }
     val scrollState = rememberScrollState()
     val itemWidth = maxOf(68.dp, 56.dp * LocalDensity.current.fontScale)
     Column {
         SectionTitle(stringResource(R.string.next_hours, HOURLY_OUTLOOK_COUNT))
-        Spacer(Modifier.height(12.dp))
+        val window = remember(hours, precipitationByStart, currentHour) {
+            localNow?.let { nextPrecipitationWindow(hours, precipitationByStart, it) }.orEmpty()
+        }
+        if (window.isNotEmpty()) PrecipitationWindow(window, units, locale) { time ->
+            rows.firstOrNull { it.hour.time.take(16) == time }?.let { onHourClick(it.key) }
+        }
+        else Spacer(Modifier.height(12.dp))
         if (hours.isEmpty()) {
             Text(stringResource(R.string.unavailable), color = MaterialTheme.colorScheme.onSurfaceVariant)
         } else {
@@ -459,15 +583,15 @@ internal fun HourlyGraphPanel(snapshot: WeatherSnapshot, units: WeatherUnitForma
                     ) {
                         Column(Modifier.clearAndSetSemantics { }) {
                             Row {
-                                hours.forEach { hour ->
+                                rows.forEach { row ->
                                     Text(
-                                        text = if (isCurrentForecastHour(hour.time, localNow)) {
+                                        text = if (row.isCurrent) {
                                             stringResource(R.string.now)
                                         } else {
-                                            hour.time.substringAfter('T').take(5)
+                                            row.hour.time.substringAfter('T').take(5)
                                         },
                                         modifier = Modifier.width(itemWidth),
-                                        color = if (isCurrentForecastHour(hour.time, localNow)) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
+                                        color = if (row.isCurrent) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
                                         fontSize = 12.sp,
                                         textAlign = TextAlign.Center,
                                     )
@@ -475,14 +599,14 @@ internal fun HourlyGraphPanel(snapshot: WeatherSnapshot, units: WeatherUnitForma
                             }
                             Spacer(Modifier.height(9.dp))
                             Row {
-                                hours.forEach { hour ->
-                                    val (condition, iconIsDay) = hourlyDisplayCondition(hour, snapshot.current, localNow)
+                                rows.forEach { row ->
+                                    val condition = row.condition
                                     Box(Modifier.width(itemWidth), contentAlignment = Alignment.Center) {
                                         WeatherIcon(
                                             kind = condition.kind,
                                             conditionKey = condition.key,
                                             weatherCode = condition.weatherCode,
-                                            isDay = iconIsDay,
+                                            isDay = row.iconIsDay,
                                             contentDescription = null,
                                             modifier = Modifier.size(25.dp),
                                         )
@@ -492,7 +616,7 @@ internal fun HourlyGraphPanel(snapshot: WeatherSnapshot, units: WeatherUnitForma
                             Spacer(Modifier.height(5.dp))
                             HourlyMeteogram(
                                 hours = hours,
-                                precipitationHours = hours.map { precipitationByStart[it.time] },
+                                precipitationHours = rows.map { it.precipitationHour },
                                 columnWidth = itemWidth,
                                 modifier = Modifier
                                     .fillMaxWidth()
@@ -511,8 +635,8 @@ internal fun HourlyGraphPanel(snapshot: WeatherSnapshot, units: WeatherUnitForma
                             }
                             Spacer(Modifier.height(5.dp))
                             Row {
-                                hours.forEach { hour ->
-                                    HourPrecipitationColumn(precipitationByStart[hour.time], units, Modifier.width(itemWidth))
+                                rows.forEach { row ->
+                                    HourPrecipitationColumn(row.precipitationHour, units, Modifier.width(itemWidth))
                                 }
                             }
                             Row {
@@ -541,22 +665,22 @@ internal fun HourlyGraphPanel(snapshot: WeatherSnapshot, units: WeatherUnitForma
                                 }
                             }
                             Row {
-                                hours.forEach { hour ->
+                                rows.forEach { row ->
                                     Box(Modifier.width(itemWidth), contentAlignment = Alignment.Center) {
-                                        ConfidenceRating(confidenceByTime.getValue(hour.time).level, text = "")
+                                        ConfidenceRating(row.confidence.level, text = "")
                                     }
                                 }
                             }
                         }
                         Row(Modifier.matchParentSize()) {
-                            hours.forEach { hour ->
-                                val (condition, _) = hourlyDisplayCondition(hour, snapshot.current, localNow)
-                                val time = if (isCurrentForecastHour(hour.time, localNow)) {
+                            rows.forEach { row ->
+                                val hour = row.hour
+                                val time = if (row.isCurrent) {
                                     stringResource(R.string.now)
                                 } else {
                                     hour.time.substringAfter('T').take(5)
                                 }
-                                val precipitationHour = precipitationByStart[hour.time]
+                                val precipitationHour = row.precipitationHour
                                 val interval = hourlyStartingPrecipitationInterval(hour.time, locale)
                                 val snowLabel = forecastSnowfallLabel(precipitationHour?.snowfall, units)
                                 val precipitationLabel = "${stringResource(R.string.precipitation)} " +
@@ -570,11 +694,10 @@ internal fun HourlyGraphPanel(snapshot: WeatherSnapshot, units: WeatherUnitForma
                                     (interval?.let { ", " + stringResource(R.string.precipitation_interval, it) } ?: "")
                                 val windLabel = "${stringResource(R.string.wind)} ${units.windSpeed(hour.windSpeed)}, " +
                                     stringResource(windDirectionResource(hour.windDirection))
-                                val confidence = confidenceByTime.getValue(hour.time)
-                                val confidenceText = stringResource(R.string.confidence_label, stringResource(confidence.level.labelResource()))
+                                val confidenceText = stringResource(R.string.confidence_label, stringResource(row.confidence.level.labelResource()))
                                 val description = hourlyAccessibilityDescription(
                                     time = time,
-                                    condition = stringResource(condition.labelResource()),
+                                    condition = stringResource(row.condition.labelResource()),
                                     temperature = units.temperature(hour.temperature) + ", " +
                                         stringResource(R.string.feels_like_temperature,
                                             hour.apparentTemperature?.takeIf(Double::isFinite)?.let(units::temperature)
@@ -586,7 +709,7 @@ internal fun HourlyGraphPanel(snapshot: WeatherSnapshot, units: WeatherUnitForma
                                     modifier = Modifier
                                         .width(itemWidth)
                                         .fillMaxHeight()
-                                        .clickable { onHourClick(hour.time) }
+                                        .clickable { onHourClick(row.key) }
                                         .semantics { contentDescription = description },
                                 )
                             }
@@ -631,6 +754,10 @@ private fun WeatherUnitFormatter.positiveSnowfall(centimetres: Double?): String?
 @Composable
 private fun forecastSnowfallLabel(centimetres: Double?, units: WeatherUnitFormatter): String? =
     units.positiveSnowfall(centimetres)?.let { "${stringResource(R.string.snowfall)} $it" }
+
+@Composable
+private fun dailyNewSnowLabel(day: DailyWeather, units: WeatherUnitFormatter): String? =
+    units.positiveSnowfall(day.snowfallSum)?.let { stringResource(R.string.daily_new_snow_amount, it) }
 
 private data class CurrentMetric(val icon: ImageVector, val label: String, val value: String, val note: String)
 
@@ -744,9 +871,20 @@ internal fun DailyRow(
     confidence: ForecastConfidence? = null,
 ) {
     val condition = conditionFor(day.displayWeatherCode)
-    val conditionLabel = stringResource(condition.labelResource())
-    val hazardLabel = if (conditionFor(day.weatherCode).kind == WeatherKind.STORM && condition.kind != WeatherKind.STORM)
-        " · " + stringResource(conditionFor(day.weatherCode).labelResource()) else ""
+    val (label, icon) = when (day.displayPrecipitation) {
+        DailyPrecipitation.DRIZZLE_AND_RAIN -> R.string.daily_drizzle_and_rain to R.drawable.ic_weather_daily_drizzle_rain
+        DailyPrecipitation.DRIZZLE_AND_SNOW -> R.string.daily_drizzle_and_snow to R.drawable.ic_weather_daily_drizzle_snow
+        DailyPrecipitation.RAIN_AND_SNOW -> R.string.daily_rain_and_snow to R.drawable.ic_weather_rain_snow
+        DailyPrecipitation.DRIZZLE_RAIN_AND_SNOW ->
+            R.string.daily_drizzle_rain_and_snow to R.drawable.ic_weather_daily_drizzle_rain_snow
+        null -> condition.labelResource() to null
+    }
+    val conditionLabel = stringResource(label)
+    val hazardCodes = day.displayHazardCodes.filter { it != day.displayWeatherCode || day.displayPrecipitation != null }
+    val hazardLabel = hazardCodes.map { stringResource(conditionFor(it).labelResource()) }.distinct()
+        .joinToString(separator = "") { " · " + it }
+    val wind = day.windSpeedMax.takeIf { it in 0.0..500.0 }?.let(units::windSpeed)
+    val windHighlight = dailyWindHighlight(day)
     val locale = LocalConfiguration.current.locales[0]
     Column(
         modifier = Modifier
@@ -771,20 +909,34 @@ internal fun DailyRow(
                     lineHeight = 16.sp,
                 )
             }
-            WeatherIcon(
-                kind = condition.kind,
-                conditionKey = condition.key,
-                weatherCode = condition.weatherCode,
-                isDay = true,
-                contentDescription = conditionLabel,
-                modifier = Modifier.size(27.dp),
-            )
-            Text(
-                text = conditionLabel,
-                modifier = Modifier.weight(1.5f).padding(horizontal = 8.dp),
-                fontSize = 14.sp,
-                lineHeight = 20.sp,
-            )
+            if (icon == null) {
+                WeatherIcon(
+                    kind = condition.kind,
+                    conditionKey = condition.key,
+                    weatherCode = condition.weatherCode,
+                    isDay = true,
+                    contentDescription = null,
+                    modifier = Modifier.size(27.dp),
+                )
+            } else {
+                Icon(
+                    painterResource(icon),
+                    contentDescription = null,
+                    modifier = Modifier.size(27.dp),
+                    tint = weatherIconTint(WeatherKind.CLOUDY, LocalWeatherAppearance.current),
+                )
+            }
+            Column(Modifier.weight(1.5f).padding(horizontal = 8.dp)) {
+                Text(conditionLabel, fontSize = 14.sp, lineHeight = 20.sp)
+                if (day.displayMostlyOvercast) {
+                    Text(
+                        stringResource(R.string.daily_mostly_overcast),
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        fontSize = 11.sp,
+                        lineHeight = 16.sp,
+                    )
+                }
+            }
             Column(horizontalAlignment = Alignment.End) {
                 Text(
                     text = units.temperature(day.temperatureMin),
@@ -806,6 +958,22 @@ internal fun DailyRow(
                 tint = MaterialTheme.colorScheme.onSurfaceVariant,
             )
         }
+        if (windHighlight != null) {
+            val label = when (windHighlight) {
+                DailyWindHighlight.WIND -> stringResource(R.string.daily_wind_peak, requireNotNull(wind))
+                DailyWindHighlight.GUSTS -> {
+                    val gusts = units.windSpeed(requireNotNull(day.windGustsMax))
+                    if (wind == null || wind == gusts) stringResource(R.string.daily_gust_peak, gusts)
+                    else stringResource(R.string.daily_wind_and_gusts, wind, gusts)
+                }
+            }
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                Icon(Icons.Rounded.Air, contentDescription = null, modifier = Modifier.size(18.dp),
+                    tint = MaterialTheme.colorScheme.primary)
+                Text(label, color = MaterialTheme.colorScheme.onSurface, fontSize = 13.sp,
+                    lineHeight = 18.sp, fontWeight = FontWeight.Medium)
+            }
+        }
         Row(verticalAlignment = Alignment.CenterVertically) {
             Icon(
                 Icons.Rounded.WaterDrop,
@@ -813,15 +981,18 @@ internal fun DailyRow(
                 modifier = Modifier.size(12.dp),
                 tint = MaterialTheme.colorScheme.secondary,
             )
+            val inlineWind = if (windHighlight == null && wind != null) " · $wind" else ""
             Text(
-                text = " ${dailyPrecipitationSummary(day, units)} · " + units.windSpeed(day.windSpeedMax) + hazardLabel,
-                color = MaterialTheme.colorScheme.secondary,
-                fontSize = 11.sp,
-                lineHeight = 16.sp,
+                text = " ${dailyPrecipitationSummary(day, units)}$inlineWind$hazardLabel",
+                color = if (hazardCodes.isEmpty()) MaterialTheme.colorScheme.secondary else MaterialTheme.colorScheme.onSurface,
+                fontSize = if (hazardCodes.isEmpty()) 11.sp else 13.sp,
+                fontWeight = if (hazardCodes.isEmpty()) FontWeight.Normal else FontWeight.Medium,
+                lineHeight = if (hazardCodes.isEmpty()) 16.sp else 18.sp,
             )
         }
-        forecastSnowfallLabel(day.snowfallSum, units)?.let { label ->
-            Text(label, color = MaterialTheme.colorScheme.secondary, fontSize = 11.sp, lineHeight = 16.sp)
+        dailyNewSnowLabel(day, units)?.let { label ->
+            Text(label, color = MaterialTheme.colorScheme.secondary, fontSize = 12.sp, lineHeight = 16.sp,
+                fontWeight = FontWeight.Medium)
         }
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
             Text(
@@ -835,7 +1006,10 @@ internal fun DailyRow(
             )
             val rating = confidence ?: ForecastConfidence(ConfidenceLevel.LIMITED, ConfidenceReason.MISSING_MODELS)
             Box(Modifier.weight(1f), contentAlignment = Alignment.CenterEnd) {
-                ConfidenceRating(rating.level, text = "")
+                val summary = confidenceLowHoursLabel(rating)
+                if (summary != null) ConfidenceRating(rating.level, text = summary,
+                    description = stringResource(R.string.confidence_label, confidenceLowHoursLabel(rating, short = false) ?: summary))
+                else ConfidenceRating(rating.level, text = "")
             }
         }
     }
@@ -851,27 +1025,22 @@ internal fun DayDetailSheet(
     units: WeatherUnitFormatter,
     onDismiss: () -> Unit,
     updatedAtEpochMillis: Long = System.currentTimeMillis(),
-    initialHourTime: String? = null,
+    initialHourKey: String? = null,
     current: CurrentWeather? = null,
     currentSkyModelId: String? = null,
     utcOffsetSeconds: Int? = null,
+    confidenceByDay: Map<String, ForecastConfidence> = emptyMap(),
+    precipitationByStart: Map<String, HourlyWeather?> = remember(hourly) { hourlyPrecipitationByStart(hourly) },
 ) {
     if (days.isEmpty()) return
     val latestLocalNow = rememberUpdatedState(localNow)
-    val precipitationByStart = remember(hourly) { hourlyPrecipitationByStart(hourly) }
     val locale = LocalConfiguration.current.locales[0]
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
     val pagerState = rememberPagerState(
         initialPage = initialPage.coerceIn(days.indices),
         pageCount = { days.size },
     )
-    ModalBottomSheet(
-        onDismissRequest = onDismiss,
-        containerColor = MaterialTheme.colorScheme.surface,
-        contentColor = MaterialTheme.colorScheme.onSurface,
-        sheetState = sheetState,
-    ) {
-        SheetSystemBars()
+    WeatherSheet(onDismissRequest = onDismiss, sheetState = sheetState) {
         Column(Modifier.fillMaxWidth().fillMaxHeight()) {
             SheetHeader(
                 title = dayForPage(days, pagerState.currentPage)?.let { formatFullDay(it.date, locale) }
@@ -887,10 +1056,16 @@ internal fun DayDetailSheet(
                     .weight(1f),
             ) { page ->
                 val day = dayForPage(days, page) ?: return@HorizontalPager
-                val hours = hourlyForDay(hourly, day.date)
-                val initialHour = initialHourTime?.takeIf { it.take(10) == day.date }
-                var expandedHourTime by rememberSaveable(day.date) { mutableStateOf(initialHour) }
-                val hourIndex = hours.indexOfFirst { it.time == initialHour }
+                val hours = remember(hourly, day.date) { hourlyForDay(hourly, day.date) }
+                val rows = remember(
+                    hours, precipitationByStart, localNow, updatedAtEpochMillis, current, currentSkyModelId, utcOffsetSeconds,
+                ) {
+                    hourlyForecastRows(hours, precipitationByStart, localNow, System.currentTimeMillis() - updatedAtEpochMillis,
+                        current, currentSkyModelId, utcOffsetSeconds)
+                }
+                val initialHour = initialHourKey?.takeIf { it.take(10) == day.date }
+                var expandedHourKey by rememberSaveable(day.date) { mutableStateOf(initialHour) }
+                val hourIndex = rows.indexOfFirst { it.key == initialHour }
                 val listState = rememberLazyListState(initialFirstVisibleItemIndex = if (hourIndex >= 0) hourIndex + 1 else 0)
                 LazyColumn(
                     state = listState,
@@ -937,6 +1112,15 @@ internal fun DayDetailSheet(
                                 modifier = Modifier.weight(1f),
                             )
                         }
+                        dailyNewSnowLabel(day, units)?.let { label ->
+                            Text(
+                                label,
+                                color = MaterialTheme.colorScheme.secondary,
+                                fontWeight = FontWeight.Medium,
+                                fontSize = 13.sp,
+                                modifier = Modifier.padding(bottom = 12.dp),
+                            )
+                        }
                         Text(
                             text = "${stringResource(R.string.feels_like)} · " +
                                 "${units.temperature(day.apparentTemperatureMin ?: day.temperatureMin)} / " +
@@ -946,21 +1130,19 @@ internal fun DayDetailSheet(
                             modifier = Modifier.padding(bottom = 12.dp),
                         )
                         DayAvailableDetails(day, units, locale)
-                        ForecastConfidenceBadge(dailyForecastConfidence(day.date, hourly, precipitationByStart, dayNow,
-                            System.currentTimeMillis() - updatedAtEpochMillis, current, currentSkyModelId, utcOffsetSeconds), units)
+                        val confidence = confidenceByDay[day.date] ?: dailyForecastConfidence(day.date, hours, precipitationByStart, dayNow,
+                            System.currentTimeMillis() - updatedAtEpochMillis, current, currentSkyModelId, utcOffsetSeconds)
+                        ForecastConfidenceBadge(confidence, units)
                     }
-                    itemsIndexed(hours, key = { index, hour -> "${hour.time}-$index" }) { _, hour ->
-                        val hourNow = latestLocalNow.value
-                        val precipitationHour = precipitationByStart[hour.time]
-                        val currentHour = isCurrentForecastHour(hour.time, hourNow)
-                        val shownCurrent = current?.takeIf { currentHour && isCurrentForecastHour(it.time, hourNow) }
-                        val (condition, iconIsDay) = hourlyDisplayCondition(hour, shownCurrent, hourNow)
+                    items(rows, key = { it.key }) { row ->
+                        val hour = row.hour
+                        val precipitationHour = row.precipitationHour
+                        val currentHour = row.isCurrent
+                        val condition = row.condition
+                        val iconIsDay = row.iconIsDay
                         val conditionLabel = stringResource(condition.labelResource())
-                        val hourConfidence = hourlyForecastConfidence(hour, precipitationHour, hourNow,
-                            System.currentTimeMillis() - updatedAtEpochMillis, condition,
-                            if (shownCurrent != null) currentSkyModelId else hour.skySourceModelId,
-                            shownConditionTime = if (shownCurrent != null) shownCurrent.skyConditionTime(utcOffsetSeconds) else hour.time)
-                        val expanded = expandedHourTime == hour.time
+                        val hourConfidence = row.confidence
+                        val expanded = expandedHourKey == row.key
                         val expansionState = stringResource(
                             if (expanded) R.string.hour_expanded else R.string.hour_collapsed,
                         )
@@ -977,7 +1159,7 @@ internal fun DayDetailSheet(
                         ) {
                             Column(
                                 Modifier.fillMaxWidth().heightIn(min = 56.dp)
-                                    .clickable { expandedHourTime = toggleExpandedHour(expandedHourTime, hour.time) }
+                                    .clickable { expandedHourKey = toggleExpandedHour(expandedHourKey, row.key) }
                                     .semantics { stateDescription = expansionState },
                             ) {
                                 Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
@@ -1018,7 +1200,8 @@ internal fun DayDetailSheet(
                                     "${stringResource(R.string.feels_like)} " +
                                         "${hour.apparentTemperature?.takeIf(Double::isFinite)?.let(units::temperature) ?: stringResource(R.string.unavailable)} · " +
                                         (precipitationHour?.let {
-                                            "${it.precipitationProbability?.let { chance -> "$chance%" } ?: "—"} · ${units.precipitation(it.precipitation)}"
+                                            val chance = it.precipitationProbability?.let { chance -> "$chance%" } ?: "—"
+                                            "${stringResource(R.string.precipitation_probability)} $chance · ${units.precipitation(it.precipitation)}"
                                         }
                                             ?: "${stringResource(R.string.precipitation)} ${stringResource(R.string.unavailable)}") + " · " +
                                         (forecastSnowfallLabel(precipitationHour?.snowfall, units)?.let { "$it · " } ?: "") +
@@ -1068,7 +1251,7 @@ internal fun DayAvailableDetails(day: DailyWeather, units: WeatherUnitFormatter,
         day.precipitationHours?.takeIf { it.isFinite() && it >= 0.0 }?.let {
             R.string.precipitation_hours to String.format(locale, "%.1f h", it)
         },
-        day.snowfallSum?.takeIf { it.isFinite() && it >= 0.0 }?.let { R.string.snowfall to units.snowfall(it) },
+        day.snowfallSum?.takeIf { it == 0.0 }?.let { R.string.snowfall to units.snowfall(it) },
         day.rainSum?.takeIf { it.isFinite() && it >= 0.0 }?.let { R.string.rain to units.precipitation(it) },
         day.dominantWindDirection?.let {
             R.string.dominant_wind to "${stringResource(windDirectionResource(it))} · ${Math.floorMod(it, 360)}°"
@@ -1117,6 +1300,19 @@ private fun DaySummaryMetric(label: String, value: String, modifier: Modifier = 
     }
 }
 
+internal enum class DailyWindHighlight { WIND, GUSTS }
+
+internal fun dailyWindHighlight(day: DailyWeather): DailyWindHighlight? {
+    val wind = day.windSpeedMax.takeIf { it in 0.0..500.0 }
+    val gusts = day.windGustsMax?.takeIf { it in 0.0..500.0 }
+    // Keep the hourly wind threshold, but only promote a single gust at the default wind alert threshold.
+    return when {
+        (wind ?: 0.0) < 30.0 && (gusts ?: 0.0) < 50.0 -> null
+        gusts != null && (wind == null || gusts > wind) -> DailyWindHighlight.GUSTS
+        else -> DailyWindHighlight.WIND
+    }
+}
+
 internal fun dailyPrecipitationSummary(
     day: DailyWeather,
     units: WeatherUnitFormatter,
@@ -1149,7 +1345,7 @@ internal fun formatFullDay(date: String, locale: java.util.Locale): String =
 internal fun hourlyForDay(hourly: List<HourlyWeather>, date: String): List<HourlyWeather> =
     hourly.asSequence()
         .filter { it.time.startsWith("${date}T") }
-        .sortedBy { it.time }
+        .sortedBy { LocalDateTime.parse(it.time) }
         .toList()
 
 internal fun dayForPage(days: List<DailyWeather>, page: Int): DailyWeather? = days.getOrNull(page)
@@ -1159,10 +1355,17 @@ internal fun upcomingHours(
     currentHour: String,
 ): List<HourlyWeather> = hourly.dropWhile { it.time.take(13) < currentHour }.take(HOURLY_OUTLOOK_COUNT)
 
-internal fun formatUpdatedAt(epochMillis: Long, locale: java.util.Locale): String =
-    DateTimeFormatter.ofLocalizedDateTime(FormatStyle.SHORT)
-        .withLocale(locale)
-        .format(Instant.ofEpochMilli(epochMillis).atZone(ZoneId.of("Europe/Prague")))
+internal fun formatUpdatedAt(
+    epochMillis: Long,
+    locale: java.util.Locale,
+    timezone: String,
+    utcOffsetSeconds: Int?,
+): String {
+    val instant = Instant.ofEpochMilli(epochMillis)
+    val formatter = DateTimeFormatter.ofLocalizedDateTime(FormatStyle.SHORT).withLocale(locale)
+    val localTime = forecastLocalTime(instant, timezone, utcOffsetSeconds)
+    return if (localTime != null) formatter.format(localTime) else formatter.format(instant.atOffset(ZoneOffset.UTC)) + " UTC"
+}
 
 internal fun windDirectionResource(degrees: Int): Int = when ((Math.floorMod(degrees, 360) + 22) % 360 / 45) {
     0 -> R.string.wind_direction_north

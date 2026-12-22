@@ -4,13 +4,13 @@ import android.animation.ValueAnimator
 import android.util.Log
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
+import android.os.SystemClock
+import android.util.LruCache
 import android.view.ViewGroup
-import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.*
@@ -21,23 +21,29 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.asImageBitmap
-import androidx.compose.ui.platform.LocalConfiguration
+import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
-import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
+import androidx.core.graphics.createBitmap
+import androidx.core.graphics.scale
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.currentStateAsState
 import cz.majkey.pocasicesko.R
 import cz.majkey.pocasicesko.BuildConfig
 import cz.majkey.pocasicesko.data.*
+import kotlinx.coroutines.Deferred
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.async
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.ensureActive
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.coroutines.suspendCancellableCoroutine
@@ -51,6 +57,7 @@ import org.maplibre.android.geometry.LatLngQuad
 import org.maplibre.android.maps.MapLibreMap
 import org.maplibre.android.maps.MapView
 import org.maplibre.android.maps.Style
+import org.maplibre.android.style.layers.Property
 import org.maplibre.android.style.layers.PropertyFactory.*
 import org.maplibre.android.style.layers.RasterLayer
 import org.maplibre.android.style.layers.CircleLayer
@@ -61,8 +68,9 @@ import org.maplibre.android.style.sources.TileSet
 import org.maplibre.android.style.sources.GeoJsonSource
 import org.maplibre.android.tile.TileOperation
 import org.maplibre.geojson.Point
+import java.io.IOException
+import java.time.Instant
 import java.time.ZoneId
-import java.time.format.DateTimeFormatter
 import kotlin.coroutines.coroutineContext
 import kotlin.coroutines.resume
 import kotlin.coroutines.resumeWithException
@@ -77,6 +85,7 @@ internal fun NativeRadarScreen(
     topInsetDp: Int = 0,
     bottomInsetDp: Int = 0,
     timezone: String? = null,
+    provider: NativeRadarData = remember { NativeRadarData() },
 ) {
     var opened by rememberSaveable { mutableStateOf(active) }
     LaunchedEffect(active) { if (active) opened = true }
@@ -85,27 +94,59 @@ internal fun NativeRadarScreen(
     val lifecycle = LocalLifecycleOwner.current.lifecycle
     val lifecycleState by lifecycle.currentStateAsState()
     val visible = active && lifecycleState.isAtLeast(Lifecycle.State.RESUMED)
-    val colors = MaterialTheme.colorScheme
     val styleUrl = "https://tiles.openfreemap.org/styles/" + if (LocalWeatherAppearance.current.dark) "dark" else "positron"
-    val locale = LocalConfiguration.current.locales[0]
     val zone = remember(timezone) { runCatching { ZoneId.of(timezone ?: "UTC") }.getOrDefault(ZoneId.of("UTC")) }
-    val timeFormat = remember(locale, zone) { DateTimeFormatter.ofPattern("EEE d MMM · HH:mm z", locale).withZone(zone) }
     var mode by rememberSaveable { mutableStateOf(NativeRadarMode.FORECAST) }
-    var camera by remember(location.latitude, location.longitude) {
-        mutableStateOf(CameraPosition.Builder().target(LatLng(location.latitude, location.longitude)).zoom(6.0).build())
+    var range by rememberSaveable { mutableStateOf(RadarForecastRange.SIX_HOURS) }
+    var showClouds by rememberSaveable { mutableStateOf(false) }
+    val defaultSpeeds = remember { (RadarForecastRange.entries.dropLast(1).map { it.defaultSpeed } +
+        10 + RadarForecastRange.NOWCAST.defaultSpeed).toIntArray() }
+    var speeds by rememberSaveable { mutableStateOf(defaultSpeeds.copyOf()) }
+    // The key keeps a saved view with its own place.
+    var camera by key(location.latitude, location.longitude) {
+        rememberSaveable {
+            mutableStateOf(CameraPosition.Builder().target(LatLng(location.latitude, location.longitude))
+                .zoom(location.radarHomeZoom()).build())
+        }
     }
     var viewport by remember(location.latitude, location.longitude) {
         val latitude = location.latitude.coerceIn(-82.0, 82.0)
-        mutableStateOf(NativeRadarBounds(latitude - 2, location.longitude - 3, latitude + 2, location.longitude + 3))
+        val span = if (location.chmiRadarCandidate()) 1.0 else 2.0
+        mutableStateOf(NativeRadarBounds(latitude - span, location.longitude - span * 1.5,
+            latitude + span, location.longitude + span * 1.5))
     }
     var forecastBounds by remember(location.latitude, location.longitude) {
         mutableStateOf(radarForecastBounds(viewport))
     }
-    var snapshot by remember { mutableStateOf<NativeRadarSnapshot?>(null) }
-    var frameIndex by rememberSaveable { mutableIntStateOf(0) }
+    var viewportMeasured by remember(location.latitude, location.longitude) { mutableStateOf(false) }
+    var czechViewport by remember(location.latitude, location.longitude) { mutableStateOf<NativeRadarBounds?>(null) }
+    val czechRadar = czechViewport != null
+    val effectiveRange = if (range == RadarForecastRange.NOWCAST && (!czechRadar || showClouds)) {
+        RadarForecastRange.SIX_HOURS
+    } else range
+    val speedIndex = when {
+        mode == NativeRadarMode.OBSERVED -> RadarForecastRange.NOWCAST.ordinal
+        effectiveRange == RadarForecastRange.NOWCAST -> defaultSpeeds.lastIndex
+        else -> effectiveRange.ordinal
+    }
+    val speed = speeds.getOrElse(speedIndex) { defaultSpeeds[speedIndex] }
+    val forecastSource = when {
+        czechRadar && showClouds && effectiveRange != RadarForecastRange.FULL -> NativeRadarSource.CHMI_ALADIN_CLOUDS
+        showClouds -> NativeRadarSource.GDPS_CLOUDS
+        effectiveRange == RadarForecastRange.NOWCAST -> NativeRadarSource.CHMI_NOWCAST
+        effectiveRange == RadarForecastRange.FULL -> NativeRadarSource.GDPS
+        czechRadar -> NativeRadarSource.CHMI_ALADIN
+        else -> NativeRadarSource.GDPS_HOURLY
+    }
+    val czechObservations = mode == NativeRadarMode.OBSERVED && czechRadar
+    var snapshot by remember(mode, forecastSource, czechObservations) { mutableStateOf<NativeRadarSnapshot?>(null) }
+    var checkedForecastBounds by remember(mode, forecastSource) { mutableStateOf<NativeRadarBounds?>(null) }
+    var selectedTime by rememberSaveable { mutableStateOf<Long?>(null) }
     var displayedFrame by remember { mutableStateOf<NativeRadarFrame?>(null) }
+    var displayedBounds by remember { mutableStateOf<NativeRadarBounds?>(null) }
     var loading by remember { mutableStateOf(true) }
     var frameLoading by remember { mutableStateOf(false) }
+    var estimating by remember { mutableStateOf(false) }
     var failed by remember { mutableStateOf(false) }
     var playing by rememberSaveable { mutableStateOf(false) }
     var reload by remember { mutableIntStateOf(0) }
@@ -114,15 +155,24 @@ internal fun NativeRadarScreen(
     var legend by remember { mutableStateOf<Bitmap?>(null) }
     var legendFailed by remember { mutableStateOf(false) }
     var ready by remember(styleUrl, styleAttempt) { mutableStateOf(false) }
-    val provider = remember { NativeRadarData() }
-    val renderer = remember(styleUrl, styleAttempt) {
-        NativeRadarRenderer(MapView(context.also { MapLibre.getInstance(it) }).also { it.onCreate(null) }) {
+    var controlsHeight by remember { mutableIntStateOf(0) }
+    val renderer = remember(styleUrl, styleAttempt, provider) {
+        NativeRadarRenderer(MapView(context.also { MapLibre.getInstance(it) }).also { it.onCreate(null) }, provider) {
             failed = true; playing = false
         }
     }
     val currentViewport by rememberUpdatedState(viewport)
+    val currentForecastBounds by rememberUpdatedState(forecastBounds)
+    val currentCzechViewport by rememberUpdatedState(czechViewport)
     val currentLocation by rememberUpdatedState(location)
     val currentCamera by rememberUpdatedState(camera)
+    val topPadding = with(LocalDensity.current) { topInsetDp.dp.roundToPx() }
+    val bottomPadding = controlsHeight + with(LocalDensity.current) { (bottomInsetDp + 28).dp.roundToPx() }
+    fun loadNewRadarSource() {
+        snapshot = null
+        loading = true
+        if (ready) failed = false
+    }
 
     DisposableEffect(renderer) {
         val styleError = MapView.OnDidFailLoadingMapListener { if (!renderer.closed) failed = true }
@@ -160,15 +210,35 @@ internal fun NativeRadarScreen(
         delay(15_000)
         if (!ready && !renderer.closed) failed = true
     }
-    DisposableEffect(renderer, ready) {
+    // A new place gets new view state, so the listener must be registered again to write into it.
+    DisposableEffect(renderer, ready, location.latitude, location.longitude) {
         val map = renderer.map
+        if (ready && map != null) {
+            val target = CameraPosition.Builder(map.cameraPosition).target(camera.target).zoom(camera.zoom).build()
+            map.moveCamera(CameraUpdateFactory.newCameraPosition(target))
+        }
+        val coordinates = DoubleArray(4)
         val idle = MapLibreMap.OnCameraIdleListener {
             if (!renderer.closed && map != null && renderer.view.width > 0 && renderer.view.height > 0) {
                 camera = map.cameraPosition
-                val bounds = map.projection.visibleRegion.latLngBounds
-                viewport = NativeRadarBounds(bounds.latitudeSouth, bounds.longitudeWest, bounds.latitudeNorth,
-                    if (bounds.longitudeEast > bounds.longitudeWest) bounds.longitudeEast else bounds.longitudeEast + 360)
-                forecastBounds = radarForecastBounds(viewport, forecastBounds)
+                val projection = map.projection
+                projection.getVisibleCoordinateBounds(coordinates)
+                // Native bounds can fold longitudes back toward the center on a view wider than the world.
+                val widthDp = renderer.view.width / renderer.view.resources.displayMetrics.density.toDouble()
+                val wholeWorld = widthDp * projection.getMetersPerPixelAtLatitude(0.0) >= radarMercatorX(360.0)
+                val west = if (wholeWorld) -180.0 else coordinates[3]
+                val east = if (wholeWorld) 180.0 else coordinates[1]
+                radarViewportBounds(coordinates[2], west, coordinates[0], east)?.let {
+                    viewport = it
+                    forecastBounds = radarForecastBounds(it, forecastBounds)
+                    // The playback controls obscure the padded area. Let the local product fill the open map.
+                    czechViewport = if (it.east - it.west <= chmiRadarCoverage.east - chmiRadarCoverage.west) {
+                        val bounds = projection.getVisibleRegion(false).latLngBounds
+                        radarViewportBounds(bounds.latitudeSouth, bounds.longitudeWest, bounds.latitudeNorth, bounds.longitudeEast)
+                            ?.takeIf(chmiRadarCoverage::contains)
+                    } else null
+                    viewportMeasured = true
+                }
             }
         }
         val resized = android.view.View.OnLayoutChangeListener { _, left, top, right, bottom, oldLeft, oldTop, oldRight, oldBottom ->
@@ -182,54 +252,125 @@ internal fun NativeRadarScreen(
             renderer.view.removeOnLayoutChangeListener(resized)
         }
     }
-    LaunchedEffect(location.latitude, location.longitude) {
-        renderer.map?.moveCamera(CameraUpdateFactory.newLatLngZoom(LatLng(location.latitude, location.longitude), 6.0))
-    }
     LaunchedEffect(location.latitude, location.longitude, ready, renderer) {
         if (ready && !renderer.closed) renderer.map?.style?.getSourceAs<GeoJsonSource>("selected-place")
             ?.setGeoJson(Point.fromLngLat(location.longitude, location.latitude))
     }
-    LaunchedEffect(mode, ready, renderer) {
-        if (ready) renderer.showCoverage(mode == NativeRadarMode.OBSERVED)
+    LaunchedEffect(displayedFrame?.source, ready, renderer) {
+        if (ready) renderer.showCoverage(displayedFrame?.source == NativeRadarSource.RAINVIEWER)
     }
-    val fallback = if (mode == NativeRadarMode.FORECAST) NativeRadarData.sourceFor(viewport) else null
+    fun coversView(source: NativeRadarSource, bounds: NativeRadarBounds?): Boolean = when {
+        source.isChmi -> czechRadar
+        source == NativeRadarSource.RAINVIEWER -> true
+        else -> bounds?.contains(viewport) == true &&
+            (source != NativeRadarSource.EUROPE || NativeRadarData.sourceFor(viewport) == NativeRadarSource.EUROPE)
+    }
+    val displayedCoversView = displayedFrame?.let { coversView(it.source, displayedBounds) } == true
+    LaunchedEffect(displayedFrame, displayedCoversView, failed, mode, forecastSource, ready, renderer) {
+        val source = displayedFrame?.source ?: return@LaunchedEffect
+        val sameProduct = when {
+            mode == NativeRadarMode.OBSERVED -> source.isObserved
+            forecastSource == NativeRadarSource.CHMI_NOWCAST -> source == forecastSource
+            forecastSource.isCloudLayer -> source.isCloudLayer
+            else -> source.accumulationHours > 0
+        }
+        if (failed && (!sameProduct || !displayedCoversView)) {
+            renderer.clearFrame()
+            displayedFrame = null
+            displayedBounds = null
+        } else if (ready) renderer.setDisplayedFrameVisible(displayedCoversView)
+    }
+    LaunchedEffect(visible, ready, renderer, controlsHeight, topPadding, bottomPadding) {
+        val map = renderer.map ?: return@LaunchedEffect
+        if (!visible || !ready || controlsHeight == 0 || renderer.view.height == 0) return@LaunchedEffect
+        val safeBottom = bottomPadding.coerceAtMost((renderer.view.height - topPadding) * 2 / 3).coerceAtLeast(0)
+        map.moveCamera(CameraUpdateFactory.paddingTo(0.0, topPadding.toDouble(), 0.0, safeBottom.toDouble()))
+    }
+    val fallback = if (mode == NativeRadarMode.FORECAST && !showClouds && forecastSource != NativeRadarSource.CHMI_NOWCAST) {
+        NativeRadarData.sourceFor(viewport)
+    } else null
     val outsideRegionalCoverage = mode == NativeRadarMode.FORECAST && snapshot?.source == NativeRadarSource.EUROPE &&
         snapshot?.coverage?.contains(viewport) != true
-    LaunchedEffect(mode, fallback, outsideRegionalCoverage, reload, visible) {
-        if (!visible) return@LaunchedEffect
-        delay(350)
+    val preferHourlyDay = mode == NativeRadarMode.FORECAST && effectiveRange == RadarForecastRange.DAY && !showClouds
+    val czechFallbackForMax = czechRadar && effectiveRange == RadarForecastRange.FULL
+    val requestedForecastBounds = forecastBounds.takeIf {
+        mode == NativeRadarMode.FORECAST && (!forecastSource.isChmi || snapshot?.source?.isChmi == false)
+    }
+    LaunchedEffect(mode, forecastSource, czechObservations, preferHourlyDay, czechFallbackForMax, fallback, outsideRegionalCoverage,
+        requestedForecastBounds, viewportMeasured, reload, ready, visible, provider, renderer) {
+        if (!visible || !ready || !viewportMeasured) return@LaunchedEffect
         while (visible) {
-            loading = true
-            when (val result = provider.fetch(mode, currentViewport)) {
+            val bounds = currentForecastBounds
+            val coverageViewport = currentCzechViewport?.takeIf {
+                forecastSource.isChmi || czechObservations || czechFallbackForMax
+            } ?: currentViewport
+            loading = snapshot == null || requestedForecastBounds != null && checkedForecastBounds != bounds
+            when (val result = provider.fetch(mode, coverageViewport, forecastSource = forecastSource,
+                czechObservations = czechObservations, preferHourlyDay = preferHourlyDay,
+                czechFallbackForMax = czechFallbackForMax, checkForecastImage = { candidate ->
+                    val available = radarForecastWindow(candidate.frames, effectiveRange)
+                    val first = available[radarFrameIndex(available, selectedTime, observed = false)]
+                    renderer.loadForecastImage(first, if (first.source.isAladin) chmiRadarCoverage else bounds)
+                })) {
                 is NativeRadarResult.Success -> {
-                    val previous = snapshot?.takeIf { it.mode == mode }?.frames?.getOrNull(frameIndex)?.validTime
+                    if (mode == NativeRadarMode.FORECAST) checkedForecastBounds = bounds
                     snapshot = result.snapshot
-                    frameIndex = previous?.let { time -> result.snapshot.frames.indexOfFirst { it.validTime >= time }.takeIf { it >= 0 } }
-                        ?: if (mode == NativeRadarMode.OBSERVED) result.snapshot.frames.lastIndex else 0
                 }
                 is NativeRadarResult.Failure -> {
                     if (BuildConfig.DEBUG) Log.w("NativeRadar", "${result.source}: ${result.reason}: ${result.message}")
-                    snapshot = null; failed = true; playing = false
+                    if (result.reason != NativeRadarFailure.NETWORK ||
+                        snapshot?.canKeepForecastAt(Instant.now(), coverageViewport) != true ||
+                        requestedForecastBounds != null && checkedForecastBounds != bounds) {
+                        snapshot = null
+                        failed = true
+                        playing = false
+                    }
                 }
             }
             loading = false
-            delay(60_000)
+            delay(if (czechObservations || snapshot?.source?.isChmi == true) 5 * 60_000L else 60_000L)
         }
     }
-    val frames = snapshot?.takeIf { it.mode == mode }?.frames.orEmpty()
+    val frames = remember(snapshot, mode, effectiveRange) {
+        val available = snapshot?.takeIf { it.mode == mode }?.frames.orEmpty()
+        if (mode == NativeRadarMode.FORECAST) radarForecastWindow(available, effectiveRange) else available
+    }
+    LaunchedEffect(frames.size) {
+        if (frames.size < 2) playing = false
+    }
+    val frameIndex = radarFrameIndex(frames, selectedTime, mode == NativeRadarMode.OBSERVED)
     val selected = frames.getOrNull(frameIndex)
-    val visibleFrame = displayedFrame?.takeIf { (it.source == NativeRadarSource.RAINVIEWER) == (mode == NativeRadarMode.OBSERVED) }
+    val visibleFrame = displayedFrame
     val visibleSource = visibleFrame?.source ?: snapshot?.takeIf { it.mode == mode }?.source
-    val renderBounds = if (mode == NativeRadarMode.FORECAST) forecastBounds else viewport
-    LaunchedEffect(selected, renderBounds, ready, visible, reload, renderer) {
-        if (!ready || !visible || selected == null) return@LaunchedEffect
-        if (!playing) delay(120)
+    val renderBounds = when {
+        selected?.source?.isAladin == true -> chmiRadarCoverage
+        selected?.source?.isChmi == true -> chmiRadarImageBounds
+        mode == NativeRadarMode.FORECAST -> checkedForecastBounds ?: forecastBounds
+        else -> viewport
+    }
+    // Cancel transitions as soon as the viewport leaves the validated image, keeping the playback intent.
+    val canRender = visible && ready && selected != null && coversView(selected.source, renderBounds)
+    val playbackRange = effectiveRange.takeIf { mode == NativeRadarMode.FORECAST }
+    val skipUnavailable = playbackRange != null
+    var skippedFrames by remember(frames) { mutableStateOf(false) }
+    fun lookahead(index: Int): List<Int> = radarPlaybackLookahead(frames, index, speed, playbackRange,
+        count = if (playbackRange == RadarForecastRange.DAY) 6 else 3)
+    val prefetchScope = rememberCoroutineScope()
+    val buffer = remember(renderer, frames, renderBounds, speed, canRender) {
+        RadarFrameBuffer(prefetchScope) { renderer.prefetchEncodedImage(frames[it], renderBounds) }
+    }
+    DisposableEffect(buffer) { onDispose { buffer.clear() } }
+    LaunchedEffect(selected, renderBounds, canRender, reload, renderer, playing) {
+        if (!canRender || playing) return@LaunchedEffect
+        if (displayedFrame != null) delay(120)
         frameLoading = true
         try {
+            buffer.await(frameIndex)
             renderer.load(selected, renderBounds)
             coroutineContext.ensureActive()
-            renderer.display(selected, renderBounds)
+            renderer.display(selected, renderBounds, 180L)
             displayedFrame = selected
+            displayedBounds = renderBounds
             failed = false
         } catch (error: Exception) {
             if (error is kotlinx.coroutines.CancellationException) throw error
@@ -238,24 +379,116 @@ internal fun NativeRadarScreen(
             playing = false
         } finally { frameLoading = false }
     }
-    LaunchedEffect(playing, frameLoading, frameIndex, visible, frames) {
-        if (playing && visible && !frameLoading && frames.isNotEmpty()) {
-            delay(900)
-            frameIndex = (frameIndex + 1) % frames.size
-        }
+    LaunchedEffect(frames, selected, displayedFrame, displayedBounds, renderBounds, canRender, failed, playing, renderer, speed) {
+        if (!canRender || failed || playing || selected.source == NativeRadarSource.RAINVIEWER ||
+            frames.size < 2 || displayedFrame != selected || displayedBounds != renderBounds) return@LaunchedEffect
+        buffer.prepare(lookahead(frameIndex))
     }
-    LaunchedEffect(displayedFrame, selected, renderBounds, playing, ready, visible, renderer) {
-        if (!visible || !ready || !playing || displayedFrame == null || displayedFrame != selected || frames.size < 2) return@LaunchedEffect
-        val next = frames.getOrNull((frameIndex + 1) % frames.size) ?: return@LaunchedEffect
-        try { renderer.load(next, renderBounds) } catch (error: Exception) {
+    LaunchedEffect(frames, renderBounds, playbackRange, speed, playing, canRender, renderer) {
+        if (!canRender || !playing || frames.size < 2) return@LaunchedEffect
+        try {
+            coroutineScope {
+                var index = frameIndex
+                val initial = frames[index]
+                if (displayedFrame != initial || displayedBounds != renderBounds) {
+                    frameLoading = true
+                    buffer.await(index)
+                    renderer.load(initial, renderBounds)
+                    renderer.display(initial, renderBounds, 0)
+                    displayedFrame = initial
+                    displayedBounds = renderBounds
+                }
+                // Decoding and motion for the following step run while the current step plays.
+                var prepared: Pair<Int, Deferred<List<RadarInterpolation>?>>? = null
+                var lateIndex: Int? = null
+                var shownAt = SystemClock.uptimeMillis()
+                while (playing) {
+                    val adjacent = nextRadarPlaybackIndex(frames, index, speed, playbackRange)
+                    val current = frames[index]
+                    val upcoming = if (current.source != NativeRadarSource.RAINVIEWER) lookahead(index) else emptyList()
+                    lateIndex = lateIndex?.takeIf(buffer::isPending)
+                    buffer.prepare(upcoming + listOfNotNull(lateIndex))
+                    frameLoading = buffer.isPending(adjacent)
+                    val nextIndex = if (skipUnavailable) {
+                        val candidates = upcoming.toMutableList()
+                        var candidate: Int
+                        while (true) {
+                            candidate = buffer.nextAvailable(candidates) { renderer.hasImage(frames[it], renderBounds) }
+                                ?: throw IOException("No forecast image is currently available.")
+                            try {
+                                renderer.load(frames[candidate], renderBounds)
+                                break
+                            } catch (_: InvalidRadarImage) {
+                                candidates.remove(candidate)
+                            }
+                        }
+                        candidate
+                    } else adjacent.also {
+                        buffer.await(it)
+                        renderer.load(frames[it], renderBounds)
+                    }
+                    val next = frames[nextIndex]
+                    val skipped = nextIndex != adjacent
+                    if (skipped) {
+                        skippedFrames = true
+                        // Let one slow image finish for the next loop while advancing on the buffered ones.
+                        if (lateIndex == null && buffer.isPending(adjacent)) lateIndex = adjacent
+                    }
+                    val step = prepared?.takeIf { it.first == index && !skipped }?.second
+                    if (step == null) prepared?.second?.cancel()
+                    prepared = null
+                    val preparedBlends = step?.await()
+                    val duration = radarPlaybackMillis(current, frames[adjacent], speed)
+                    // Only the first step estimates on the boundary; its deadline leaves time for a smooth blend.
+                    val blends = if (skipped || step != null) preparedBlends
+                        else renderer.prepareBetween(current, next, renderBounds, SystemClock.uptimeMillis() + duration / 2)
+                    val start = radarPlaybackStepStart(shownAt, SystemClock.uptimeMillis(), RADAR_SOURCE_HOLD_MILLIS)
+                    frameLoading = false
+                    coroutineContext.ensureActive()
+                    if (!playing) break
+                    if (!next.source.isObserved) {
+                        val followingIndex = nextRadarPlaybackIndex(frames, nextIndex, speed, playbackRange)
+                        val following = frames[followingIndex]
+                        prepared = nextIndex to async {
+                            try {
+                                buffer.await(followingIndex)
+                                if (skipUnavailable && !renderer.hasImage(following, renderBounds)) return@async null
+                                renderer.load(following, renderBounds)
+                                renderer.prepareBetween(next, following, renderBounds, start + duration)
+                            } catch (error: Exception) {
+                                if (error is kotlinx.coroutines.CancellationException) throw error
+                                null // The step reloads its frame on the boundary and reports a real failure there.
+                            }
+                        }
+                    }
+                    if (skipped) {
+                        delay(duration - (SystemClock.uptimeMillis() - start))
+                        renderer.display(next, renderBounds, 0)
+                    } else showRadarPlaybackTransition(renderer, current, next, renderBounds, start, duration, blends) {
+                        estimating = it
+                    }
+                    shownAt = SystemClock.uptimeMillis()
+                    coroutineContext.ensureActive()
+                    if (!playing) break
+                    displayedFrame = next
+                    displayedBounds = renderBounds
+                    selectedTime = next.validTime.epochSecond
+                    index = nextIndex
+                }
+                prepared?.second?.cancel()
+            }
+        } catch (error: Exception) {
             if (error is kotlinx.coroutines.CancellationException) throw error
-        }
+            if (BuildConfig.DEBUG) Log.w("NativeRadar", "Playback frame load failed for ${displayedFrame?.source}", error)
+            failed = true
+            playing = false
+        } finally { frameLoading = false }
     }
-    LaunchedEffect(showDetails, visibleSource) {
+    LaunchedEffect(showDetails, visibleSource, provider) {
         legend = null; legendFailed = false
         val source = visibleSource ?: return@LaunchedEffect
-        if (showDetails && source != NativeRadarSource.RAINVIEWER) {
-            try { legend = radarBitmap(NativeRadarUrls.legend(source)) } catch (error: Exception) {
+        if (showDetails && source != NativeRadarSource.RAINVIEWER && !source.isAladin) {
+            try { legend = decodeRadarBitmap(provider.fetchBytes(NativeRadarUrls.legend(source), 4_000_000)) } catch (error: Exception) {
                 if (error is kotlinx.coroutines.CancellationException) throw error
                 legendFailed = true
             }
@@ -263,92 +496,116 @@ internal fun NativeRadarScreen(
     }
 
     BoxWithConstraints(modifier.fillMaxSize().testTag("native-radar")) {
-        val compact = maxHeight < 450.dp
         key(renderer) { AndroidView(factory = { renderer.view }, modifier = Modifier.fillMaxSize(), update = { view ->
             view.layoutParams = ViewGroup.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT)
             view.visibility = if (active) android.view.View.VISIBLE else android.view.View.INVISIBLE
         }) }
         FilledTonalIconButton(onClick = {
             renderer.map?.let { map ->
-                val target = CameraUpdateFactory.newLatLngZoom(LatLng(location.latitude, location.longitude), 7.0)
+                val cameraPosition = CameraPosition.Builder(map.cameraPosition)
+                    .target(LatLng(location.latitude, location.longitude)).zoom(maxOf(7.0, location.radarHomeZoom())).build()
+                val target = CameraUpdateFactory.newCameraPosition(cameraPosition)
                 if (ValueAnimator.areAnimatorsEnabled()) map.animateCamera(target) else map.moveCamera(target)
             }
         }, modifier = Modifier.align(Alignment.TopEnd).padding(top = (topInsetDp + 12).dp, end = 12.dp).size(48.dp)) {
             Icon(Icons.Rounded.MyLocation, stringResource(R.string.native_radar_recenter))
         }
-        Surface(modifier = Modifier.align(Alignment.BottomCenter).padding(start = 12.dp, end = 12.dp,
-            bottom = (bottomInsetDp + 28).dp).widthIn(max = 640.dp).fillMaxWidth()
-            .heightIn(max = (maxHeight - (topInsetDp + bottomInsetDp + 84).dp).coerceAtLeast(120.dp)),
-            shape = RoundedCornerShape(24.dp), color = colors.surface,
-            border = BorderStroke(1.dp, colors.outlineVariant)) {
-            Column(Modifier.verticalScroll(rememberScrollState()).padding(horizontal = 16.dp, vertical = 12.dp),
-                verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                SingleChoiceSegmentedButtonRow(Modifier.fillMaxWidth()) {
-                    listOf(NativeRadarMode.OBSERVED, NativeRadarMode.FORECAST).forEachIndexed { index, choice ->
-                        SegmentedButton(selected = mode == choice, onClick = {
-                            if (choice != mode) {
-                                mode = choice; playing = false; frameIndex = 0; displayedFrame = null; renderer.clear()
-                                loading = true
-                                if (ready) failed = false
-                            }
-                        }, shape = SegmentedButtonDefaults.itemShape(index, 2),
-                            colors = SegmentedButtonDefaults.colors(activeContainerColor = colors.primary, activeContentColor = colors.onPrimary), icon = {
-                            Icon(if (choice == NativeRadarMode.FORECAST) Icons.Rounded.Update else Icons.Rounded.History,
-                                contentDescription = null, modifier = Modifier.size(18.dp))
-                        }) { Text(stringResource(if (choice == NativeRadarMode.FORECAST) R.string.native_radar_forecast else R.string.native_radar_observed), maxLines = 2) }
+        RadarPlaybackPanel(
+            mode = mode,
+            range = effectiveRange,
+            speed = speed,
+            showClouds = showClouds,
+            frames = frames,
+            frameIndex = frameIndex,
+            shownTime = visibleFrame?.validTime,
+            source = visibleSource,
+            zone = zone,
+            playing = playing,
+            ready = ready,
+            loading = loading || frameLoading,
+            failed = failed,
+            onPlayPause = {
+                if (!playing) skippedFrames = false
+                playing = !playing
+            },
+            onSeek = {
+                playing = false
+                selectedTime = frames[it].validTime.epochSecond
+            },
+            onMode = { choice ->
+                if (choice != mode) {
+                    mode = choice
+                    playing = false
+                    selectedTime = null
+                    loadNewRadarSource()
+                }
+            },
+            onRange = { choice ->
+                if (choice != effectiveRange) {
+                    range = choice
+                    playing = false
+                    selectedTime = null
+                    if (failed) {
+                        failed = false
+                        reload++
                     }
                 }
-                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                    FilledIconButton(onClick = { playing = !playing }, enabled = ready && frames.size > 1 && !failed,
-                        modifier = Modifier.size(48.dp).testTag("radar-play")) {
-                        Icon(if (playing) Icons.Rounded.Pause else Icons.Rounded.PlayArrow,
-                            stringResource(if (playing) R.string.native_radar_pause else R.string.native_radar_play))
-                    }
-                    Column(Modifier.weight(1f)) {
-                        Text(visibleFrame?.let { timeFormat.format(it.validTime) }
-                            ?: stringResource(if (loading) R.string.native_radar_loading else R.string.native_radar_select_time),
-                            modifier = Modifier.testTag("radar-frame-time"),
-                            style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold)
-                        Text(visibleSource?.let { it.modelName + if (it.accumulationHours > 0) " · mm / ${it.accumulationHours} h" else "" }
-                            ?: stringResource(R.string.native_radar_precipitation),
-                            style = MaterialTheme.typography.bodySmall, color = colors.onSurfaceVariant)
-                    }
-                    if (!failed && (loading || frameLoading || !ready)) CircularProgressIndicator(Modifier.size(20.dp), strokeWidth = 2.dp)
-                    if (failed) IconButton(onClick = { if (!ready) styleAttempt++ else reload++ }) {
-                        Icon(Icons.Rounded.Refresh, stringResource(R.string.radar_retry))
-                    }
-                    IconButton(onClick = { playing = false; showDetails = true }) {
-                        Icon(Icons.Rounded.Info, stringResource(R.string.native_radar_key))
-                    }
+            },
+            onSpeed = { choice ->
+                speeds = IntArray(defaultSpeeds.size) { speeds.getOrElse(it) { defaultSpeeds[it] } }
+                    .also { it[speedIndex] = choice }
+            },
+            onClouds = { choice ->
+                if (choice != showClouds) {
+                    showClouds = choice
+                    if (choice && range == RadarForecastRange.NOWCAST) range = RadarForecastRange.SIX_HOURS
+                    playing = false
+                    selectedTime = null
+                    loadNewRadarSource()
                 }
-                if (failed) Text(stringResource(R.string.native_radar_failed), style = MaterialTheme.typography.bodySmall,
-                    color = colors.error)
-                if (frames.size > 1) {
-                    Slider(value = frameIndex.toFloat(), onValueChange = { playing = false; frameIndex = it.toInt().coerceIn(frames.indices) },
-                        valueRange = 0f..frames.lastIndex.toFloat(), steps = (frames.size - 2).coerceAtLeast(0),
-                        track = { SliderDefaults.Track(it, drawStopIndicator = null, drawTick = { _, _ -> }) },
-                        modifier = Modifier.fillMaxWidth().testTag("radar-timeline"))
-                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                        Text(timeFormat.format(frames.first().validTime), Modifier.weight(1f).testTag("radar-range-start"), style = MaterialTheme.typography.labelSmall)
-                        Text(timeFormat.format(frames.last().validTime), Modifier.weight(1f).testTag("radar-range-end"), style = MaterialTheme.typography.labelSmall,
-                            textAlign = TextAlign.End)
-                    }
-                }
-                if (!compact) Text(stringResource(if (mode == NativeRadarMode.FORECAST) R.string.native_radar_model_note else R.string.native_radar_observed_note),
-                    style = MaterialTheme.typography.bodySmall, color = colors.onSurfaceVariant)
-            }
-        }
+            },
+            onRetry = {
+                failed = false
+                if (!ready) styleAttempt++ else reload++
+            },
+            onShowKey = { playing = false; showDetails = true },
+            modifier = Modifier.align(Alignment.BottomCenter)
+                .padding(start = 12.dp, end = 12.dp, bottom = (bottomInsetDp + 28).dp)
+                .widthIn(max = 640.dp).fillMaxWidth()
+                .heightIn(max = (maxHeight - (topInsetDp + bottomInsetDp + 84).dp).coerceAtLeast(120.dp))
+                .onSizeChanged { controlsHeight = it.height },
+            smoothed = estimating,
+            offerNowcast = czechRadar && !showClouds,
+            skippedFrames = skippedFrames,
+            visible = visible,
+        )
     }
-    if (showDetails) ModalBottomSheet(onDismissRequest = { showDetails = false }) {
-        SheetSystemBars()
+    if (showDetails) WeatherSheet(onDismissRequest = { showDetails = false }, sheetState = rememberModalBottomSheetState()) {
+        val links = LocalUriHandler.current
         Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(24.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp)) {
             Text(stringResource(R.string.native_radar_key), style = MaterialTheme.typography.headlineSmall)
             Text(visibleSource?.providerName.orEmpty(), style = MaterialTheme.typography.titleSmall)
-            Text(stringResource(if (mode == NativeRadarMode.FORECAST) R.string.native_radar_model_note else R.string.native_radar_observed_note))
+            Text(stringResource(radarLayerNote(mode, showClouds, visibleSource)))
+            if (visibleSource?.isChmi == true) {
+                Row {
+                    TextButton(onClick = {
+                        links.openUri(if (visibleSource == NativeRadarSource.CHMI_ALADIN_CLOUDS)
+                            "https://www.chmi.cz/web/chmi.cz/predpoved-pocasi/aladin/oblacnost"
+                        else if (visibleSource == NativeRadarSource.CHMI_ALADIN)
+                            "https://www.chmi.cz/web/chmi.cz/predpoved-pocasi/aladin/srazky"
+                        else "https://produkty.chmi.cz/radar/")
+                    }) { Text(visibleSource.modelName) }
+                    TextButton(onClick = { links.openUri("https://creativecommons.org/licenses/by/4.0/") }) {
+                        Text("CC BY 4.0")
+                    }
+                }
+            }
+            if (mode == NativeRadarMode.FORECAST) Text(stringResource(R.string.native_radar_smoothing_note))
             legend?.let { Image(it.asImageBitmap(), stringResource(R.string.native_radar_key),
                 Modifier.fillMaxWidth().height(320.dp).background(Color.White)) }
-            if (mode == NativeRadarMode.FORECAST && legend == null) {
+            if ((mode == NativeRadarMode.FORECAST || visibleSource?.isChmi == true) && legend == null &&
+                visibleSource?.isAladin != true) {
                 if (legendFailed || visibleSource == null) Text(stringResource(R.string.native_radar_failed))
                 else CircularProgressIndicator(Modifier.size(24.dp))
             }
@@ -356,8 +613,17 @@ internal fun NativeRadarScreen(
     }
 }
 
-private suspend fun radarBitmap(url: String): Bitmap {
-    val bytes = requestNativeRadarBytes(url, 4_000_000)
+private fun radarLayerNote(mode: NativeRadarMode, showClouds: Boolean, source: NativeRadarSource?): Int = when {
+    source == NativeRadarSource.CHMI_OBSERVED -> R.string.native_radar_chmi_observed_note
+    source == NativeRadarSource.CHMI_NOWCAST -> R.string.native_radar_chmi_nowcast_note
+    source == NativeRadarSource.CHMI_ALADIN -> R.string.native_radar_chmi_aladin_note
+    source == NativeRadarSource.CHMI_ALADIN_CLOUDS -> R.string.native_radar_chmi_aladin_clouds_note
+    mode == NativeRadarMode.OBSERVED -> R.string.native_radar_observed_note
+    showClouds -> R.string.native_radar_cloud_note
+    else -> R.string.native_radar_model_note
+}
+
+private suspend fun decodeRadarBitmap(bytes: ByteArray): Bitmap {
     return withContext(Dispatchers.Default) {
         ensureActive()
         val options = BitmapFactory.Options().apply { inJustDecodeBounds = true }
@@ -365,6 +631,44 @@ private suspend fun radarBitmap(url: String): Bitmap {
         check(options.outWidth in 1..1024 && options.outHeight in 1..1024)
         BitmapFactory.decodeByteArray(bytes, 0, bytes.size) ?: error("Invalid radar image")
     }
+}
+
+private fun maskChmiRadar(image: Bitmap): Bitmap {
+    val width = CHMI_RADAR_WIDTH
+    val height = CHMI_RADAR_HEIGHT
+    require(image.width == width && image.height == height)
+    val pixels = IntArray(width * height)
+    image.getPixels(pixels, 0, width, 0, 0, width, height)
+    // Keep the full georeferenced extent while removing decorations.
+    for (y in 0 until height) {
+        for (x in 0 until width) {
+            val index = y * width + x
+            pixels[index] = chmiRadarDataPixel(x, y, pixels[index])
+        }
+    }
+    return Bitmap.createBitmap(pixels, width, height, Bitmap.Config.ARGB_8888)
+}
+
+private fun clearChmiAladinBorder(image: Bitmap): Bitmap = image.copy(Bitmap.Config.ARGB_8888, true).apply {
+    val empty = IntArray(maxOf(width, height))
+    // Keep the full geographic extent and remove the one-pixel frame drawn around the official image.
+    setPixels(empty, 0, width, 0, 0, width, 1)
+    setPixels(empty, 0, width, 0, height - 1, width, 1)
+    setPixels(empty, 0, 1, 0, 0, 1, height)
+    setPixels(empty, 0, 1, width - 1, 0, 1, height)
+}
+
+private fun CzechLocation.radarHomeZoom(): Double = if (chmiRadarCandidate()) 7.5 else 6.0
+
+/** MapLibre returns unwrapped bounds, which can span more than one world when zoomed out. */
+internal fun radarViewportBounds(south: Double, west: Double, north: Double, east: Double): NativeRadarBounds? {
+    val bottom = south.coerceAtLeast(-MERCATOR_LATITUDE)
+    val top = north.coerceAtMost(MERCATOR_LATITUDE)
+    if (!west.isFinite() || !east.isFinite() || !(bottom < top) || !(west < east)) return null
+    if (east - west >= 360.0) return NativeRadarBounds(bottom, -180.0, top, 180.0)
+    val left = ((west + 180) % 360 + 360) % 360 - 180
+    val right = left + (east - west)
+    return if (right > left) NativeRadarBounds(bottom, left, top, right) else null
 }
 
 internal fun radarImageBounds(bounds: NativeRadarBounds): List<NativeRadarBounds> {
@@ -407,20 +711,101 @@ internal fun radarImageDimensions(bounds: NativeRadarBounds): Pair<Int, Int> {
     return (width * scale).roundToInt().coerceAtLeast(1) to (height * scale).roundToInt().coerceAtLeast(1)
 }
 
-private class NativeRadarRenderer(val view: MapView, onTileFailure: () -> Unit) {
+/** Keep the actual source frame for several refreshes without pausing longer at slower speeds. */
+private const val RADAR_SOURCE_HOLD_MILLIS = 50L
+/** Longest edge of motion estimates and estimated images; source frames stay at full size. */
+private const val RADAR_ESTIMATE_MAX_EDGE = 320
+/** Estimated images are rendered at most about 30 times per second. */
+private const val RADAR_ESTIMATE_FRAME_MILLIS = 33L
+private class InvalidRadarImage(cause: RuntimeException) : IOException("Invalid radar image.", cause)
+
+/**
+ * Plays from the displayed [from] frame to the loaded [to] frame over [durationMillis] from [start] and ends with
+ * [to] displayed.
+ *
+ * With animations enabled and prepared [blends] between two images of the same product and run, the source frame
+ * stays for [RADAR_SOURCE_HOLD_MILLIS] and motion estimates fill the rest. Adjacent forecast frames without
+ * coherent motion fade their layer opacity over the same part of the step.
+ */
+private suspend fun showRadarPlaybackTransition(
+    renderer: NativeRadarRenderer,
+    from: NativeRadarFrame,
+    to: NativeRadarFrame,
+    bounds: NativeRadarBounds,
+    start: Long,
+    durationMillis: Long,
+    blends: List<RadarInterpolation>?,
+    onEstimate: (Boolean) -> Unit,
+) {
+    fun elapsed() = SystemClock.uptimeMillis() - start
+    val animate = ValueAnimator.areAnimatorsEnabled()
+    val nearbyForecast = radarNearbyForecast(from, to)
+    try {
+        if (animate && nearbyForecast && blends != null && renderer.beginBetween(from, bounds, blends)) {
+            val hold = RADAR_SOURCE_HOLD_MILLIS
+            delay(hold - elapsed())
+            val span = (durationMillis - hold).coerceAtLeast(1)
+            while (true) {
+                val renderedAt = SystemClock.uptimeMillis()
+                val progress = (elapsed() - hold).toFloat() / span
+                if (progress >= 1f || !renderer.showBetween(progress)) break
+                onEstimate(true)
+                delay(RADAR_ESTIMATE_FRAME_MILLIS - (SystemClock.uptimeMillis() - renderedAt))
+            }
+            delay(durationMillis - elapsed())
+            renderer.display(to, bounds, 0)
+        } else {
+            val fade = when {
+                !animate || to.validTime <= from.validTime -> { delay(durationMillis - elapsed()); 0L }
+                nearbyForecast -> {
+                    delay(RADAR_SOURCE_HOLD_MILLIS - elapsed())
+                    (durationMillis - elapsed()).coerceAtLeast(0L)
+                }
+                else -> (durationMillis / 2).coerceIn(120, 600).also { delay(durationMillis - it - elapsed()) }
+            }
+            onEstimate(nearbyForecast && fade > 0L)
+            renderer.display(to, bounds, fade)
+            delay(durationMillis - elapsed())
+        }
+    } finally {
+        renderer.endBetween()
+        onEstimate(false)
+    }
+}
+
+private fun Bitmap.estimateRaster(maxEdge: Int): RadarRaster {
+    val factor = radarTextureScale(width, height, maxEdge)
+    val image = if (factor == 1f) this
+        else scale((width * factor).roundToInt().coerceAtLeast(1), (height * factor).roundToInt().coerceAtLeast(1))
+    return RadarRaster(image.width, image.height,
+        IntArray(image.width * image.height).also { image.getPixels(it, 0, image.width, 0, 0, image.width, image.height) })
+}
+
+private fun radarTextureScale(width: Int, height: Int, maxEdge: Int) =
+    (maxEdge.toFloat() / maxOf(width, height)).coerceAtMost(1f)
+
+private class NativeRadarRenderer(
+    val view: MapView,
+    private val provider: NativeRadarData,
+    onTileFailure: () -> Unit,
+) {
     var map: MapLibreMap? = null
     var closed = false
     private var currentLayers = emptyList<String>()
     private var currentFrame: NativeRadarFrame? = null
     private var currentBounds: NativeRadarBounds? = null
+    private var displayedFrameVisible = true
     private data class TileFrame(val frame: NativeRadarFrame, val id: String, val bounds: NativeRadarBounds,
         var ready: Boolean = false)
     private var pendingTile: TileFrame? = null
     private var sequence = 0
-    private var transition: ValueAnimator? = null
     private var started = false
     private var resumed = false
     private val loading = Mutex()
+    /** Estimates drawn into the displayed image layers; [originals] restores them. */
+    private class Between(val layers: List<String>, val originals: List<Bitmap>, val blends: List<RadarInterpolation>,
+        val pixels: List<IntArray>, val outputs: List<Bitmap>, var drawn: Boolean = false)
+    private var between: Between? = null
     private val tileErrors = MapView.OnTileActionListener { operation, _, _, _, _, _, source ->
         if (!closed && operation == TileOperation.Error && source in currentLayers) {
             currentBounds = null
@@ -431,9 +816,38 @@ private class NativeRadarRenderer(val view: MapView, onTileFailure: () -> Unit) 
     private val images = object : LinkedHashMap<String, Bitmap>(8, 0.75f, true) {
         override fun removeEldestEntry(eldest: MutableMap.MutableEntry<String, Bitmap>?): Boolean = size > 6
     }
+    private val encodedImages = object : LruCache<String, ByteArray>(8 * 1024 * 1024) {
+        override fun sizeOf(key: String, value: ByteArray): Int = value.size
+    }
     private fun imageUrl(frame: NativeRadarFrame, bounds: NativeRadarBounds): String {
+        if (frame.source.isChmi) return "${frame.source}/${frame.run}/${frame.validTime}"
         val (width, height) = radarImageDimensions(bounds)
         return NativeRadarUrls.wmsViewport(frame, bounds, width, height)
+    }
+
+    private suspend fun imageBytes(frame: NativeRadarFrame, key: String): ByteArray =
+        if (frame.source.isChmi) provider.chmiFrameBytes(frame) else provider.fetchBytes(key, 4_000_000)
+
+    fun hasImage(frame: NativeRadarFrame, bounds: NativeRadarBounds): Boolean = radarImageBounds(bounds).all {
+        val key = imageUrl(frame, it)
+        images.containsKey(key) || encodedImages.get(key) != null
+    }
+
+    suspend fun prefetchEncodedImage(frame: NativeRadarFrame, bounds: NativeRadarBounds) = coroutineScope {
+        radarImageBounds(bounds).forEach { part ->
+            launch {
+                val url = imageUrl(frame, part)
+                if (images.containsKey(url) || encodedImages.get(url) != null) return@launch
+                val bytes = imageBytes(frame, url)
+                withContext(Dispatchers.Default) {
+                    val options = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+                    BitmapFactory.decodeByteArray(bytes, 0, bytes.size, options)
+                    check(options.outWidth in 1..1024 && options.outHeight in 1..1024)
+                }
+                coroutineContext.ensureActive()
+                encodedImages.put(url, bytes)
+            }
+        }
     }
 
     suspend fun load(frame: NativeRadarFrame, bounds: NativeRadarBounds) = loading.withLock {
@@ -463,7 +877,13 @@ private class NativeRadarRenderer(val view: MapView, onTileFailure: () -> Unit) 
             }
             return@withLock
         }
-        for (part in radarImageBounds(bounds)) loadImage(frame, part)
+        loadForecastImage(frame, bounds)
+    }
+
+    // Competing providers must be able to decode independently of the active playback lock.
+    suspend fun loadForecastImage(frame: NativeRadarFrame, bounds: NativeRadarBounds) = coroutineScope {
+        check(!closed)
+        radarImageBounds(bounds).forEach { part -> launch { loadImage(frame, part) } }
     }
 
     private suspend fun awaitTiles(sourceId: String) {
@@ -508,6 +928,25 @@ private class NativeRadarRenderer(val view: MapView, onTileFailure: () -> Unit) 
         pendingTile = null
     }
 
+    fun clearFrame() {
+        between = null
+        removePendingTile()
+        val style = map?.style?.takeUnless { closed }
+        currentLayers.forEach { id -> style?.removeLayer(id); style?.removeSource(id) }
+        currentLayers = emptyList()
+        currentFrame = null
+        currentBounds = null
+        displayedFrameVisible = true
+    }
+
+    fun setDisplayedFrameVisible(visible: Boolean) {
+        if (closed || displayedFrameVisible == visible) return
+        displayedFrameVisible = visible
+        val layerVisibility = visibility(if (visible) Property.VISIBLE else Property.NONE)
+        val style = map?.style ?: return
+        currentLayers.forEach { style.getLayerAs<RasterLayer>(it)?.setProperties(layerVisibility) }
+    }
+
     fun showCoverage(observed: Boolean) {
         val style = map?.style?.takeUnless { closed } ?: return
         if (!observed) {
@@ -524,23 +963,126 @@ private class NativeRadarRenderer(val view: MapView, onTileFailure: () -> Unit) 
     private suspend fun loadImage(frame: NativeRadarFrame, bounds: NativeRadarBounds) {
         val url = imageUrl(frame, bounds)
         if (images.containsKey(url)) return
-        val bitmap = radarBitmap(url)
+        val cached = encodedImages.get(url)
+        val bytes = cached ?: imageBytes(frame, url)
+        val raw = try {
+            decodeRadarBitmap(bytes)
+        } catch (error: IllegalArgumentException) {
+            encodedImages.remove(url)
+            throw InvalidRadarImage(error)
+        } catch (error: IllegalStateException) {
+            encodedImages.remove(url)
+            throw InvalidRadarImage(error)
+        }
+        val bitmap = when (frame.source) {
+            NativeRadarSource.CHMI_OBSERVED, NativeRadarSource.CHMI_NOWCAST ->
+                withContext(Dispatchers.Default) { maskChmiRadar(raw) }
+            NativeRadarSource.CHMI_ALADIN, NativeRadarSource.CHMI_ALADIN_CLOUDS ->
+                withContext(Dispatchers.Default) { clearChmiAladinBorder(raw) }
+            else -> raw
+        }
         coroutineContext.ensureActive()
+        if (cached == null) encodedImages.put(url, bytes)
         images[url] = bitmap
     }
 
-    suspend fun display(frame: NativeRadarFrame, bounds: NativeRadarBounds) {
+    /**
+     * Estimates display-only blends from the loaded [from] image to the loaded [to] image, one per image part.
+     * Rain matching uses smaller rasters. Clouds keep the source resolution so weak gradients survive matching.
+     * If no part has coherent motion, keep the layer fade and avoid uploading a new image on every tick.
+     * Returns null for tiles, incompatible frames, disabled animations or missing images.
+     */
+    suspend fun prepareBetween(
+        from: NativeRadarFrame,
+        to: NativeRadarFrame,
+        bounds: NativeRadarBounds,
+        deadline: Long,
+    ): List<RadarInterpolation>? {
+        if (closed || from.source == NativeRadarSource.CHMI_NOWCAST || !radarNearbyForecast(from, to) ||
+            !ValueAnimator.areAnimatorsEnabled()) return null
+        val pairs = radarImageBounds(bounds).map { part ->
+            (images[imageUrl(from, part)] ?: return null) to (images[imageUrl(to, part)] ?: return null)
+        }
+        return withContext(Dispatchers.Default) {
+            val context = coroutineContext
+            pairs.map { (first, second) ->
+                val edge = if (from.source == NativeRadarSource.GDPS_CLOUDS) maxOf(first.width, first.height)
+                else RADAR_ESTIMATE_MAX_EDGE
+                RadarInterpolation.create(first.estimateRaster(edge), second.estimateRaster(edge)) {
+                    context.ensureActive()
+                    SystemClock.uptimeMillis() < deadline
+                }
+            }
+        }.map { it ?: return null }.takeIf { blends -> blends.any { it.usesMotion } }
+    }
+
+    /** Starts drawing [blends] into the layers that show [from]; false when [from] is no longer shown there. */
+    fun beginBetween(from: NativeRadarFrame, bounds: NativeRadarBounds, blends: List<RadarInterpolation>): Boolean {
+        endBetween()
+        if (closed || currentFrame != from || currentBounds != bounds || currentLayers.size != blends.size) return false
+        val originals = radarImageBounds(bounds).map { images[imageUrl(from, it)] ?: return false }
+        val outputs = blends.map {
+            val scale = radarTextureScale(it.width, it.height, RADAR_ESTIMATE_MAX_EDGE)
+            createBitmap((it.width * scale).roundToInt().coerceAtLeast(1),
+                (it.height * scale).roundToInt().coerceAtLeast(1))
+        }
+        between = Between(currentLayers, originals, blends, outputs.map { IntArray(it.width * it.height) }, outputs)
+        return true
+    }
+
+    /** Draws the estimate at [progress] between the prepared frames; false when the preparation is no longer shown. */
+    suspend fun showBetween(progress: Float): Boolean {
+        val session = between ?: return false
+        withContext(Dispatchers.Default) {
+            session.blends.forEachIndexed { index, blend ->
+                val output = session.outputs[index]
+                val pixels = session.pixels[index]
+                blend.render(progress, pixels, output.width, output.height)
+                output.setPixels(pixels, 0, output.width, 0, 0, output.width, output.height)
+            }
+        }
+        val style = map?.style
+        if (closed || style == null || between !== session || currentLayers !== session.layers) return false
+        // ImageSource copies the bitmap, so the same output bitmap can be redrawn for the next estimate.
+        session.layers.forEachIndexed { index, id -> style.getSourceAs<ImageSource>(id)?.setImage(session.outputs[index]) }
+        session.drawn = true
+        return true
+    }
+
+    /** Releases the estimate buffers and restores the real image if an estimate is still on screen. */
+    fun endBetween() {
+        val session = between ?: return
+        between = null
+        val style = map?.style
+        if (closed || style == null || !session.drawn || currentLayers !== session.layers) return
+        session.layers.forEachIndexed { index, id -> style.getSourceAs<ImageSource>(id)?.setImage(session.originals[index]) }
+    }
+
+    suspend fun display(frame: NativeRadarFrame, bounds: NativeRadarBounds, fadeMillis: Long) {
         val style = map?.style ?: return
         if (closed) return
-        if (frame.source == NativeRadarSource.RAINVIEWER && currentFrame == frame) return
-        transition?.end()
+        if (currentFrame == frame && between == null &&
+            (frame.source == NativeRadarSource.RAINVIEWER || currentBounds == bounds)) return
+        between = null
+        // An instant change within the same image extent keeps the shown layers and replaces their images, so no
+        // new texture is ever drawn blank or at partial opacity.
+        val parts = radarImageBounds(bounds)
+        val sources = currentLayers.map { style.getSource(it) as? ImageSource }
+        if (fadeMillis == 0L && frame.source != NativeRadarSource.RAINVIEWER && currentBounds == bounds &&
+            sources.size == parts.size && sources.all { it != null }) {
+            val replacements = parts.map { checkNotNull(images[imageUrl(frame, it)]) }
+            coroutineContext.ensureActive()
+            sources.forEachIndexed { index, source -> source?.setImage(replacements[index]) }
+            currentFrame = frame
+            return
+        }
         val prefix = "weather-${sequence++}"
         val ids = mutableListOf<String>()
         if (frame.source == NativeRadarSource.RAINVIEWER) {
             ids += checkNotNull(pendingTile?.takeIf { it.frame == frame }).id
             pendingTile = null
         } else {
-            radarImageBounds(bounds).forEachIndexed { index, part ->
+            parts.forEachIndexed { index, part ->
                 val image = checkNotNull(images[imageUrl(frame, part)])
                 val id = "$prefix-$index"
                 style.addSource(ImageSource(id, LatLngQuad(LatLng(part.north, part.west), LatLng(part.north, part.east),
@@ -550,41 +1092,35 @@ private class NativeRadarRenderer(val view: MapView, onTileFailure: () -> Unit) 
             }
         }
         val layers = ids.map { checkNotNull(style.getLayerAs<RasterLayer>(it)) }
-        try {
-            coroutineContext.ensureActive()
-        } catch (error: Exception) {
-            if (!closed) ids.forEach { style.removeLayer(it); style.removeSource(it) }
-            throw error
-        }
         val old = currentLayers
         val oldLayers = old.mapNotNull { style.getLayerAs<RasterLayer>(it) }
+        try {
+            coroutineContext.ensureActive()
+            if (fadeMillis > 0 && oldLayers.isNotEmpty() && ValueAnimator.areAnimatorsEnabled()) {
+                val start = SystemClock.uptimeMillis()
+                do {
+                    val opacity = withFrameNanos {
+                        ((SystemClock.uptimeMillis() - start).toFloat() / fadeMillis).coerceIn(0f, 1f) *
+                            RADAR_LAYER_OPACITY
+                    }
+                    if (closed) return
+                    layers.forEach { it.setProperties(rasterOpacity(opacity)) }
+                    oldLayers.forEach { it.setProperties(rasterOpacity(radarCrossfadeUnderOpacity(opacity))) }
+                } while (opacity < RADAR_LAYER_OPACITY)
+            }
+        } catch (error: Exception) {
+            if (!closed) {
+                ids.forEach { style.removeLayer(it); style.removeSource(it) }
+                oldLayers.forEach { it.setProperties(rasterOpacity(RADAR_LAYER_OPACITY)) }
+            }
+            throw error
+        }
+        layers.forEach { it.setProperties(rasterOpacity(RADAR_LAYER_OPACITY)) }
         currentLayers = ids
         currentFrame = frame
         currentBounds = bounds
-        transition = ValueAnimator.ofFloat(0f, 0.72f).apply {
-            duration = 180
-            addUpdateListener {
-                if (!closed) {
-                    val opacity = it.animatedValue as Float
-                    layers.forEach { layer -> layer.setProperties(rasterOpacity(opacity)) }
-                    oldLayers.forEach { layer -> layer.setProperties(rasterOpacity(0.72f - opacity)) }
-                }
-            }
-            addListener(object : android.animation.AnimatorListenerAdapter() {
-                override fun onAnimationEnd(animation: android.animation.Animator) {
-                    if (!closed) old.forEach { style.removeLayer(it); style.removeSource(it) }
-                }
-            })
-            start()
-        }
-    }
-    fun clear() {
-        transition?.end()
-        currentLayers.forEach { map?.style?.removeLayer(it); map?.style?.removeSource(it) }
-        currentLayers = emptyList()
-        currentFrame = null
-        currentBounds = null
-        removePendingTile()
+        displayedFrameVisible = true
+        old.forEach { style.removeLayer(it); style.removeSource(it) }
     }
     fun synchronize(state: Lifecycle.State, active: Boolean) {
         if (closed) return
@@ -596,12 +1132,13 @@ private class NativeRadarRenderer(val view: MapView, onTileFailure: () -> Unit) 
         if (shouldResume && !resumed) { view.onResume(); resumed = true }
     }
     fun close() {
-        transition?.cancel()
         if (resumed) view.onPause()
         if (started) view.onStop()
         closed = true
+        between = null
         view.removeOnTileActionListener(tileErrors)
         images.clear()
+        encodedImages.evictAll()
         view.onDestroy()
         map = null
     }

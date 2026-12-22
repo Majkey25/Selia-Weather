@@ -7,8 +7,10 @@ import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
+import org.junit.Assert.assertThrows
 import org.junit.Before
 import org.junit.Test
+import java.util.concurrent.CancellationException
 
 class WeatherCacheTest {
     private val base = InstrumentationRegistry.getInstrumentation().targetContext
@@ -62,6 +64,41 @@ class WeatherCacheTest {
         assertNull(repository.cachedForecast(location.copy(longitude = 15.0)))
         cache.edit().putString("cache_json", "{}").commit()
         assertNull(repository.cachedForecast(location))
+    }
+
+    @Test
+    fun olderRefreshReturnsTheNewerCacheAndCannotReplaceTheWidget() {
+        val foreground = WeatherRepository(context)
+        val background = WeatherRepository(context)
+        foreground.selectLocation(location)
+        val old = foreground.beginForecastRequest()
+        val new = background.beginForecastRequest()
+        val newerJson = FORECAST.replace("\"temperature_2m\":19", "\"temperature_2m\":25")
+        val newer = WeatherParser.parseForecast(newerJson, 123L)
+        val older = WeatherParser.parseForecast(FORECAST, 456L)
+
+        assertEquals(newer, background.publishForecast(new, location, newerJson, newer) {})
+        assertEquals(newer, foreground.publishForecast(old, location, FORECAST, older) {})
+        assertEquals(newer, foreground.cachedForecast(location))
+        assertEquals(newer.current.temperature.toFloat(), settings.getFloat(WeatherRepository.KEY_WIDGET_TEMPERATURE, 0f))
+    }
+
+    @Test
+    fun failedNewerAndCancelledOrUnselectedResultsDoNotReplaceTheCache() {
+        val repository = WeatherRepository(context)
+        repository.selectLocation(location)
+        val accepted = repository.beginForecastRequest()
+        val cancelled = repository.beginForecastRequest()
+        val snapshot = WeatherParser.parseForecast(FORECAST, 123L)
+        assertThrows(CancellationException::class.java) {
+            repository.publishForecast(cancelled, location, FORECAST, snapshot) { throw CancellationException() }
+        }
+        assertNull(repository.cachedForecast(location))
+        assertEquals(snapshot, repository.publishForecast(accepted, location, FORECAST, snapshot) {})
+        repository.selectLocation(location.copy(latitude = 49.0))
+        val late = repository.beginForecastRequest()
+        repository.publishForecast(late, location, FORECAST, snapshot.copy(updatedAtEpochMillis = 456L)) {}
+        assertEquals(snapshot, repository.cachedForecast(location))
     }
 
     private companion object {

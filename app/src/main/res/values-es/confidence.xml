@@ -13,25 +13,39 @@
     <string name="confidence_missing">No hay suficientes datos completos de modelos para este periodo.</string>
     <string name="confidence_partial_day">Solo parte del día tiene suficientes datos para comparar.</string>
     <string name="confidence_historical">Los valores pasados de los modelos no verifican una previsión anterior. Los datos siguientes corresponden a la hora mostrada, no al día completo. Abre una hora concreta para comparar sus modelos.</string>
-    <string name="confidence_models">%1$d datos completos de modelos comparados</string>
     <string name="confidence_temperature_spread">Rango de temperatura · %1$s</string>
     <string name="confidence_wind_spread">Rango de viento · %1$s</string>
     <string name="confidence_cloud_spread">Rango de nubosidad · %1$d%%</string>
     <string name="confidence_day_coverage">%1$d de %2$d horas restantes comparadas</string>
-    <string name="confidence_day_method">La hora comparada menos segura determina la valoración del día.</string>
-    <string name="confidence_method">Comprueba la coincidencia de modelos, la antelación, la antigüedad de descarga y el estado del tiempo mostrado. El estado actual puede incluir informes de estaciones cercanas; aquí no se evalúa la precisión de sus mediciones. No es una probabilidad de precisión. Los modelos pueden coincidir y equivocarse; no conocemos la antigüedad de sus ejecuciones.</string>
-    <string name="confidence_conflict_temperature">Las previsiones de temperatura difieren en más de 5 °C.</string>
-    <string name="confidence_conflict_wind">Los vectores de viento de los modelos difieren en más de 25 km/h.</string>
-    <string name="confidence_conflict_clouds">Las previsiones de nubosidad difieren en más de 60 puntos porcentuales.</string>
+    <string name="confidence_day_method">Una hora típica determina la valoración del día. Las horas menos seguras se indican aparte. Las horas sin datos pueden reducirla.</string>
+    <string name="confidence_method">Comprueba la coincidencia de modelos, la antelación, la antigüedad de descarga y el estado del tiempo mostrado. Uno o dos modelos atípicos por sí solos no reducen la valoración. El estado actual puede incluir informes de estaciones cercanas; aquí no se evalúa la precisión de sus mediciones. No es una probabilidad de precisión. Los modelos pueden coincidir y equivocarse; no conocemos la antigüedad de sus ejecuciones.</string>
+    <string name="confidence_conflict_temperature">Las previsiones de temperatura difieren en más de 5 °C, incluso sin los modelos más alejados.</string>
+    <string name="confidence_conflict_wind">Las previsiones de viento difieren en más de 25 km/h, incluso sin los modelos más alejados.</string>
+    <string name="confidence_conflict_clouds">Las previsiones de nubosidad difieren en más de 60 puntos porcentuales, incluso sin los modelos más alejados.</string>
     <string name="confidence_conflict_conditions">Menos del 60 % de los modelos coinciden en el estado del tiempo.</string>
     <string name="confidence_conflict_rain">Los modelos discrepan sobre si habrá precipitación.</string>
-    <string name="confidence_conflict_amount">Las cantidades de precipitación previstas difieren considerablemente.</string>
+    <string name="confidence_conflict_amount">Las cantidades de precipitación previstas difieren considerablemente, incluso sin los modelos más alejados.</string>
     <string name="confidence_conflict_displayed_sky">El tiempo mostrado difiere del resultado predominante de los modelos.</string>
     <string name="confidence_conflict_displayed_rain">La precipitación mostrada está fuera del rango de los modelos comparados.</string>
     <string name="confidence_model_values">Qué prevé cada modelo</string>
     <string name="confidence_model_values_missing">No se pueden comparar los modelos para esta hora. Pueden faltar datos o proceder de distintas ejecuciones.</string>
     <string name="confidence_regional_sky">El cielo en esta hora se basa en %1$s. Esta selección solo se aplica a las próximas 48 horas y no sustituye la precipitación ni otros fenómenos. No se basa en ponderaciones de precisión local validadas.</string>
     <string name="forecast_current_sky_source">Fuente del cielo actual del modelo</string>
+    <string name="confidence_aladin_coverage">ČHMÚ ALADIN pronostica hasta tres días desde el inicio del modelo. Para fechas posteriores, esta serie usa ECMWF IFS HRES.</string>
     <string name="confidence_time_support">Cielo, temperatura y viento corresponden a la hora mostrada. Los totales de precipitación cubren el intervalo de previsión. Son previsiones, no mediciones en este punto.</string>
     <string name="confidence_unknown_condition">Los datos disponibles no permiten determinar el estado del cielo. Esto no confirma una discrepancia con los modelos.</string>
+    <string name="confidence_low_hours">Baja en %1$d/%2$d h</string>
+    <plurals name="confidence_sky_models">
+        <item quantity="one">Temperatura, nubosidad y viento · %1$d modelo</item>
+        <item quantity="many">Temperatura, nubosidad y viento · %1$d modelos</item>
+        <item quantity="other">Temperatura, nubosidad y viento · %1$d modelos</item>
+    </plurals>
+    <plurals name="confidence_precipitation_models">
+        <item quantity="one">Intervalo de precipitación · %1$d modelo</item>
+        <item quantity="many">Intervalo de precipitación · %1$d modelos</item>
+        <item quantity="other">Intervalo de precipitación · %1$d modelos</item>
+    </plurals>
+    <string name="confidence_sky_unavailable">Temperatura, nubosidad y viento no disponibles</string>
+    <string name="confidence_conflict_displayed_occurrence">El pronóstico indica precipitación cuando la mayoría de los modelos prevé tiempo seco, o al contrario.</string>
+    <string name="confidence_low_hours_spoken">Baja en %1$d de %2$d horas</string>
 </resources>

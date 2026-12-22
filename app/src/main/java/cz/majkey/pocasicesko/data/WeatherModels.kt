@@ -1,5 +1,7 @@
 package cz.majkey.pocasicesko.data
 
+import java.time.LocalDateTime
+
 data class CzechLocation(
     val name: String,
     val region: String,
@@ -129,18 +131,16 @@ data class DailyWeather(
     val et0: Double? = null,
     val uvIndexMax: Double? = null,
     val displayWeatherCode: Int = weatherCode,
+    val displayPrecipitation: DailyPrecipitation? = null,
+    val displayMostlyOvercast: Boolean = false,
+    val displayHazardCodes: List<Int> = emptyList(),
 )
 
-internal fun representativeDayCode(hours: List<HourlyWeather>, fallback: Int): Int {
-    if (hours.size < 18) return fallback
-    val daytime = hours.filter { it.isDay }
-    val sample = if (daytime.isEmpty()) hours else daytime
-    if (sample.size < 6 || sample.any { conditionFor(it.weatherCode).kind == WeatherKind.UNKNOWN }) return fallback
-    // The overview describes prevailing daytime weather. Hazard evidence keeps the provider code.
-    val codes = sample.groupBy { conditionFor(it.weatherCode).key }.values
-        .maxWithOrNull(compareBy<List<HourlyWeather>> { it.size }.thenBy { it.maxOf { hour -> hour.weatherCode } })!!
-    return codes.groupingBy { it.weatherCode }.eachCount().entries
-        .maxWithOrNull(compareBy<Map.Entry<Int, Int>> { it.value }.thenBy { it.key })!!.key
+enum class DailyPrecipitation {
+    DRIZZLE_AND_RAIN,
+    DRIZZLE_AND_SNOW,
+    RAIN_AND_SNOW,
+    DRIZZLE_RAIN_AND_SNOW,
 }
 
 data class WeatherSnapshot(
@@ -151,7 +151,25 @@ data class WeatherSnapshot(
     val updatedAtEpochMillis: Long,
     val calculation: ForecastCalculation? = null,
     val utcOffsetSeconds: Int? = null,
-)
+) {
+    internal val precipitationByStart by lazy { hourlyPrecipitationByStart(hourly) }
+}
+
+// Source accumulations end at their timestamp. Keep the source object unchanged.
+internal fun hourlyPrecipitationByStart(hours: List<HourlyWeather>): Map<String, HourlyWeather?> {
+    val byTime = hours.mapNotNull { hour ->
+        val time = runCatching { LocalDateTime.parse(hour.time) }.getOrNull() ?: return@mapNotNull null
+        if (time.minute != 0 || time.second != 0 || time.nano != 0) return@mapNotNull null
+        time to hour
+    }.groupBy({ it.first }, { it.second })
+    return buildMap {
+        byTime.forEach { (start, rows) ->
+            val end = runCatching { start.plusHours(1) }.getOrNull()
+            val source = if (rows.size == 1) byTime[end]?.singleOrNull() else null
+            rows.forEach { put(it.time, source) }
+        }
+    }
+}
 
 internal fun WeatherSnapshot.currentDay(): DailyWeather =
     daily.firstOrNull { it.date == current.time.take(10) } ?: daily.first()
@@ -202,9 +220,24 @@ internal fun cloudWeatherCode(cloudCover: Int): Int = when {
     else -> 3
 }
 
+internal fun isPrecipitationCode(code: Int): Boolean = when (conditionFor(code).kind) {
+    WeatherKind.RAIN, WeatherKind.SNOW, WeatherKind.STORM -> true
+    else -> false
+}
+
 internal fun hasPrecipitationEvidence(weatherCode: Int, vararg amounts: Double?): Boolean =
-    conditionFor(weatherCode).kind in setOf(WeatherKind.RAIN, WeatherKind.SNOW, WeatherKind.STORM) ||
+    isPrecipitationCode(weatherCode) ||
         amounts.any { it != null && it.isFinite() && it > 0.0 }
+
+// Open-Meteo timestamps sky and fog at the instant, but precipitation at the end of the hour.
+internal fun intervalWeatherCode(startCode: Int, cloudCover: Int?, endCode: Int?): Int = when {
+    endCode != null && isPrecipitationCode(endCode) -> endCode
+    !isPrecipitationCode(startCode) -> startCode
+    else -> cloudCover?.let(::cloudWeatherCode) ?: -1
+}
+
+internal fun HourlyWeather.forecastCondition(end: HourlyWeather?): WeatherCondition =
+    conditionFor(intervalWeatherCode(weatherCode, cloudCover, end?.weatherCode), isDay)
 
 fun conditionFor(code: Int, isDay: Boolean = true): WeatherCondition = when (code) {
     SKY_OBSCURED_WEATHER_CODE -> WeatherCondition(WeatherConditionKey.SKY_OBSCURED, WeatherKind.UNKNOWN, code)

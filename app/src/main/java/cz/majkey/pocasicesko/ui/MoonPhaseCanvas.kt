@@ -11,6 +11,7 @@ import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.drawscope.rotate
 import cz.majkey.pocasicesko.astro.MoonDetails
+import kotlin.math.abs
 import kotlin.math.min
 
 @Composable
@@ -26,7 +27,7 @@ internal fun MoonPhaseCanvas(details: MoonDetails, modifier: Modifier = Modifier
             center.y + radius,
         )
         drawCircle(Color(0xFF111923), radius, center)
-        rotate(-details.brightLimbAngleDegrees.toFloat(), center) {
+        rotate(moonRotationDegrees(details.brightLimbAngleDegrees, details.waxing), center) {
             val terminator = moonTerminatorX(
                 details.illuminatedFraction,
                 details.waxing,
@@ -40,13 +41,12 @@ internal fun MoonPhaseCanvas(details: MoonDetails, modifier: Modifier = Modifier
                     if (details.waxing) 180f else -180f,
                     false,
                 )
-                cubicTo(
-                    center.x + terminator,
-                    center.y + radius * 0.55f,
-                    center.x + terminator,
-                    center.y - radius * 0.55f,
-                    center.x,
-                    center.y - radius,
+                // The edge of the shadow is half an ellipse as tall as the disk.
+                arcTo(
+                    Rect(center.x - abs(terminator), disk.top, center.x + abs(terminator), disk.bottom),
+                    90f,
+                    if (terminator >= 0f) -180f else 180f,
+                    false,
                 )
                 close()
             }
@@ -60,6 +60,10 @@ internal fun MoonPhaseCanvas(details: MoonDetails, modifier: Modifier = Modifier
         )
     }
 }
+
+/** The path is drawn lit on the right when waxing and on the left when waning. The limb angle runs counterclockwise from the top. */
+internal fun moonRotationDegrees(brightLimbAngleDegrees: Double, waxing: Boolean): Float =
+    (-brightLimbAngleDegrees + if (waxing) -90.0 else 90.0).toFloat()
 
 internal fun moonTerminatorX(fraction: Double, waxing: Boolean, radius: Float): Float {
     val direction = if (waxing) 1f else -1f

@@ -141,7 +141,8 @@ object WeatherParser {
             }
         }
         if (hourly.isEmpty()) throw JSONException("Předpověď neobsahuje úplná hodinová data.")
-        val hoursByDay = hourly.groupBy { it.time.take(10) }
+        // The chart and widget take the next rows in order. Keep repeated local times in source order.
+        val hoursByTime = hourly.groupByTo(sortedMapOf()) { LocalDateTime.parse(it.time) }
 
         return WeatherSnapshot(
             timezone = root.getString("timezone"),
@@ -195,11 +196,16 @@ object WeatherParser {
                     parseWeatherInstant(currentJson.getString(SKY_OBSERVATION_TIME_KEY))
                 }.getOrElse { throw JSONException("Invalid current sky observation time.") },
             ),
-            hourly = hourly,
+            hourly = hoursByTime.values.flatten(),
             daily = List(dailyTimes.length()) { index ->
+                val date = dailyTimes.requiredString(index, "time")
+                val weatherCode = dailyJson.getJSONArray("weather_code").requiredInt(index, "weather_code")
+                val providerThunder = dailyJson.optionalIntAt(DAILY_PROVIDER_THUNDER_CODE_KEY, index)
+                    ?.takeIf { it == 0 || it in 95..99 }
+                val highlight = dailyWeatherHighlight(LocalDate.parse(date), hoursByTime, weatherCode, providerThunder)
                 DailyWeather(
-                    date = dailyTimes.requiredString(index, "time"),
-                    weatherCode = dailyJson.getJSONArray("weather_code").requiredInt(index, "weather_code"),
+                    date = date,
+                    weatherCode = weatherCode,
                     temperatureMax = dailyJson.getJSONArray("temperature_2m_max")
                         .requiredDouble(index, "temperature_2m_max"),
                     temperatureMin = dailyJson.getJSONArray("temperature_2m_min")
@@ -223,10 +229,10 @@ object WeatherParser {
                     shortwaveRadiationSum = dailyJson.optionalDoubleAt("shortwave_radiation_sum", index),
                     et0 = dailyJson.optionalDoubleAt("et0_fao_evapotranspiration", index),
                     uvIndexMax = dailyJson.optionalFiniteDoubleAt("uv_index_max", index),
-                    displayWeatherCode = representativeDayCode(
-                        hoursByDay[dailyTimes.requiredString(index, "time")].orEmpty(),
-                        dailyJson.getJSONArray("weather_code").requiredInt(index, "weather_code"),
-                    ),
+                    displayWeatherCode = highlight.weatherCode,
+                    displayPrecipitation = highlight.precipitation,
+                    displayMostlyOvercast = highlight.mostlyOvercast,
+                    displayHazardCodes = highlight.hazardCodes,
                 )
             },
             updatedAtEpochMillis = updatedAtEpochMillis,

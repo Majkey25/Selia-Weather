@@ -134,6 +134,27 @@ class FollowLocationTest {
     }
 
     @Test
+    fun positionDriftKeepsThePlaceAndItsForecastUntilTheDeviceReallyMoves() = runBlocking {
+        val repository = WeatherRepository(context)
+        repository.selectCurrentFix(fix(prague), followDevice = true)
+        preferences.edit().putLong("device_location_time", 1).commit()
+        val drifted = prague.copy(name = "Praha 2", latitude = prague.latitude + 0.003)
+        assertEquals(prague, repository.refreshFollowedLocation { fix(drifted) })
+        assertTrue("The drifted fix must still count as fresh", requireNotNull(repository.lastDeviceLocationTimeMillis()) > 1)
+        assertTrue(preferences.edit().putString("device_location_language", "xx").commit())
+        assertEquals("A new app language needs a newly resolved name", drifted, repository.refreshFollowedLocation { fix(drifted) })
+        repository.beginFollowingLocation()
+        repository.selectCurrentFix(fix(prague), followDevice = true)
+        val moved = prague.copy(name = "Letňany", latitude = prague.latitude + 0.02)
+        assertEquals(moved, repository.refreshFollowedLocation { fix(moved) })
+
+        val unnamed = CzechLocation("50.0755, 14.4378", REGION_WORLD, prague.latitude, prague.longitude)
+        repository.beginFollowingLocation()
+        repository.selectCurrentFix(fix(unnamed), followDevice = true)
+        assertEquals("A nameless place takes the next resolved name", prague, repository.refreshFollowedLocation { fix(prague) })
+    }
+
+    @Test
     fun manualSelectionFromAnotherRepositoryWinsOverAnInFlightDeviceLookup() = runBlocking {
         val repository = WeatherRepository(context)
         repository.selectCurrentFix(fix(prague), followDevice = true)

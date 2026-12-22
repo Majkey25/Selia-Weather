@@ -242,7 +242,7 @@ class WeatherParserAndroidTest {
         }
     }
 
-    private companion object {
+    internal companion object {
         val FORECAST = """
             {
               "timezone":"Europe/Prague",

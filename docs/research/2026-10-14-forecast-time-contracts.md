@@ -2,9 +2,9 @@
 
 ## Corrected paths
 
-Open-Meteo hourly precipitation amounts and probabilities describe the preceding
-hour. Weather codes and cloud cover describe the timestamp itself. These fields
-must not share one implicit time shift. See the
+Open-Meteo hourly precipitation amounts, probabilities and precipitation codes
+describe the preceding hour. Cloud and fog codes describe the timestamp itself.
+See the
 [provider's variable definitions](https://open-meteo.com/en/docs#hourly-parameter-definition).
 
 - At 10:45, the widget must use the 11:00 probability for 10:00–11:00, while its
@@ -12,9 +12,9 @@ must not share one implicit time shift. See the
   path selected the 10:00 probability, covering 09:00–10:00. Exact boundary lookup
   now leaves missing or duplicate rows unknown; it does not take the next available
   hour. Midnight rollover preserves the date.
-- A code-only drizzle prediction at 12:00 describes 12:00, not 11:00. Alert
-  evaluation and scheduling now distinguish this instant from an accumulation's
-  preceding-hour start. Mixed evidence retains the earliest eligible event.
+- A drizzle code at 12:00 covers 11:00 to 12:00. The forecast row and alert
+  use 11:00 for both the code and amount. When the following interval is dry,
+  the 12:00 row can recover the sky from the cloud cover at 12:00.
 - Provider timestamps use the response's fixed UTC offset. On 25 October 2026,
   `03:00` with offset `7200` means `01:00Z`, not `02:00Z`. Prefer that offset when
   decoding forecast rows; use the named local zone when formatting notification

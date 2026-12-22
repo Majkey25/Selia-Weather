@@ -130,6 +130,8 @@ class ForecastRegionTest {
         assertFalse("chmi_aladin_seamless" in newYork)
         assertFalse("kma_seamless" in prague)
         assertFalse("kma_seamless" in newYork)
+        assertFalse("bom_access_global" in prague)
+        assertFalse("bom_access_global" in newYork)
         listOf(
             "icon_seamless",
             "ecmwf_ifs025",
@@ -140,7 +142,6 @@ class ForecastRegionTest {
             "ukmo_seamless",
             "cma_grapes_global",
             "jma_seamless",
-            "bom_access_global",
         ).forEach { model -> assertTrue(model in newYork) }
     }
 

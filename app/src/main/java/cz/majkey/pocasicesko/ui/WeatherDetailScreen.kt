@@ -48,16 +48,13 @@ import androidx.compose.material3.rememberDateRangePickerState
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
-import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
-import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
-import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -178,6 +175,8 @@ internal fun WeatherDetailSheet(
         }
     }
     LaunchedEffect(initialHistory, location, active, historyReload, lifecycle) {
+        // Leaving the page cancels the download, so its spinner must not keep running out of sight.
+        if (!active && historyState == HistoryUiState.Loading) historyState = HistoryUiState.Idle
         if (initialHistory && active) lifecycle.repeatOnLifecycle(Lifecycle.State.STARTED) {
             val previous = historyState
             if (previous !is HistoryUiState.Content) historyState = HistoryUiState.Loading
@@ -507,7 +506,7 @@ internal fun WeatherDetailSheet(
         }
     }
     pendingShare?.let { share ->
-        AlertDialog(
+        WeatherDialog(
             onDismissRequest = { pendingShare = null },
             icon = { Icon(painterResource(R.drawable.ic_ai), contentDescription = null) },
             title = { Text(stringResource(R.string.history_choose_ai_title)) },
@@ -556,15 +555,7 @@ private fun WeatherDetailContainer(
         Box(Modifier.fillMaxWidth().fillMaxHeight().background(MaterialTheme.colorScheme.surface)
             .padding(padding).padding(bottom = if (keyboardVisible) 0.dp else 84.dp)) { content() }
     } else {
-        ModalBottomSheet(
-            onDismissRequest = onDismiss,
-            containerColor = MaterialTheme.colorScheme.surface,
-            contentColor = MaterialTheme.colorScheme.onSurface,
-            sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
-        ) {
-            SheetSystemBars()
-            content()
-        }
+        WeatherSheet(onDismissRequest = onDismiss) { content() }
     }
 }
 
@@ -593,16 +584,16 @@ private fun HistoryDateRangeDialog(
     DatePickerDialog(
         onDismissRequest = onDismiss,
         confirmButton = {
-            TextButton(onClick = { selected?.let(onConfirm) }, enabled = selected != null) {
+            WithTextScale { TextButton(onClick = { selected?.let(onConfirm) }, enabled = selected != null) {
                 Text(stringResource(android.R.string.ok))
-            }
+            } }
         },
-        dismissButton = { TextButton(onClick = onDismiss) { Text(stringResource(android.R.string.cancel)) } },
+        dismissButton = { WithTextScale { TextButton(onClick = onDismiss) { Text(stringResource(android.R.string.cancel)) } } },
     ) {
         DateRangePicker(
             state = picker,
             modifier = Modifier.heightIn(max = LocalConfiguration.current.screenHeightDp.dp * 0.72f),
-            title = { Text(stringResource(R.string.history_custom_period), Modifier.padding(24.dp)) },
+            title = { WithTextScale { Text(stringResource(R.string.history_custom_period), Modifier.padding(24.dp)) } },
         )
     }
 }
@@ -1139,14 +1130,8 @@ internal fun precipitationOutlookResource(hourly: List<HourlyWeather>, currentTi
     else -> R.string.no_rain_next_24h
 }
 
-internal fun nextPrecipitationLabel(hour: HourlyWeather, locale: java.util.Locale): String? {
-    val accumulation = listOf(hour.precipitation, hour.rain, hour.showers, hour.snowfall)
-        .any { it != null && it.isFinite() && it > 0.0 }
-    if (accumulation || hour.precipitationProbability?.let { it > 0 } == true) return hourlyPrecipitationInterval(hour.time, locale)
-    return runCatching {
-        LocalDateTime.parse(hour.time).format(DateTimeFormatter.ofPattern("d MMM uuuu, HH:mm", locale))
-    }.getOrNull()
-}
+internal fun nextPrecipitationLabel(hour: HourlyWeather, locale: java.util.Locale): String? =
+    hourlyPrecipitationInterval(hour.time, locale)
 
 internal fun maximumPrecipitationProbability(hourly: List<HourlyWeather>, currentTime: String): Int? {
     val probabilities = detailUpcomingHours(hourly, currentTime).map { it.precipitationProbability ?: return null }

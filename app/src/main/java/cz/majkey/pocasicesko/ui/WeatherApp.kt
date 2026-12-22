@@ -12,6 +12,7 @@ import android.content.Intent
 import android.content.pm.PackageManager
 import android.net.Uri
 import android.os.Build
+import android.os.SystemClock
 import android.provider.Settings
 import android.widget.Toast
 import androidx.activity.compose.rememberLauncherForActivityResult
@@ -62,14 +63,12 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.ListItem
 import androidx.compose.material3.ListItemDefaults
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
-import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
@@ -77,7 +76,6 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
-import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -113,14 +111,18 @@ import androidx.compose.ui.res.painterResource
 import cz.majkey.pocasicesko.data.CzechLocation
 import cz.majkey.pocasicesko.data.DeviceLocationRepository
 import cz.majkey.pocasicesko.data.HistoryArchive
+import cz.majkey.pocasicesko.data.TemperatureOutlookPoint
+import cz.majkey.pocasicesko.data.TemperatureOutlookRange
 import cz.majkey.pocasicesko.data.LocationPermissionException
 import cz.majkey.pocasicesko.data.LocationMode
 import cz.majkey.pocasicesko.data.SystemLocationDisabledException
+import cz.majkey.pocasicesko.data.WeatherHttpException
 import cz.majkey.pocasicesko.data.WeatherRepository
 import cz.majkey.pocasicesko.data.WeatherSnapshot
 import cz.majkey.pocasicesko.data.WeatherWarningsRepository
 import cz.majkey.pocasicesko.data.WeatherWarningsResult
 import cz.majkey.pocasicesko.data.conditionFor
+import cz.majkey.pocasicesko.data.shouldRefreshFollowedLocation
 import cz.majkey.pocasicesko.locale.AppLocale
 import cz.majkey.pocasicesko.monetization.AdsController
 import cz.majkey.pocasicesko.monetization.BillingMessage
@@ -144,6 +146,7 @@ import androidx.lifecycle.LifecycleOwner
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.repeatOnLifecycle
 import java.time.Instant
+import java.time.YearMonth
 import java.time.Duration
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -201,6 +204,7 @@ fun WeatherApp(
     paymentsEnabled: Boolean,
     onLanguage: (String) -> Unit,
     initialWarnings: Boolean = false,
+    warningsRequests: Int = 0,
 ) {
     val context = LocalContext.current
     val deviceLocationRepository = remember { DeviceLocationRepository(context) }
@@ -220,8 +224,9 @@ fun WeatherApp(
         navigationJob?.cancel()
         navigationJob = navigationScope.launch { pagerState.animateScrollToPage(selected.ordinal) }
     }
-    LaunchedEffect(destination, pagerState.targetPage) {
-        visitedPages = visitedPages + destination + Destination.entries[pagerState.targetPage]
+    // A jump between the outer tabs passes the map without opening it.
+    LaunchedEffect(pagerState.targetPage) {
+        visitedPages = visitedPages + Destination.entries[pagerState.targetPage]
     }
     LaunchedEffect(destination) {
         focusManager.clearFocus()
@@ -237,8 +242,9 @@ fun WeatherApp(
     var locationMode by remember { mutableStateOf(repository.locationMode()) }
     var followedLocationUnavailable by remember { mutableStateOf(false) }
     var followedLocationUpdating by remember { mutableStateOf(locationMode == LocationMode.FOLLOW_DEVICE) }
+    var lastFollowLocationAttempt by remember { mutableStateOf<Long?>(null) }
     var backgroundLocationAllowed by remember { mutableStateOf(deviceLocationRepository.hasLocationPermission(true)) }
-    var reloadKey by remember { mutableIntStateOf(0) }
+    val forecastReload = remember { ForecastReload() }
     var showLocationSearch by rememberSaveable { mutableStateOf(false) }
     var showSettings by rememberSaveable { mutableStateOf(false) }
     var showNotificationSettings by rememberSaveable { mutableStateOf(false) }
@@ -246,6 +252,7 @@ fun WeatherApp(
     var showAppearance by rememberSaveable { mutableStateOf(false) }
     var appearance by remember { mutableStateOf(AppearanceSettings.load(context)) }
     var showWarnings by rememberSaveable { mutableStateOf(initialWarnings) }
+    LaunchedEffect(warningsRequests) { if (warningsRequests > 0) showWarnings = true }
     val warningsRepository = remember { WeatherWarningsRepository(context.applicationContext) }
     val warningsLifecycle = LocalLifecycleOwner.current.lifecycle
     var warnings by remember(location) { mutableStateOf<WeatherWarningsResult?>(null) }
@@ -267,11 +274,11 @@ fun WeatherApp(
     }
     var briefingTime by remember { mutableStateOf(DailyBriefingScheduler.time(context)) }
     var exactAlarmsAllowed by remember { mutableStateOf(DailyBriefingScheduler.exactAlarmsAllowed(context)) }
-    var state by remember { mutableStateOf<WeatherUiState>(WeatherUiState.Loading) }
+    var state by remember(location) { mutableStateOf<WeatherUiState>(WeatherUiState.Loading) }
     val latestState by rememberUpdatedState(state)
-    var lastRefreshAttemptMillis by remember { mutableLongStateOf(0L) }
     val forecastLoadFailed = stringResource(R.string.forecast_load_failed)
     val serverError = stringResource(R.string.server_error)
+    val serviceUnreachable = stringResource(R.string.service_unreachable)
     val supportUnavailable = stringResource(R.string.support_unavailable)
     val widgetAddUnavailable = stringResource(R.string.widget_add_unavailable)
     var supportError by remember { mutableStateOf<String?>(null) }
@@ -360,18 +367,30 @@ fun WeatherApp(
         onDispose { lifecycle?.removeObserver(observer) }
     }
 
-    LaunchedEffect(warningsLifecycle) {
+    LaunchedEffect(warningsLifecycle, showLocationSearch) {
         warningsLifecycle.repeatOnLifecycle(Lifecycle.State.RESUMED) {
             while (isActive) {
                 locationMode = repository.locationMode()
                 backgroundLocationAllowed = deviceLocationRepository.hasLocationPermission(true)
-                if (locationMode == LocationMode.FOLLOW_DEVICE) {
+                val elapsedMillis = SystemClock.elapsedRealtime()
+                if (locationMode == LocationMode.FOLLOW_DEVICE && !showLocationSearch &&
+                    shouldRefreshFollowedLocation(lastFollowLocationAttempt, elapsedMillis)) {
+                    lastFollowLocationAttempt = elapsedMillis
                     followedLocationUpdating = true
                     try {
-                        location = repository.refreshFollowedLocation()
+                        val updatedLocation = repository.refreshFollowedLocation()
+                        // Even at the same coordinates, the check needs the newly accepted fix.
+                        if (location == updatedLocation) warningsReloadKey++
+                        location = updatedLocation
                         followedLocationUnavailable = false
                     } catch (failure: Exception) {
-                        if (failure is CancellationException && !currentCoroutineContext().isActive) throw failure
+                        if (failure is CancellationException && !currentCoroutineContext().isActive) {
+                            lastFollowLocationAttempt = null
+                            throw failure
+                        }
+                        if (failure is LocationPermissionException || failure is SystemLocationDisabledException) {
+                            lastFollowLocationAttempt = null
+                        }
                         locationMode = repository.locationMode()
                         if (failure is CancellationException) location = repository.lastLocation()
                         followedLocationUnavailable = failure !is CancellationException && locationMode == LocationMode.FOLLOW_DEVICE
@@ -380,21 +399,24 @@ fun WeatherApp(
                     }
                 }
                 val content = latestState as? WeatherUiState.Content
-                if (content != null && shouldRefreshWeatherOnResume(content.snapshot.updatedAtEpochMillis,
-                        lastRefreshAttemptMillis, content.refreshing, System.currentTimeMillis())) reloadKey++
+                if (content != null && content.location == location &&
+                    shouldRefreshWeatherOnResume(content.snapshot.updatedAtEpochMillis, forecastReload.lastAttemptMillis,
+                        content.refreshing, System.currentTimeMillis())
+                ) forecastReload.request()
                 delay(60_000L)
             }
         }
     }
 
-    LaunchedEffect(location, reloadKey) {
-        val requestedLocation = location
+    val requestedLocation = location
+    val reloadKey = forecastReload.key
+    LaunchedEffect(requestedLocation, reloadKey) {
         val cached = withContext(Dispatchers.IO) { repository.cachedForecast(requestedLocation) }
-        val refresh = shouldRefreshWeatherOnLoad(cached?.updatedAtEpochMillis, reloadKey > 0, System.currentTimeMillis())
+        if (requestedLocation != location || reloadKey != forecastReload.key) return@LaunchedEffect
+        val refresh = forecastReload.startLoad(requestedLocation, cached?.updatedAtEpochMillis, System.currentTimeMillis())
         state = cached?.let { WeatherUiState.Content(it, requestedLocation, fromCache = true, refreshing = refresh) }
             ?: WeatherUiState.Loading
         if (!refresh) return@LaunchedEffect
-        lastRefreshAttemptMillis = System.currentTimeMillis()
         var available = cached
         try {
             val fresh = repository.fetchForecast(requestedLocation, onProgress = if (cached != null) null else { partial ->
@@ -407,21 +429,25 @@ fun WeatherApp(
             WeatherAlerts.evaluateAndNotify(context, requestedLocation, fresh)
         } catch (error: Exception) {
             if (error is CancellationException) throw error
-            val message = if (error is java.io.IOException) serverError else forecastLoadFailed
+            val message = when (error) {
+                is WeatherHttpException -> serverError
+                is java.io.IOException -> serviceUnreachable
+                else -> forecastLoadFailed
+            }
             state = available?.let {
                 WeatherUiState.Content(it, requestedLocation, fromCache = cached != null, refreshing = false, refreshError = message)
             } ?: WeatherUiState.Error(message)
         }
     }
 
-    LaunchedEffect(location, reloadKey, warningsReloadKey, warningsLifecycle) {
+    LaunchedEffect(requestedLocation, reloadKey, warningsReloadKey, warningsLifecycle) {
         warningsLifecycle.repeatOnLifecycle(Lifecycle.State.STARTED) {
             while (isActive) {
                 warningsRefreshing = true
                 try {
-                    val result = warningsRepository.fetch(location, AppLocale.languageTag(context))
+                    val result = warningsRepository.fetch(requestedLocation, AppLocale.languageTag(context))
                     warnings = result
-                    OfficialWarningNotifications.publish(context, location, result)
+                    OfficialWarningNotifications.publish(context, requestedLocation, result)
                 } finally {
                     warningsRefreshing = false
                 }
@@ -433,13 +459,14 @@ fun WeatherApp(
     }
 
     val content = state as? WeatherUiState.Content
+    val error = state as? WeatherUiState.Error
     val snapshot = content?.snapshot
     WeatherTheme(config = appearance, kind = snapshot?.current?.let { conditionFor(it.weatherCode, it.isDay).kind },
         isDay = snapshot?.current?.isDay ?: true) {
         val density = LocalDensity.current
         val keyboardVisible = WindowInsets.ime.getBottom(density) > 0
         var navigationHeightDp by remember { mutableIntStateOf(76) }
-        if (showBackgroundDisclosure) AlertDialog(
+        if (showBackgroundDisclosure) WeatherDialog(
             onDismissRequest = { acceptBackgroundChoice(false) },
             title = { Text(stringResource(R.string.notification_background_consent_title)) },
             text = { Text(stringResource(if (locationMode == LocationMode.FOLLOW_DEVICE)
@@ -472,9 +499,10 @@ fun WeatherApp(
                         location = location,
                         measurementSystem = measurementSystem,
                         loadHistory = repository::fetchHistory,
+                        loadTemperatureOutlook = repository::fetchTemperatureOutlook,
                         padding = padding,
                         onSearch = { showLocationSearch = true },
-                        onRetry = { reloadKey++ },
+                        onRetry = { forecastReload.request(location) },
                         onSettings = { showSettings = true },
                         warnings = warnings,
                         onWarnings = { showWarnings = true; warningsReloadKey++ },
@@ -492,7 +520,7 @@ fun WeatherApp(
                         fullscreen = radarFullscreen,
                         timezone = content?.takeIf { it.location == location }?.snapshot?.timezone,
                         onToggleFullscreen = { radarFullscreen = !radarFullscreen },
-                        active = destination == Destination.MAPS || pagerState.isScrollInProgress,
+                        active = Destination.MAPS.ordinal in setOf(pagerState.settledPage, pagerState.targetPage),
                         onNavigate = ::navigateTo,
                         bottomInsetDp = ceil(navigationHeightDp - padding.calculateBottomPadding().value).toInt().coerceAtLeast(0),
                     )
@@ -511,14 +539,15 @@ fun WeatherApp(
                             padding = padding,
                             onDismiss = { navigateTo(Destination.MAPS) },
                         )
-                    } else if (state == WeatherUiState.Loading) {
+                    } else if (error == null) {
                         Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
                             CircularProgressIndicator(color = MaterialTheme.colorScheme.primary)
                         }
                     } else ErrorState(
-                        message = stringResource(R.string.forecast_unavailable),
+                        message = error.message,
                         padding = padding,
-                        onRetry = { reloadKey++ },
+                        onSearch = { showLocationSearch = true },
+                        onRetry = { forecastReload.request(location) },
                         onSettings = { showSettings = true },
                         warnings = null,
                         onWarnings = { showWarnings = true },
@@ -558,15 +587,17 @@ fun WeatherApp(
                     },
                     onFollow = { selected ->
                         locationMode = repository.locationMode()
+                        lastFollowLocationAttempt = SystemClock.elapsedRealtime()
                         backgroundLocationAllowed = deviceLocationRepository.hasLocationPermission(true)
                         followedLocationUnavailable = false
                         followedLocationUpdating = false
                         location = selected
-                        reloadKey++
+                        forecastReload.request(selected)
                         showLocationSearch = false
                     },
                     onFollowModeChanged = {
                         locationMode = repository.locationMode()
+                        lastFollowLocationAttempt = null
                         followedLocationUpdating = false
                         followedLocationUnavailable = true
                     },
@@ -726,6 +757,7 @@ private fun WeatherDestination(
     location: CzechLocation,
     measurementSystem: MeasurementSystem,
     loadHistory: suspend (CzechLocation) -> HistoryArchive,
+    loadTemperatureOutlook: suspend (CzechLocation, TemperatureOutlookRange, YearMonth) -> List<TemperatureOutlookPoint>,
     padding: PaddingValues,
     onSearch: () -> Unit,
     onRetry: () -> Unit,
@@ -747,6 +779,7 @@ private fun WeatherDestination(
         is WeatherUiState.Error -> ErrorState(
             message = state.message,
             padding = padding,
+            onSearch = onSearch,
             onRetry = onRetry,
             onSettings = onSettings,
             warnings = warnings,
@@ -762,6 +795,7 @@ private fun WeatherDestination(
             refreshError = state.refreshError,
             measurementSystem = measurementSystem,
             loadHistory = loadHistory,
+            loadTemperatureOutlook = loadTemperatureOutlook,
             onSearch = onSearch,
             onRefresh = onRetry,
             onSettings = onSettings,
@@ -902,9 +936,10 @@ private fun WeatherBackdrop(snapshot: WeatherSnapshot?, appearance: AppearanceCo
 }
 
 @Composable
-private fun ErrorState(
+internal fun ErrorState(
     message: String,
     padding: PaddingValues,
+    onSearch: () -> Unit,
     onRetry: () -> Unit,
     onSettings: () -> Unit,
     warnings: WeatherWarningsResult?,
@@ -914,7 +949,9 @@ private fun ErrorState(
         modifier = Modifier
             .fillMaxSize()
             .padding(padding)
-            .padding(28.dp),
+            .verticalScroll(rememberScrollState())
+            .padding(horizontal = 28.dp)
+            .padding(top = 28.dp, bottom = 100.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.Center,
     ) {
@@ -924,6 +961,7 @@ private fun ErrorState(
         Spacer(Modifier.height(8.dp))
         Text(message, color = MaterialTheme.colorScheme.onSurfaceVariant, textAlign = TextAlign.Center)
         Spacer(Modifier.height(14.dp))
+        TextButton(onClick = onSearch) { Text(stringResource(R.string.locations)) }
         Row {
             TextButton(onClick = onSettings) { Text(stringResource(R.string.settings)) }
             TextButton(onClick = onRetry) { Text(stringResource(R.string.retry)) }
@@ -943,7 +981,7 @@ internal fun LocationSearchSheet(
     onFollow: (CzechLocation) -> Unit = onSelect,
     onFollowModeChanged: () -> Unit = {},
 ) {
-    var query by remember { mutableStateOf("") }
+    var query by rememberSaveable { mutableStateOf("") }
     var results by remember { mutableStateOf(emptyList<CzechLocation>()) }
     var favorites by remember { mutableStateOf(repository.favoriteLocations()) }
     var searching by remember { mutableStateOf(false) }
@@ -997,7 +1035,8 @@ internal fun LocationSearchSheet(
                 val follow = pendingFollow
                 val fix = deviceLocationRepository.currentFix()
                 repository.selectCurrentFix(fix, followDevice = follow, expectedSelectionRevision = selectionRevision)
-                if (follow) onFollow(fix.location) else onSelect(fix.location)
+                // Following can keep the stored place when the fix is nearby.
+                if (follow) onFollow(repository.lastLocation()) else onSelect(fix.location)
             } catch (failure: Exception) {
                 if (failure is CancellationException) throw failure
                 error = locationError(failure)
@@ -1128,13 +1167,7 @@ internal fun LocationSearchSheet(
         }
     }
 
-    ModalBottomSheet(
-        onDismissRequest = { cancelLocationLookup(); onDismiss() },
-        containerColor = MaterialTheme.colorScheme.surface,
-        contentColor = MaterialTheme.colorScheme.onSurface,
-        sheetState = sheetState,
-    ) {
-        SheetSystemBars()
+    WeatherSheet(onDismissRequest = { cancelLocationLookup(); onDismiss() }, sheetState = sheetState) {
         if (pickingPoint) {
             PinnedLocationPicker(
                 initialLocation = selectedLocation,
@@ -1321,7 +1354,7 @@ internal fun LocationSearchSheet(
         }
     }
     if (showFollowDisclosure) {
-        AlertDialog(
+        WeatherDialog(
             onDismissRequest = { showFollowDisclosure = false },
             icon = { Icon(Icons.Rounded.MyLocation, contentDescription = null) },
             title = { Text(stringResource(R.string.location_follow)) },
@@ -1395,14 +1428,34 @@ private val LOCATION_PERMISSIONS = arrayOf(
     Manifest.permission.ACCESS_FINE_LOCATION,
 )
 
+internal class ForecastReload {
+    var key by mutableIntStateOf(0)
+        private set
+    var lastAttemptMillis: Long? = null
+        private set
+    private var pendingForce: CzechLocation? = null
+
+    fun request(forceFor: CzechLocation? = null) {
+        if (forceFor != null) pendingForce = forceFor
+        key++
+    }
+
+    fun startLoad(location: CzechLocation, updatedAtMillis: Long?, nowMillis: Long): Boolean {
+        val refresh = shouldRefreshWeatherOnLoad(updatedAtMillis, pendingForce == location, nowMillis)
+        pendingForce = null
+        lastAttemptMillis = if (refresh) nowMillis else null
+        return refresh
+    }
+}
+
 internal fun shouldRefreshWeatherOnResume(
     updatedAtMillis: Long,
-    lastAttemptMillis: Long,
+    lastAttemptMillis: Long?,
     refreshing: Boolean,
     nowMillis: Long,
 ): Boolean = !refreshing &&
     (nowMillis - updatedAtMillis !in 0 until FOREGROUND_REFRESH_AGE_MILLIS) &&
-    (nowMillis - lastAttemptMillis !in 0 until FOREGROUND_REFRESH_AGE_MILLIS)
+    (lastAttemptMillis == null || nowMillis - lastAttemptMillis !in 0 until FOREGROUND_REFRESH_AGE_MILLIS)
 
 internal fun shouldRefreshWeatherOnLoad(updatedAtMillis: Long?, forceRefresh: Boolean, nowMillis: Long): Boolean =
     forceRefresh || updatedAtMillis == null || nowMillis - updatedAtMillis !in 0 until FOREGROUND_REFRESH_AGE_MILLIS

@@ -80,7 +80,6 @@ private val GLOBAL_API_MODELS = listOf(
     "ukmo_seamless",
     "cma_grapes_global",
     "jma_seamless",
-    "bom_access_global",
 )
 
 private val EUROPE_LATITUDE = 34.0..72.0

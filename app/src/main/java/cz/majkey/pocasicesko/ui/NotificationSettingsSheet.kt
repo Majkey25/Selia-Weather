@@ -30,16 +30,15 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.ListItem
 import androidx.compose.material3.ListItemDefaults
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.ModalBottomSheetProperties
 import androidx.compose.material3.Slider
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
-import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -56,12 +55,12 @@ import cz.majkey.pocasicesko.locale.AppLocale
 import cz.majkey.pocasicesko.notification.WeatherAlertCategory
 import cz.majkey.pocasicesko.notification.WeatherAlertSettings
 import cz.majkey.pocasicesko.notification.BRIEFING_TIME
+import cz.majkey.pocasicesko.notification.notificationClock
 import cz.majkey.pocasicesko.notification.temperatureDropText
 import cz.majkey.pocasicesko.units.MeasurementSystem
 import cz.majkey.pocasicesko.units.WeatherUnitFormatter
 import kotlin.math.roundToInt
 import java.time.LocalTime
-import java.time.format.DateTimeFormatter
 
 enum class NotificationSettingsSection(val title: Int) {
     GENERAL(R.string.notifications),
@@ -98,21 +97,16 @@ fun NotificationSettingsSheet(
 ) {
     val context = LocalContext.current
     val units = WeatherUnitFormatter(measurementSystem, AppLocale.locale(context))
-    val timeText = briefingTime.format(DateTimeFormatter.ofPattern(
-        if (DateFormat.is24HourFormat(context)) "HH:mm" else "h:mm a", AppLocale.locale(context)))
+    val timeText = briefingTime.format(notificationClock(AppLocale.locale(context), DateFormat.is24HourFormat(context)))
     val current = settings.normalized()
     val temperatureCategories = listOf(WeatherAlertCategory.COLD, WeatherAlertCategory.DROP, WeatherAlertCategory.HEAT)
     val enabledTemperatureCategories = temperatureCategories.filter(current::isEnabled)
     var section by rememberSaveable(initialSection) { mutableStateOf(initialSection) }
     val rootListState = rememberLazyListState()
-    ModalBottomSheet(
+    WeatherSheet(
         onDismissRequest = onDismiss,
-        containerColor = MaterialTheme.colorScheme.surface,
-        contentColor = MaterialTheme.colorScheme.onSurface,
-        sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
         properties = ModalBottomSheetProperties(shouldDismissOnBackPress = section == initialSection),
     ) {
-        SheetSystemBars()
         BackHandler(enabled = section != initialSection) { section = initialSection }
         SheetHeader(stringResource(section.title), onBack = {
             if (section == initialSection) onDismiss() else section = initialSection
@@ -240,7 +234,7 @@ fun NotificationSettingsSheet(
                     }
                     NotificationSettingsSection.TIMING -> item {
                         NotificationThreshold(
-                            stringResource(R.string.notification_look_ahead, current.lookAheadHours),
+                            { stringResource(R.string.notification_look_ahead, it.roundToInt()) },
                             current.lookAheadHours.toDouble(), 1f..12f,
                         ) { onSettingsChange(current.copy(lookAheadHours = it.roundToInt())) }
                     }
@@ -290,29 +284,29 @@ private fun AlertCategorySettings(
     if (current.isEnabled(category)) {
         when (category) {
             WeatherAlertCategory.COLD -> NotificationThreshold(
-                stringResource(R.string.notification_at_or_below, units.temperature(current.coldCelsius)),
+                { stringResource(R.string.notification_at_or_below, units.temperature(it)) },
                 current.coldCelsius, -30f..15f,
             ) { onSettingsChange(current.copy(coldCelsius = it)) }
             WeatherAlertCategory.DROP -> NotificationThreshold(
-                stringResource(R.string.notification_drop_threshold, temperatureDropText(current.dropCelsius, measurementSystem)),
+                { stringResource(R.string.notification_drop_threshold, temperatureDropText(it, measurementSystem)) },
                 current.dropCelsius, 3f..20f,
             ) { onSettingsChange(current.copy(dropCelsius = it)) }
             WeatherAlertCategory.HEAT -> NotificationThreshold(
-                stringResource(R.string.notification_at_or_above, units.temperature(current.heatCelsius)),
+                { stringResource(R.string.notification_at_or_above, units.temperature(it)) },
                 current.heatCelsius, 20f..45f,
             ) { onSettingsChange(current.copy(heatCelsius = it)) }
             WeatherAlertCategory.WIND -> NotificationThreshold(
-                stringResource(R.string.notification_at_or_above, units.windSpeed(current.windKmh)),
+                { stringResource(R.string.notification_at_or_above, units.windSpeed(it)) },
                 current.windKmh, 20f..120f,
             ) { onSettingsChange(current.copy(windKmh = it)) }
             WeatherAlertCategory.UV -> NotificationThreshold(
-                stringResource(R.string.notification_uv_threshold, current.uvIndex.roundToInt()),
+                { stringResource(R.string.notification_uv_threshold, it.roundToInt()) },
                 current.uvIndex, 3f..11f,
             ) { onSettingsChange(current.copy(uvIndex = it)) }
             WeatherAlertCategory.RAIN -> {
-                NotificationThreshold(stringResource(R.string.notification_rain_lead, current.rainLeadHours),
+                NotificationThreshold({ stringResource(R.string.notification_rain_lead, it.roundToInt()) },
                     current.rainLeadHours.toDouble(), 1f..12f) { onSettingsChange(current.copy(rainLeadHours = it.roundToInt())) }
-                NotificationThreshold(stringResource(R.string.notification_rain_probability, current.rainProbabilityPercent),
+                NotificationThreshold({ stringResource(R.string.notification_rain_probability, it.roundToInt()) },
                     current.rainProbabilityPercent.toDouble(), 10f..90f) {
                     onSettingsChange(current.copy(rainProbabilityPercent = it.roundToInt()))
                 }
@@ -361,12 +355,21 @@ private fun NotificationToggle(
 }
 
 @Composable
-private fun NotificationThreshold(label: String, value: Double, range: ClosedFloatingPointRange<Float>, onChange: (Double) -> Unit) {
+private fun NotificationThreshold(
+    label: @Composable (Double) -> String,
+    value: Double,
+    range: ClosedFloatingPointRange<Float>,
+    onChange: (Double) -> Unit,
+) {
+    // Saving reschedules alarms and checks the forecast again, so it waits for the final value.
+    var draft by remember(value) { mutableStateOf(value) }
+    val text = label(draft)
     Column(Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 4.dp)) {
-        Text(label)
-        Slider(value = value.toFloat(), onValueChange = { onChange(it.roundToInt().toDouble()) },
+        Text(text)
+        Slider(value = draft.toFloat(), onValueChange = { draft = it.roundToInt().toDouble() },
+            onValueChangeFinished = { if (draft != value) onChange(draft) },
             valueRange = range, steps = (range.endInclusive - range.start).roundToInt() - 1,
-            modifier = Modifier.fillMaxWidth().semantics { contentDescription = label })
+            modifier = Modifier.fillMaxWidth().semantics { contentDescription = text })
     }
 }
 

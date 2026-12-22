@@ -14,19 +14,26 @@ import java.nio.charset.CodingErrorAction
 import java.time.Instant
 import java.time.format.DateTimeFormatterBuilder
 import java.util.Collections
+import java.util.concurrent.atomic.AtomicInteger
 import javax.xml.parsers.DocumentBuilderFactory
+import kotlin.coroutines.EmptyCoroutineContext
 import kotlin.coroutines.resume
 import kotlin.coroutines.resumeWithException
 import kotlin.math.PI
 import kotlin.math.ln
 import kotlin.math.tan
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.TimeoutCancellationException
+import kotlinx.coroutines.async
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.suspendCancellableCoroutine
+import kotlinx.coroutines.selects.select
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
 import org.json.JSONObject
@@ -45,9 +52,21 @@ enum class NativeRadarSource(
     val style: String,
 ) {
     GDPS("Environment and Climate Change Canada", "GDPS", 6, "GDPS_15km_Precip-Accum6h", "PRECIPMM-LINEAR"),
+    GDPS_HOURLY("Environment and Climate Change Canada", "GDPS", 1, "GDPS_15km_Precip-Accum1h", "PRECIPMM-LINEAR"),
+    GDPS_CLOUDS("Environment and Climate Change Canada", "GDPS", 0, "GDPS_15km_TotalCloudCover", "CLOUD"),
     EUROPE("Deutscher Wetterdienst", "ICON-EU", 1, "Icon-eu_reg00625_fd_sl_TOTPREC01H", "icon-eu_reg00625_fd_sl_totprec01h_lawa"),
     GLOBAL("Deutscher Wetterdienst", "ICON", 6, "Icon_reg025_fd_sl_TOTPREC06H", "icon_reg025_fd_sl_totprec06h_wmc_isoarea"),
     RAINVIEWER("RainViewer", "RainViewer", 0, "", ""),
+    CHMI_OBSERVED("ČHMÚ · CC BY 4.0", "ČHMÚ", 0, "", ""),
+    CHMI_NOWCAST("ČHMÚ · CC BY 4.0", "ČHMÚ COTREC", 0, "", ""),
+    CHMI_ALADIN("ČHMÚ · CC BY 4.0", "ČHMÚ ALADIN", 1, "", ""),
+    CHMI_ALADIN_CLOUDS("ČHMÚ · CC BY 4.0", "ČHMÚ ALADIN", 0, "", "");
+
+    internal val isGeomet: Boolean get() = this == GDPS || this == GDPS_HOURLY || this == GDPS_CLOUDS
+    internal val isAladin: Boolean get() = this == CHMI_ALADIN || this == CHMI_ALADIN_CLOUDS
+    internal val isCloudLayer: Boolean get() = this == GDPS_CLOUDS || this == CHMI_ALADIN_CLOUDS
+    internal val isChmi: Boolean get() = this == CHMI_OBSERVED || this == CHMI_NOWCAST || isAladin
+    internal val isObserved: Boolean get() = this == RAINVIEWER || this == CHMI_OBSERVED
 }
 
 data class NativeRadarBounds(val south: Double, val west: Double, val north: Double, val east: Double) {
@@ -59,9 +78,10 @@ data class NativeRadarBounds(val south: Double, val west: Double, val north: Dou
     }
 
     internal fun contains(viewport: NativeRadarBounds): Boolean {
-        val west = ((viewport.west + 180) % 360 + 360) % 360 - 180
-        return viewport.east - viewport.west < 360 && viewport.south >= south && viewport.north <= north &&
-            west >= this.west && west + viewport.east - viewport.west <= east
+        if (viewport.south < south || viewport.north > north) return false
+        val width = east - west
+        val offset = ((viewport.west - west) % 360).let { if (it < 0) it + 360 else it }
+        return width >= 360 || offset + (viewport.east - viewport.west) <= width
     }
 }
 
@@ -74,7 +94,8 @@ data class NativeRadarFrame(
 ) {
     init {
         require(accumulationHours == source.accumulationHours &&
-            if (source == NativeRadarSource.RAINVIEWER) run == null && path != null && RADAR_PATH.matches(path)
+            if (source.isObserved) run == null &&
+                if (source == NativeRadarSource.RAINVIEWER) path != null && RADAR_PATH.matches(path) else path == null
             else run != null && validTime > run && path == null) { "Invalid radar frame."
         }
     }
@@ -103,36 +124,103 @@ sealed interface NativeRadarResult {
 
 class NativeRadarData internal constructor(
     private val fetchTimeoutMillis: Long = 20_000,
-    private val fetchBytes: suspend (String, Int) -> ByteArray = ::requestNativeRadarBytes,
+    internal val fetchBytes: suspend (String, Int) -> ByteArray = ::requestNativeRadarBytes,
 ) {
     private val cache = mutableMapOf<NativeRadarSource, NativeRadarSnapshot>()
+    private val chmi = ChmiRadarData(fetchBytes)
+
+    internal suspend fun chmiFrameBytes(frame: NativeRadarFrame): ByteArray = chmi.frameBytes(frame)
 
     suspend fun fetch(
         mode: NativeRadarMode,
         viewport: NativeRadarBounds,
         now: Instant = Instant.now(),
+        forecastSource: NativeRadarSource = NativeRadarSource.GDPS,
+        czechObservations: Boolean = false,
+        preferHourlyDay: Boolean = false,
+        czechFallbackForMax: Boolean = false,
+        checkForecastImage: suspend (NativeRadarSnapshot) -> Unit = {},
     ): NativeRadarResult {
+        require(forecastSource.isGeomet || forecastSource.isChmi && !forecastSource.isObserved)
         currentCoroutineContext().ensureActive()
-        var source = if (mode == NativeRadarMode.OBSERVED) NativeRadarSource.RAINVIEWER else NativeRadarSource.GDPS
+        var source = if (mode == NativeRadarMode.OBSERVED) NativeRadarSource.RAINVIEWER else forecastSource
+        val czechCoverage = chmiRadarCoverage.contains(viewport)
+        suspend fun loadAladin(model: NativeRadarSource) = attempt(2_500) {
+            chmi.aladinForecast(model, now).also { checkForecastImage(it) }
+        }
+        suspend fun loadForView(model: NativeRadarSource, verify: suspend (NativeRadarFrame) -> Boolean): NativeRadarSnapshot {
+            var checked: NativeRadarSnapshot? = null
+            suspend fun checkView(candidate: NativeRadarSnapshot) {
+                if (model.isObserved || checked === candidate) return
+                requireAvailable(candidate.coverage?.contains(viewport) == true)
+                checkForecastImage(candidate)
+                checked = candidate
+            }
+            return load(model, now, verify, ::checkView).also { checkView(it) }
+        }
+        fun hasFullHourlyDay(snapshot: NativeRadarSnapshot): Boolean =
+            snapshot.frames.take(25).let { day ->
+                day.size == 25 && day.zipWithNext().all { (first, next) -> next.validTime == first.validTime.plusSeconds(3600) }
+            }
         return try {
             withTimeoutOrNull(fetchTimeoutMillis) {
-                var probesRemaining = 4
+                if (mode == NativeRadarMode.OBSERVED && czechObservations && czechCoverage) {
+                    val observations = attempt(2_500) { chmi.observations(now) }
+                    if (observations != null) return@withTimeoutOrNull NativeRadarResult.Success(observations)
+                }
+                if (source == NativeRadarSource.CHMI_NOWCAST) {
+                    requireAvailable(czechCoverage)
+                    return@withTimeoutOrNull NativeRadarResult.Success(chmi.nowcast(now))
+                }
+                if (czechFallbackForMax && czechCoverage &&
+                    (source == NativeRadarSource.GDPS || source == NativeRadarSource.GDPS_CLOUDS)) {
+                    val clouds = source == NativeRadarSource.GDPS_CLOUDS
+                    val global = if (clouds) attempt(3_500) { loadForView(source, ::probe) }
+                    else fullForecast { loadForView(it, ::probe) }
+                    val local = if (clouds) NativeRadarSource.CHMI_ALADIN_CLOUDS else NativeRadarSource.CHMI_ALADIN
+                    val forecast = global ?: loadAladin(local)
+                    if (forecast != null) return@withTimeoutOrNull NativeRadarResult.Success(forecast)
+                }
+                if (source.isAladin) {
+                    val aladin = if (czechCoverage) loadAladin(source) else null
+                    if (aladin != null) return@withTimeoutOrNull NativeRadarResult.Success(aladin)
+                    source = if (source == NativeRadarSource.CHMI_ALADIN_CLOUDS) NativeRadarSource.GDPS_CLOUDS
+                        else NativeRadarSource.GDPS_HOURLY
+                }
+                if (source == NativeRadarSource.GDPS_HOURLY) {
+                    val icon = sourceFor(viewport)
+                    val hourly = raceSlowForecast(
+                        headStartMillis = if (icon == NativeRadarSource.EUROPE) 1_250 else 2_500,
+                        useBackupOnFailure = icon == NativeRadarSource.EUROPE,
+                        primary = { loadForView(NativeRadarSource.GDPS_HOURLY, ::probe) },
+                        backup = {
+                            loadForView(icon, ::probe).also {
+                                requireAvailable(!preferHourlyDay || icon != NativeRadarSource.EUROPE || hasFullHourlyDay(it))
+                            }
+                        },
+                    )
+                    if (hourly != null) return@withTimeoutOrNull NativeRadarResult.Success(hourly)
+                    source = NativeRadarSource.GDPS
+                }
+                val probesRemaining = AtomicInteger(4)
                 suspend fun verify(frame: NativeRadarFrame): Boolean {
-                    requireAvailable(probesRemaining > 0)
-                    probesRemaining--
+                    requireAvailable(probesRemaining.getAndDecrement() > 0)
                     return probe(frame)
                 }
-                var snapshot = try {
-                    load(source, now, ::verify)
-                } catch (error: Exception) {
-                    currentCoroutineContext().ensureActive()
-                    if (source != NativeRadarSource.GDPS || error is CancellationException && error !is TimeoutCancellationException) throw error
+                val snapshot = if (source != NativeRadarSource.GDPS) loadForView(source, ::verify)
+                else raceSlowForecast(
+                    headStartMillis = 2_500,
+                    primary = { loadForView(NativeRadarSource.GDPS, ::verify) },
+                    backup = { loadForView(NativeRadarSource.GLOBAL, ::verify) },
+                ) ?: run {
                     source = sourceFor(viewport)
-                    load(source, now, ::verify)
-                }
-                if (source == NativeRadarSource.EUROPE && snapshot.coverage?.contains(viewport) != true) {
-                    source = NativeRadarSource.GLOBAL
-                    snapshot = load(source, now, ::verify)
+                    if (source == NativeRadarSource.EUROPE) {
+                        val regional = attempt(4_000) { loadForView(NativeRadarSource.EUROPE, ::verify) }
+                        if (regional != null) return@run regional
+                        requireAvailable(probesRemaining.get() > 0)
+                        source = NativeRadarSource.GLOBAL
+                    }
+                    loadForView(NativeRadarSource.GLOBAL, ::verify)
                 }
                 NativeRadarResult.Success(snapshot)
             } ?: NativeRadarResult.Failure(source, NativeRadarFailure.NETWORK, "Radar update timed out.")
@@ -153,10 +241,61 @@ class NativeRadarData internal constructor(
         }
     }
 
+    private suspend fun attempt(timeoutMillis: Long, read: suspend () -> NativeRadarSnapshot): NativeRadarSnapshot? =
+        try {
+            withTimeoutOrNull(timeoutMillis) { read() }
+        } catch (error: Exception) {
+            currentCoroutineContext().ensureActive()
+            if (error is CancellationException && error !is TimeoutCancellationException) throw error
+            null
+        }
+
+    private suspend fun raceSlowForecast(
+        headStartMillis: Long,
+        useBackupOnFailure: Boolean = false,
+        primary: suspend () -> NativeRadarSnapshot,
+        backup: suspend () -> NativeRadarSnapshot,
+    ): NativeRadarSnapshot? = coroutineScope {
+        val startBackup = CompletableDeferred<Unit>()
+        val preferred = async { attempt(7_500, primary) }
+        val alternative = async {
+            withTimeoutOrNull(headStartMillis) { startBackup.await() }
+            startBackup.complete(Unit)
+            attempt(4_000, backup)
+        }
+        try {
+            select {
+                preferred.onAwait {
+                    if (it == null && useBackupOnFailure) startBackup.complete(Unit)
+                    it ?: if (startBackup.isCompleted) alternative.await() else null
+                }
+                alternative.onAwait { it ?: preferred.await() }
+            }
+        } finally {
+            preferred.cancel()
+            alternative.cancel()
+        }
+    }
+
+    private suspend fun fullForecast(load: suspend (NativeRadarSource) -> NativeRadarSnapshot): NativeRadarSnapshot? = coroutineScope {
+        val gdps = async { attempt(3_500) { load(NativeRadarSource.GDPS) } }
+        val icon = async { attempt(3_500) { load(NativeRadarSource.GLOBAL) } }
+        try {
+            select {
+                gdps.onAwait { it ?: icon.await() }
+                icon.onAwait { it ?: gdps.await() }
+            }
+        } finally {
+            gdps.cancel()
+            icon.cancel()
+        }
+    }
+
     private suspend fun load(
         source: NativeRadarSource,
         now: Instant,
         verify: suspend (NativeRadarFrame) -> Boolean,
+        checkView: suspend (NativeRadarSnapshot) -> Unit,
     ): NativeRadarSnapshot {
         synchronized(cache) { cache[source]?.usableAt(now) }?.let { return it }
         val snapshot = if (source == NativeRadarSource.RAINVIEWER) {
@@ -166,28 +305,41 @@ class NativeRadarData internal constructor(
             val parsed = try {
                 parseNativeRadarForecast(xml, source, now)
             } catch (error: RadarDataException) {
-                if (error.reason != NativeRadarFailure.STALE || source == NativeRadarSource.GDPS) throw error
+                if (error.reason != NativeRadarFailure.STALE || source.isGeomet) throw error
                 xml = metadata(NativeRadarUrls.alternateCapabilities(source))
                 parseNativeRadarForecast(xml, source, now)
             }
-            val firstAvailable = verify(parsed.frames.first())
-            if (firstAvailable && verify(parsed.frames.last())) parsed else {
-                requireAvailable(source != NativeRadarSource.GDPS)
-                val previous = try {
-                    parseNativeRadarForecast(xml, source, now, beforeRun = parsed.frames.first().run)
-                } catch (_: RadarDataException) {
-                    null
+            if (source == NativeRadarSource.GDPS_HOURLY || source == NativeRadarSource.GDPS_CLOUDS) {
+                // Check the endpoints together for the detailed layers used in the short windows.
+                coroutineScope {
+                    val first = async(start = CoroutineStart.UNDISPATCHED) { verify(parsed.frames.first()) }
+                    requireAvailable(verify(parsed.frames.last()) && first.await())
                 }
-                if (previous != null) {
-                    requireAvailable(verify(previous.frames.first()) && verify(previous.frames.last()))
-                    previous
+                parsed
+            } else {
+                val firstAvailable = verify(parsed.frames.first())
+                // A failed viewport image must leave a tail probe for the next provider.
+                if (firstAvailable) checkView(parsed)
+                if (firstAvailable && verify(parsed.frames.last())) {
+                    parsed
                 } else {
-                    // A publishing run may not have reached its advertised tail yet.
-                    val frames = parsed.frames.take((parsed.frames.size + 1) / 2)
-                    requireAvailable(firstAvailable && frames.size >= 3 &&
-                        frames.last().validTime >= now.plusSeconds(MIN_FORECAST_SECONDS))
-                    requireAvailable(verify(frames.last()))
-                    parsed.copy(frames = immutableFrames(frames))
+                    requireAvailable(!source.isGeomet)
+                    val previous = try {
+                        parseNativeRadarForecast(xml, source, now, beforeRun = parsed.frames.first().run)
+                    } catch (_: RadarDataException) {
+                        null
+                    }
+                    if (previous != null) {
+                        requireAvailable(verify(previous.frames.first()) && verify(previous.frames.last()))
+                        previous
+                    } else {
+                        // A publishing run may not have reached its advertised tail yet.
+                        val frames = parsed.frames.take((parsed.frames.size + 1) / 2)
+                        requireAvailable(firstAvailable && frames.size >= 3 &&
+                            frames.last().validTime >= now.plusSeconds(MIN_FORECAST_SECONDS))
+                        requireAvailable(verify(frames.last()))
+                        parsed.copy(frames = immutableFrames(frames))
+                    }
                 }
             }
         }
@@ -218,7 +370,7 @@ class NativeRadarData internal constructor(
 object NativeRadarUrls {
     const val rainViewerCoverageTemplate = "$RAINVIEWER_HOST/v2/coverage/0/256/{z}/{x}/{y}/0/0_0.png"
 
-    fun capabilities(source: NativeRadarSource): String = if (source == NativeRadarSource.GDPS) {
+    fun capabilities(source: NativeRadarSource): String = if (source.isGeomet) {
         "${endpoint(source)}?service=WMS&version=1.3.0&request=GetCapabilities&layer=${source.layer}"
     } else {
         "${endpoint(source).removeSuffix("/ows")}/wms?service=WMS&version=1.3.0&request=GetCapabilities"
@@ -244,7 +396,8 @@ object NativeRadarUrls {
         return mapUrl(frame, bbox, width, height)
     }
 
-    fun legend(source: NativeRadarSource): String = "${endpoint(source)}?" + query(
+    fun legend(source: NativeRadarSource): String = if (source == NativeRadarSource.CHMI_OBSERVED ||
+        source == NativeRadarSource.CHMI_NOWCAST) CHMI_RADAR_LEGEND else "${endpoint(source)}?" + query(
         "service" to "WMS", "version" to "1.1.1", "request" to "GetLegendGraphic",
         "format" to "image/png", "layer" to wmsLayer(source), "style" to source.style,
     )
@@ -252,7 +405,7 @@ object NativeRadarUrls {
     private fun mapUrl(frame: NativeRadarFrame, bbox: String, width: Int, height: Int): String {
         require(frame.source != NativeRadarSource.RAINVIEWER && width in 1..2048 && height in 1..2048)
         // GeoMet rejects fractional seconds; DWD requires its millisecond timestamp spelling.
-        fun time(value: Instant): String = if (frame.source == NativeRadarSource.GDPS) value.toString()
+        fun time(value: Instant): String = if (frame.source.isGeomet) value.toString()
             else RADAR_TIME_FORMAT.format(value)
         return "${endpoint(frame.source)}?" + query(
             "service" to "WMS", "request" to "GetMap", "version" to "1.3.0",
@@ -261,17 +414,17 @@ object NativeRadarUrls {
             "width" to width.toString(), "height" to height.toString(),
             "time" to time(frame.validTime),
             "dim_reference_time" to time(requireNotNull(frame.run)),
-        ) + "&bbox=$bbox" + if (frame.source == NativeRadarSource.GDPS) "&interpolation=true" else ""
+        ) + "&bbox=$bbox" + if (frame.source.isGeomet) "&interpolation=true" else ""
     }
 
     private fun endpoint(source: NativeRadarSource): String {
-        require(source != NativeRadarSource.RAINVIEWER)
-        if (source == NativeRadarSource.GDPS) return "https://geo.weather.gc.ca/geomet"
+        require(source != NativeRadarSource.RAINVIEWER && !source.isChmi)
+        if (source.isGeomet) return "https://geo.weather.gc.ca/geomet"
         return "https://maps.dwd.de/geoserver/dwd/${source.layer}/ows"
     }
 
     private fun wmsLayer(source: NativeRadarSource): String =
-        if (source == NativeRadarSource.GDPS) source.layer else "dwd:${source.layer}"
+        if (source.isGeomet) source.layer else "dwd:${source.layer}"
 
     private fun query(vararg values: Pair<String, String>): String = values.joinToString("&") { (key, value) ->
         "$key=${URLEncoder.encode(value, Charsets.UTF_8.name())}"
@@ -342,9 +495,9 @@ internal fun parseNativeRadarForecast(
         it.getAttribute("name") == name
     }.also { require(it.getAttribute("units") == "ISO8601") { "Invalid forecast dimension."
     } }
-    if (source == NativeRadarSource.GDPS) {
+    if (source.isGeomet) {
         require(beforeRun == null)
-        return parseGdpsRadarForecast(root, layer, dimension("reference_time"), dimension("time"), now)
+        return parseGdpsRadarForecast(root, layer, dimension("reference_time"), dimension("time"), source, now)
     }
     val reference = dimension("REFERENCE_TIME")
     val defaultRun = radarInstant(reference.getAttribute("default"))
@@ -395,11 +548,12 @@ private fun parseGdpsRadarForecast(
     layer: Element,
     reference: Element,
     timeDimension: Element,
+    source: NativeRadarSource,
     now: Instant,
 ): NativeRadarSnapshot {
-    require(layer.radarChildren("Title").singleOrNull()?.textContent?.trim() ==
-        "GDPS - Precipitation - 6-hour accumulation [mm]") { "Unexpected GDPS accumulation units."
-    }
+    val expectedTitle = if (source == NativeRadarSource.GDPS_CLOUDS) "GDPS - Total cloud cover [%]"
+        else "GDPS - Precipitation - ${source.accumulationHours}-hour accumulation [mm]"
+    require(layer.radarChildren("Title").singleOrNull()?.textContent?.trim() == expectedTitle) { "Unexpected GDPS quantity or units." }
     val domain = reference.textContent.trim().split('/')
     require(domain.size == 3 && domain[2] == "PT12H") { "Invalid GDPS reference domain."
     }
@@ -413,9 +567,12 @@ private fun parseGdpsRadarForecast(
     }
     requireFresh(run <= now && run >= now.minusSeconds(MAX_GDPS_RUN_AGE_SECONDS), "Stale GDPS forecast run.")
     val times = timeDimension.textContent.trim().split(',').map { radarInstant(it.trim()) }
-    require(timeDimension.getAttribute("nearestValue") == "0" && times.size in 3..80 &&
+    val gridSeconds = if (source == NativeRadarSource.GDPS) 21600L else 3600L
+    val maxFrames = if (source == NativeRadarSource.GDPS) 80 else 180
+    require(timeDimension.getAttribute("nearestValue") == "0" && times.size in 3..maxFrames &&
         times.zipWithNext().all { (first, second) -> first < second } && times.all {
-            it > run && it <= run.plusSeconds(240 * 3600) && (it.epochSecond - run.epochSecond) % 21600 == 0L
+            (it > run || source == NativeRadarSource.GDPS_CLOUDS && it == run) && it <= run.plusSeconds(240 * 3600) &&
+                (it.epochSecond - run.epochSecond) % gridSeconds == 0L
         }) { "Invalid GDPS six-hour time domain."
     }
     val boxes = root.getElementsByTagNameNS("http://www.opengis.net/wms", "BoundingBox")
@@ -425,10 +582,10 @@ private fun parseGdpsRadarForecast(
             it.getAttribute("maxy").toDoubleOrNull() == 180.0
     }) { "Missing GDPS global bounds."
     }
-    val frames = times.filter { it > now }.map { NativeRadarFrame(it, run, NativeRadarSource.GDPS) }
-    requireAvailable(frames.size >= 3 && frames.first().validTime <= now.plusSeconds(21600) &&
+    val frames = times.filter { it > now }.map { NativeRadarFrame(it, run, source) }
+    requireAvailable(frames.size >= 3 && frames.first().validTime <= now.plusSeconds(gridSeconds) &&
         frames.last().validTime >= now.plusSeconds(MIN_FORECAST_SECONDS))
-    return NativeRadarSnapshot(NativeRadarMode.FORECAST, NativeRadarSource.GDPS, immutableFrames(frames), WORLD_BOUNDS, now)
+    return NativeRadarSnapshot(NativeRadarMode.FORECAST, source, immutableFrames(frames), WORLD_BOUNDS, now)
 }
 
 private fun NativeRadarSnapshot.usableAt(now: Instant): NativeRadarSnapshot? {
@@ -437,12 +594,27 @@ private fun NativeRadarSnapshot.usableAt(now: Instant): NativeRadarSnapshot? {
         if (horizon < now.minusSeconds(3600) || horizon > now.plusSeconds(300)) return null
         frames.filter { it.validTime >= now.minusSeconds(7200) }
     } else {
-        val run = frames.first().run ?: return null
-        val maxRunAge = if (source == NativeRadarSource.GDPS) MAX_GDPS_RUN_AGE_SECONDS else MAX_RUN_AGE_SECONDS
-        if (run > now || run < now.minusSeconds(maxRunAge) || horizon < now.plusSeconds(MIN_FORECAST_SECONDS)) return null
+        if (!hasCurrentForecastRun(now)) return null
         frames.filter { it.validTime > now }
     }
     return copy(frames = immutableFrames(currentFrames))
+}
+
+/** A refresh can time out while the forecast already on the map is still usable. */
+internal fun NativeRadarSnapshot.canKeepForecastAt(now: Instant, viewport: NativeRadarBounds): Boolean =
+    mode == NativeRadarMode.FORECAST && now >= loadedAt &&
+        (coverage == viewport || coverage?.contains(viewport) == true) &&
+        hasCurrentForecastRun(now) && frames.count { it.validTime > now } >= 2
+
+private fun NativeRadarSnapshot.hasCurrentForecastRun(now: Instant): Boolean {
+    val run = frames.first().run ?: return false
+    val maxRunAge = when {
+        source == NativeRadarSource.CHMI_NOWCAST -> 20 * 60L
+        source.isGeomet -> MAX_GDPS_RUN_AGE_SECONDS
+        else -> MAX_RUN_AGE_SECONDS
+    }
+    return run <= now && run >= now.minusSeconds(maxRunAge) &&
+        (source == NativeRadarSource.CHMI_NOWCAST || horizon >= now.plusSeconds(MIN_FORECAST_SECONDS))
 }
 
 private fun Element.radarChildren(name: String): List<Element> = (0 until childNodes.length)
@@ -498,11 +670,15 @@ internal suspend fun requestNativeRadarBytes(url: String, maxBytes: Int): ByteAr
             val address = URL(url)
             require(maxBytes in 1..4_000_000 && address.protocol == "https" && address.userInfo == null &&
                 address.ref == null && address.port in listOf(-1, 443) &&
-                address.host in listOf("geo.weather.gc.ca", "maps.dwd.de", "api.rainviewer.com", "tilecache.rainviewer.com")) {
+                address.host in listOf("geo.weather.gc.ca", "maps.dwd.de", "api.rainviewer.com", "tilecache.rainviewer.com",
+                    "opendata.chmi.cz", "data-provider.chmi.cz")) {
                 "Untrusted radar request."
             }
             val connection = address.openConnection() as HttpURLConnection
-            continuation.invokeOnCancellation { connection.disconnect() }
+            continuation.invokeOnCancellation {
+                // A cancelled prefetch must not close its socket on the map's UI thread.
+                Dispatchers.IO.dispatch(EmptyCoroutineContext) { connection.disconnect() }
+            }
             try {
                 if (!continuation.isActive) return@suspendCancellableCoroutine
                 connection.connectTimeout = 5_000
@@ -511,7 +687,9 @@ internal suspend fun requestNativeRadarBytes(url: String, maxBytes: Int): ByteAr
                 connection.useCaches = false
                 connection.setRequestProperty("Cache-Control", "no-cache")
                 connection.setRequestProperty("Pragma", "no-cache")
-                connection.setRequestProperty("Accept", "application/json, text/xml, image/png")
+                connection.setRequestProperty("Accept", if (address.host == "opendata.chmi.cz") {
+                    "text/html, application/x-tar, image/png"
+                } else "application/json, text/xml, image/png")
                 if (connection.responseCode != HttpURLConnection.HTTP_OK) throw NativeRadarHttpException(connection.responseCode)
                 if (connection.contentLengthLong > maxBytes) throw IOException("Radar response is too large.")
                 val bytes = connection.inputStream.use { readLimited(it, maxBytes) }

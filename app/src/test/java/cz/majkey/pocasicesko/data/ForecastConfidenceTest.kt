@@ -99,8 +99,9 @@ class ForecastConfidenceTest {
             1013.0, 10.0, 180, 10.0, true)
         assertEquals(ConfidenceLevel.HIGH, dailyForecastConfidence("2026-10-07", hours, rain, now, 0).level)
         val displayed = dailyForecastConfidence("2026-10-07", hours, rain, now, 0, observed)
-        assertEquals(ConfidenceLevel.LOW, displayed.level)
+        assertEquals(ConfidenceLevel.MODERATE, displayed.level)
         assertEquals(listOf(ForecastDisagreement.DISPLAYED_CONDITION), displayed.disagreements)
+        assertEquals(listOf("2026-10-07T12:00"), displayed.lowHours.map { it.time })
         assertEquals("chmi_aladin_seamless",
             dailyForecastConfidence("2026-10-07", hours, rain, now, 0, observed, "chmi_aladin_seamless").skySourceModelId)
     }
@@ -191,8 +192,8 @@ class ForecastConfidenceTest {
         }
         assertEquals(ConfidenceLevel.LOW, hourlyForecastConfidence(forecast.copy(weatherCode = 3), hour(), now, 0).level)
         assertEquals(ConfidenceLevel.LOW, hourlyForecastConfidence(forecast.copy(weatherCode = 45), hour(), now, 0).level)
-        assertEquals(ConfidenceLevel.LOW, hourlyForecastConfidence(forecast.copy(weatherCode = 61), hour(), now, 0).level)
-        assertEquals(ConfidenceLevel.LOW, hourlyForecastConfidence(forecast.copy(weatherCode = 95), hour(), now, 0).level)
+        assertEquals(ConfidenceLevel.LOW, hourlyForecastConfidence(forecast, hour().copy(weatherCode = 61), now, 0).level)
+        assertEquals(ConfidenceLevel.LOW, hourlyForecastConfidence(forecast, hour().copy(weatherCode = 95), now, 0).level)
         val mixedRain = evidence.copy(wetModelCount = 2, maximumPrecipitationMm = 1.0)
         assertEquals(ConfidenceLevel.LOW, hourlyForecastConfidence(forecast, hour().copy(modelAgreement = mixedRain), now, 0).level)
         assertEquals(ConfidenceLevel.LOW, hourlyForecastConfidence(forecast, hour().copy(precipitation = 0.3), now, 0).level)
@@ -226,6 +227,27 @@ class ForecastConfidenceTest {
     }
 
     @Test
+    fun displayedPrecipitationCanDisagreeWithOccurrenceInsideTheModelRange() {
+        for ((shownAmount, wetModels) in listOf(0.8 to 1, 0.0 to 9, 0.0 to 8, 0.8 to 2)) {
+            val rain = evidence.copy(modelCount = 10, agreeingConditionCount = 10, wetModelCount = wetModels,
+                maximumPrecipitationMm = 1.0)
+            val nextHour = hour("2026-10-07T14:00").copy(precipitation = shownAmount, modelAgreement = rain)
+            val result = hourlyForecastConfidence(hour(), nextHour, now, 0)
+            assertEquals(ConfidenceLevel.LOW, result.level)
+            assertEquals(ConfidenceReason.DISAGREEMENT, result.reason)
+            assertEquals(listOf(ForecastDisagreement.DISPLAYED_PRECIPITATION_OCCURRENCE), result.disagreements)
+        }
+        val mostlyDry = evidence.copy(modelCount = 10, agreeingConditionCount = 10, wetModelCount = 1,
+            maximumPrecipitationMm = 1.0)
+        val nextHour = hour("2026-10-07T14:00").copy(modelAgreement = mostlyDry)
+        assertEquals(ConfidenceLevel.HIGH, hourlyForecastConfidence(hour(), nextHour, now, 0).level)
+        for (amount in listOf(0.04, 1.2)) {
+            val conflict = hourlyForecastConfidence(hour(), nextHour.copy(precipitation = amount), now, 0)
+            assertEquals(listOf(ForecastDisagreement.DISPLAYED_PRECIPITATION_OCCURRENCE), conflict.disagreements)
+        }
+    }
+
+    @Test
     fun unanimousRainOccurrenceDoesNotHideDifferentAmounts() {
         val rain = evidence.copy(wetModelCount = 5, minimumPrecipitationMm = 0.01, maximumPrecipitationMm = 50.0,
             dominantCondition = WeatherKind.RAIN)
@@ -233,6 +255,30 @@ class ForecastConfidenceTest {
         assertEquals(ConfidenceLevel.LOW, hourlyForecastConfidence(wet, wet, now, 0).level)
         val outside = hour().copy(precipitation = 0.03)
         assertEquals(ConfidenceLevel.LOW, hourlyForecastConfidence(hour(), outside, now, 0).level)
+    }
+
+    @Test
+    fun rainOnsetUsesTheSameIntervalAndModelsForDisplayedAndComparedConditions() {
+        val sky = List(5) { HourlyModelInput("model_$it", 20.0, 10.0, 180.0, 0.0, 0, 0.0) }
+        val start = hour().copy(modelAgreement = evidence.copy(modelInputs = sky, allSkyConditions = true))
+        val rainy = sky.map { it.copy(weatherCode = 61, precipitationMm = 1.0) }
+        val rain = evidence.copy(modelInputs = rainy, dominantCondition = WeatherKind.RAIN,
+            wetModelCount = 5, minimumPrecipitationMm = 1.0, maximumPrecipitationMm = 1.0)
+        val end = hour("2026-10-07T14:00").copy(precipitation = 1.0, weatherCode = 61, modelAgreement = rain)
+        val rating = hourlyForecastConfidence(start, end, now, 0, conditionFor(61))
+        assertEquals(ConfidenceLevel.HIGH, rating.level)
+        val changedModels = rainy.drop(1) + rainy.first().copy(modelId = "model_5")
+        val partial = hourlyForecastConfidence(start, end.copy(modelAgreement = rain.copy(modelInputs = changedModels)), now, 0)
+        assertEquals(4, partial.modelCount)
+        assertEquals(ConfidenceLevel.MODERATE, partial.level)
+        val twoShared = rainy.take(2) + rainy.drop(2).mapIndexed { i, model -> model.copy(modelId = "other_$i") }
+        val sparse = end.copy(modelAgreement = rain.copy(modelInputs = twoShared))
+        assertEquals(ConfidenceLevel.MODERATE, hourlyForecastConfidence(start, sparse, now, 0).level)
+        val cloudier = sky.mapIndexed { index, model -> if (index < 2) model.copy(cloudCoverPercent = 80.0) else model }
+        val wide = start.copy(modelAgreement = start.modelAgreement!!.copy(cloudRangePercent = 80.0, modelInputs = cloudier))
+        assertEquals(listOf(ForecastDisagreement.CLOUDS), hourlyForecastConfidence(wide, sparse, now, 0).disagreements)
+        val difference = hourlyForecastConfidence(start, end.copy(weatherCode = 71), now, 0)
+        assertEquals(listOf(ForecastDisagreement.DISPLAYED_CONDITION), difference.disagreements)
     }
 
     @Test
@@ -271,8 +317,9 @@ class ForecastConfidenceTest {
             assertEquals(observedCode, observed.weatherCode)
             assertEquals(ConfidenceLevel.HIGH, dailyForecastConfidence("2026-10-07", hours, precipitation, now, 0, model).level)
             val result = dailyForecastConfidence("2026-10-07", hours, precipitation, now, 0, observed, utcOffsetSeconds = 0)
-            assertEquals(ConfidenceLevel.LOW, result.level)
+            assertEquals(ConfidenceLevel.MODERATE, result.level)
             assertEquals(listOf(ForecastDisagreement.DISPLAYED_CONDITION), result.disagreements)
+            assertEquals(1, result.lowHours.size)
         }
     }
 
@@ -285,6 +332,76 @@ class ForecastConfidenceTest {
         assertEquals(12, result.expectedHours)
         assertEquals(ConfidenceReason.HISTORICAL,
             dailyForecastConfidence("2026-10-06", hours, emptyMap(), now, 0).reason)
+    }
+
+    @Test
+    fun dayReportsAnIsolatedLowHourAndDoesNotCountAnAmbiguousFixedOffsetSlot() {
+        val start = LocalDateTime.parse("2026-10-25T00:00")
+        val lowTime = start.plusHours(15).toString()
+        val hours = (0L..23L).map { offset ->
+            val time = start.plusHours(offset).toString()
+            hour(time).let { if (time == lowTime) it.copy(modelAgreement = evidence.copy(cloudRangePercent = 70.0)) else it }
+        }
+        val rain = hours.associate { it.time to hour(LocalDateTime.parse(it.time).plusHours(1).toString()) }
+        val day = dailyForecastConfidence("2026-10-25", hours, rain, start, 0)
+        assertEquals(ConfidenceLevel.MODERATE, day.level)
+        assertEquals(24, day.coveredHours)
+        assertEquals(listOf(LowConfidenceHour(lowTime, ConfidenceReason.DISAGREEMENT, listOf(ForecastDisagreement.CLOUDS))), day.lowHours)
+
+        val duplicate = hour("2026-10-25T03:00:00")
+        val ambiguous = dailyForecastConfidence("2026-10-25", hours + duplicate, rain, start, 0)
+        assertEquals(23, ambiguous.coveredHours)
+        assertEquals(24, ambiguous.expectedHours)
+        assertEquals(day.lowHours, ambiguous.lowHours)
+    }
+
+    @Test
+    fun oneOutlierAmongTenModelsIsNotAConflictButThreeAre() {
+        fun rating(outliers: Int, change: (HourlyModelInput) -> HourlyModelInput): ForecastConfidence {
+            val inputs = List(10) { HourlyModelInput("model_$it", 20.0, 10.0, 180.0, 50.0, 2, 0.0) }
+                .mapIndexed { index, model -> if (index < outliers) change(model) else model }
+            val agreement = HourlyModelAgreement(10, inputs.maxOf { it.temperatureCelsius } - 20.0,
+                inputs.maxOf { it.windSpeedKmh } - 10.0, 0.0, 10, 0, 0.0, 0.0, WeatherKind.PARTLY_CLOUDY, true, inputs)
+            val sky = hour().copy(weatherCode = 2, modelAgreement = agreement)
+            return hourlyForecastConfidence(sky, sky.copy(time = "2026-10-07T14:00"), now, 0)
+        }
+        val warmer = { model: HourlyModelInput -> model.copy(temperatureCelsius = 27.0) }
+        val windier = { model: HourlyModelInput -> model.copy(windSpeedKmh = 70.0) }
+        for ((change, conflict) in listOf(warmer to ForecastDisagreement.TEMPERATURE, windier to ForecastDisagreement.WIND)) {
+            // The full range still rules out High.
+            assertEquals(ConfidenceLevel.MODERATE, rating(1, change).level)
+            assertEquals(emptyList<ForecastDisagreement>(), rating(2, change).disagreements)
+            assertEquals(listOf(conflict), rating(3, change).disagreements)
+            assertEquals(ConfidenceLevel.LOW, rating(3, change).level)
+        }
+    }
+
+    @Test
+    fun oneVeryWetModelStillRulesOutHigh() {
+        fun rating(wettest: Double): ConfidenceLevel {
+            val inputs = List(10) { HourlyModelInput("model_$it", 20.0, 10.0, 180.0, 0.0, 0, if (it == 0) wettest else 0.0) }
+            val rain = HourlyModelAgreement(10, 0.0, 0.0, 0.0, 10, if (wettest > 0) 1 else 0, 0.0, wettest, WeatherKind.CLEAR, true, inputs)
+            val sky = hour().copy(modelAgreement = rain)
+            return hourlyForecastConfidence(sky, sky.copy(time = "2026-10-07T14:00"), now, 0).level
+        }
+        assertEquals(ConfidenceLevel.HIGH, rating(0.0))
+        assertEquals(ConfidenceLevel.MODERATE, rating(5.0))
+    }
+
+    @Test
+    fun mostlyUncertainDayIsLowAndAnyUncertainHourRulesOutHigh() {
+        val start = LocalDateTime.parse("2026-10-08T00:00")
+        fun day(lowCount: Int): ForecastConfidence {
+            val hours = (0L..23L).map { offset -> hour(start.plusHours(offset).toString()).let {
+                if (offset < lowCount) it.copy(modelAgreement = evidence.copy(temperatureRangeCelsius = 9.0)) else it
+            } }
+            return dailyForecastConfidence("2026-10-08", hours, hours.associate { it.time to hour() }, start, 0)
+        }
+        assertEquals(ConfidenceLevel.HIGH, day(0).level)
+        assertEquals(ConfidenceLevel.MODERATE, day(1).level)
+        assertEquals(ConfidenceLevel.MODERATE, day(11).level)
+        assertEquals(ConfidenceLevel.LOW, day(12).level)
+        assertEquals(11, day(11).lowHours.size)
     }
 
     @Test

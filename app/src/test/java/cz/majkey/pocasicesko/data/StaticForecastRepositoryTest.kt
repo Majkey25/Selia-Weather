@@ -151,9 +151,11 @@ class StaticForecastRepositoryTest {
         val location = CzechLocation("Test point", REGION_PRAGUE, 49.025, 14.025, "CZ")
         val now = Instant.parse("2026-08-29T13:00:00Z")
         val input = requireNotNull(repository.fetchForLocation(location, now))
+        val times = JSONArray(List(24) { "2026-08-29T${it.toString().padStart(2, '0')}:00" })
+        val hourly = JSONObject().put("time", times).put("temperature_2m", JSONArray(List(24) { 22.0 }))
         val base = """{"timezone":"UTC","utc_offset_seconds":0,
             "current":{"time":"2026-08-29T13:00","temperature_2m":99},
-            "hourly":{"time":["2026-08-29T13:00"],"temperature_2m":[99]},
+            "hourly":$hourly,
             "daily":{"time":["2026-08-29"],"temperature_2m_max":[99],"temperature_2m_min":[99]}}
         """.trimIndent()
         val live = """{"hourly":{"time":["2026-08-29T13:00"],"temperature_2m_noaa_gfs":[99]}}"""
@@ -161,6 +163,7 @@ class StaticForecastRepositoryTest {
         assertEquals(ForecastCalculationMode.CALIBRATED, result.mode)
         assertEquals(31.0, JSONObject(result.json).getJSONObject("current").getDouble("temperature_2m"), 1e-9)
         assertEquals(31.0, JSONObject(result.json).getJSONObject("daily").getJSONArray("temperature_2m_max").getDouble(0), 1e-9)
+        assertEquals(22.0, JSONObject(result.json).getJSONObject("daily").getJSONArray("temperature_2m_min").getDouble(0), 1e-9)
         assertEquals(1, result.calibratedValueCount)
     }
 

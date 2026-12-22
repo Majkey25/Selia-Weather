@@ -2,6 +2,7 @@ package cz.majkey.pocasicesko.data
 
 import java.time.Duration
 import java.time.Instant
+import kotlin.math.abs
 import kotlin.math.asin
 import kotlin.math.cos
 import kotlin.math.max
@@ -29,6 +30,7 @@ internal data class CurrentStationObservation(
     val cloudCoverRange: IntRange? = null,
     val isMetarReport: Boolean = false,
     val skyObscured: Boolean = false,
+    val elevationMeters: Double? = null,
 ) {
     init {
         require(stationId.isNotBlank())
@@ -74,6 +76,7 @@ internal fun fuseCurrentConditions(
     location: CzechLocation,
     observations: List<CurrentStationObservation>,
     now: Instant,
+    elevationMeters: Double? = null,
 ): CurrentWeather {
     val nearby = observations
         .map { observation -> observation to distanceKm(location, observation) }
@@ -84,6 +87,10 @@ internal fun fuseCurrentConditions(
         .sortedBy { (_, distance) -> distance }
     if (nearby.isEmpty()) return model
 
+    // A valley station cannot describe a mountain, while the model already accounts for altitude.
+    fun CurrentStationObservation.atSimilarAltitude() = elevationMeters == null || this.elevationMeters == null ||
+        abs(this.elevationMeters - elevationMeters) <= MAX_ALTITUDE_DIFFERENCE_METERS
+
     fun weighted(value: (CurrentStationObservation) -> Double?): Double? {
         val pairs = nearby.mapNotNull { (observation, distance) ->
             value(observation)?.let { observed -> observed to stationWeight(distance) }
@@ -92,9 +99,11 @@ internal fun fuseCurrentConditions(
         return pairs.sumOf { (observed, weight) -> observed * weight } / pairs.sumOf { it.second }
     }
 
-    val temperature = weighted(CurrentStationObservation::temperature)
-    val humidity = weighted { it.humidity?.toDouble() }?.roundToInt()?.coerceIn(0, 100)
-    val dewPoint = weighted(CurrentStationObservation::dewPoint)
+    // Filter all three. A valley dew point could otherwise exceed the mountain temperature.
+    val temperature = weighted { station -> station.temperature?.takeIf { station.atSimilarAltitude() } }
+    val humidity = weighted { station -> station.humidity?.takeIf { station.atSimilarAltitude() }?.toDouble() }
+        ?.roundToInt()?.coerceIn(0, 100)
+    val dewPoint = weighted { station -> station.dewPoint?.takeIf { station.atSimilarAltitude() } }
     val pressure = weighted(CurrentStationObservation::pressureHpa)
     val visibility = weighted(CurrentStationObservation::visibilityMeters)
     // Point weather changes faster and over shorter distances than temperature.
@@ -201,6 +210,8 @@ private fun distanceKm(location: CzechLocation, observation: CurrentStationObser
 
 private const val MAX_STATION_COUNT = 3
 private const val MAX_STATION_DISTANCE_KM = 50.0
+// See docs/research/2026-12-22-station-altitude.md.
+private const val MAX_ALTITUDE_DIFFERENCE_METERS = 200.0
 private const val MAX_OBSERVATION_AGE_SECONDS = 90 * 60L
 private const val MAX_CLOCK_SKEW_SECONDS = 5 * 60L
 private const val MAX_WEATHER_DISTANCE_KM = 10.0

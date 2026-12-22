@@ -85,8 +85,9 @@ private fun requestMetar(url: String): String {
     }
 }
 
-private const val CONNECT_TIMEOUT_MILLIS = 10_000
-private const val READ_TIMEOUT_MILLIS = 15_000
+// The finished forecast waits for this optional source.
+private const val CONNECT_TIMEOUT_MILLIS = 5_000
+private const val READ_TIMEOUT_MILLIS = 8_000
 private const val MAX_RESPONSE_BYTES = 1_000_000
 private val USER_AGENT =
     "Selia-Weather/${BuildConfig.VERSION_NAME} (Android; https://github.com/Majkey25/Selia-Weather)"

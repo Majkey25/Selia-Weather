@@ -13,6 +13,7 @@ import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.assert
+import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.captureToImage
 import androidx.compose.ui.test.junit4.v2.createComposeRule
@@ -40,12 +41,14 @@ import androidx.compose.ui.unit.dp
 import androidx.test.platform.app.InstrumentationRegistry
 import cz.majkey.pocasicesko.R
 import cz.majkey.pocasicesko.data.CurrentWeather
+import cz.majkey.pocasicesko.data.DailyPrecipitation
 import cz.majkey.pocasicesko.data.DailyWeather
 import cz.majkey.pocasicesko.data.HourlyWeather
 import cz.majkey.pocasicesko.data.HourlyModelAgreement
 import cz.majkey.pocasicesko.data.HourlyModelInput
 import cz.majkey.pocasicesko.data.WeatherKind
 import cz.majkey.pocasicesko.data.hourlyForecastConfidence
+import cz.majkey.pocasicesko.data.hourlyPrecipitationByStart
 import cz.majkey.pocasicesko.data.PrecipitationModelSpread
 import cz.majkey.pocasicesko.data.WeatherSnapshot
 import cz.majkey.pocasicesko.notification.WeatherAlertCategory
@@ -77,10 +80,68 @@ class ForecastLayoutTest {
         val confidence = hourlyForecastConfidence(selected, null, LocalDateTime.parse(selected.time), 0)
         compose.setContent { TestSurface { ForecastConfidenceBadge(confidence, units) } }
         compose.onNode(hasClickAction()).performClick()
-        compose.onNodeWithText(context.getString(R.string.confidence_models, 5)).assertIsDisplayed()
+        compose.onNodeWithText(context.resources.getQuantityString(R.plurals.confidence_sky_models, 5, 5)).assertIsDisplayed()
         assertEquals(cz.majkey.pocasicesko.data.ConfidenceLevel.LIMITED, confidence.level)
         compose.onNodeWithText(context.getString(R.string.confidence_missing))
             .performScrollTo().assertIsDisplayed()
+    }
+
+    @Test
+    fun dayConfidenceExplainsTheLowHourAndKeepsModelEvidenceByTime() {
+        val sky = listOf("chmi_aladin_seamless", "icon_seamless", "gfs_seamless").map { id ->
+            HourlyModelInput(id, 20.0, 10.0, 180.0, 0.0, 0, 0.0)
+        }
+        val rain = sky.dropLast(1) + sky.last().copy(modelId = "ecmwf_ifs025")
+        val agreement = HourlyModelAgreement(3, 0.0, 0.0, 0.0, 3, 0, 0.0, 0.0, WeatherKind.CLEAR,
+            modelInputs = sky)
+        val start = LocalDateTime.parse(hour(10).time).toLocalDate().atStartOfDay()
+        val hours = (0L..23L).map { offset ->
+            val shown = hour(10).copy(time = start.plusHours(offset).toString(), weatherCode = 0)
+            val evidence = if (offset == 15L) agreement.copy(cloudRangePercent = 70.0,
+                modelInputs = sky.dropLast(1) + sky.last().copy(cloudCoverPercent = 70.0)) else agreement
+            shown.copy(modelAgreement = evidence)
+        }
+        val rainByStart = hours.associate { hour ->
+            hour.time to hour.copy(modelAgreement = agreement.copy(modelInputs = rain), precipitation = 0.0)
+        }
+        val confidence = cz.majkey.pocasicesko.data.dailyForecastConfidence(day.date, hours, rainByStart, start, 0)
+        compose.setContent { TestSurface { ForecastConfidenceBadge(confidence, units) } }
+        compose.onNode(hasClickAction()).performClick()
+        val title = context.getString(R.string.confidence_label, context.getString(R.string.confidence_moderate))
+        compose.onAllNodesWithText(title).assertCountEquals(1)
+        compose.onNodeWithText("15:00").assertIsDisplayed()
+        compose.onNodeWithText(context.getString(R.string.confidence_conflict_clouds), substring = true).assertIsDisplayed()
+        compose.onNodeWithText(context.resources.getQuantityString(R.plurals.confidence_precipitation_models, 3, 3)).performScrollTo().assertIsDisplayed()
+        val model = compose.onNodeWithText("ECMWF IFS 0.25°").performScrollTo().assertIsDisplayed().fetchSemanticsNode()
+        val speech = model.config[SemanticsProperties.Text].map { it.text }
+        assertTrue(context.getString(R.string.confidence_sky_unavailable) in speech)
+        assertTrue(speech.any { it.contains(context.getString(R.string.precipitation)) })
+        val skyOnly = compose.onNodeWithText("NOAA GFS seamless", substring = true).performScrollTo().fetchSemanticsNode()
+        assertTrue(skyOnly.config[SemanticsProperties.Text].any { it.text.contains(context.getString(R.string.unavailable)) })
+    }
+
+    @Test
+    fun anEntireLowConfidenceDayExplainsTheReasonWithoutListingAllHours() {
+        val start = LocalDate.parse(day.date).atStartOfDay()
+        val agreement = HourlyModelAgreement(5, 1.0, 2.0, 10.0, 5, 0, 0.0, 0.0, WeatherKind.CLEAR)
+        val hours = (0L..24L).map { offset ->
+            val evidence = if (offset == 0L) agreement.copy(cloudRangePercent = 70.0) else agreement
+            hour(10).copy(time = start.plusHours(offset).toString(), weatherCode = 0, precipitation = 0.0, modelAgreement = evidence)
+        }
+        val confidence = cz.majkey.pocasicesko.data.dailyForecastConfidence(day.date, hours,
+            hourlyPrecipitationByStart(hours), start.minusHours(168), 0)
+        assertEquals(24, confidence.lowHours.size)
+        compose.setContent {
+            val density = LocalDensity.current
+            CompositionLocalProvider(LocalDensity provides Density(density.density, 2f)) {
+                TestSurface { ForecastConfidenceBadge(confidence, units) }
+            }
+        }
+        compose.onNode(hasClickAction()).performClick()
+        compose.onNodeWithText(context.getString(R.string.confidence_long_range)).assertIsDisplayed()
+        compose.onNodeWithText(context.getString(R.string.confidence_conflict_clouds), substring = true).assertIsDisplayed()
+        compose.onNodeWithText("00:00").assertDoesNotExist()
+        compose.onNodeWithText("01:00, 02:00", substring = true).assertDoesNotExist()
     }
 
     @Test
@@ -155,6 +216,7 @@ class ForecastLayoutTest {
         compose.onNodeWithText(context.getString(R.string.precipitation_help)).performScrollTo().performClick()
         compose.onNodeWithText(context.getString(R.string.confidence_conflict_clouds), substring = true)
             .performScrollTo().assertIsDisplayed()
+        assertTextFits(context.getString(R.string.confidence_aladin_coverage))
         compose.onNodeWithText("ČHMÚ ALADIN seamless", substring = true).performScrollTo().assertIsDisplayed()
         compose.onNodeWithText("DWD ICON seamless", substring = true).performScrollTo().assertIsDisplayed()
         compose.onNodeWithText("NOAA GFS seamless", substring = true).performScrollTo().assertIsDisplayed()
@@ -317,11 +379,71 @@ class ForecastLayoutTest {
 
     @Test
     fun dailyValuesFitAtLargeFontInNarrowWidth() {
-        compose.setContent { TestSurface { DailyRow(day.copy(displayWeatherCode = 2, snowfallSum = 4.2), true, units, {}) } }
+        compose.setContent {
+            TestSurface {
+                DailyRow(day.copy(displayWeatherCode = 2, displayHazardCodes = listOf(95), snowfallSum = 4.2), true, units, {})
+            }
+        }
         assertTextFits("123.4 mm", substring = true)
-        assertTextFits("${context.getString(R.string.snowfall)} 4.2 cm")
+        assertTextFits(context.getString(R.string.daily_new_snow_amount, units.snowfall(4.2)))
         assertTextFits(context.getString(R.string.feels_like), substring = true)
         assertTextFits(context.getString(R.string.condition_storm), substring = true)
+    }
+
+    @Test
+    fun dayShowsMixedPrecipitationCloudCoverAndHazardInTheSameRowAtLargeFont() {
+        val mixedDay = day.copy(
+            displayWeatherCode = 51,
+            displayPrecipitation = DailyPrecipitation.DRIZZLE_RAIN_AND_SNOW,
+            displayMostlyOvercast = true,
+            displayHazardCodes = listOf(56, 95),
+            precipitationProbability = 100,
+        )
+        compose.setContent { TestSurface { DailyRow(mixedDay, true, units, {}) } }
+        assertTextFits(context.getString(R.string.daily_drizzle_rain_and_snow))
+        assertTextFits(context.getString(R.string.daily_mostly_overcast))
+        assertTextFits(context.getString(R.string.condition_light_freezing_drizzle), substring = true)
+        assertTextFits("100%", substring = true)
+    }
+
+    @Test
+    fun dailyGustsFitBesideRainAndStormAndOpenTheSameDay() {
+        val windy = day.copy(displayWeatherCode = 61, displayHazardCodes = listOf(95),
+            windSpeedMax = 24.0, windGustsMax = 68.0)
+        var opened = false
+        compose.setContent {
+            TestSurface { DailyRow(windy, false, units, { opened = true }) }
+        }
+        val wind = context.getString(R.string.daily_wind_and_gusts, "24 km/h", "68 km/h")
+        assertTextFits(wind)
+        assertTextFits("123.4 mm", substring = true)
+        assertTextFits(context.getString(R.string.condition_storm), substring = true)
+        compose.onAllNodesWithText("24 km/h", substring = true, useUnmergedTree = true).assertCountEquals(1)
+        compose.onNodeWithText(wind).performClick()
+        compose.runOnIdle { assertTrue(opened) }
+    }
+
+    @Test
+    fun dailyWindShowsEachValueOnceInTheSelectedUnitsAndQuietDaysStayCompact() {
+        val imperial = WeatherUnitFormatter(MeasurementSystem.IMPERIAL, Locale.US)
+        val forecast = mutableStateOf(day.copy(windSpeedMax = 32.0, windGustsMax = null))
+        compose.setContent { TestSurface { DailyRow(forecast.value, true, imperial, {}) } }
+        val peak = context.getString(R.string.daily_wind_peak, "20 mph")
+        assertTextFits(peak)
+        compose.runOnIdle { forecast.value = day.copy(windSpeedMax = 49.9, windGustsMax = 50.1) }
+        assertTextFits(context.getString(R.string.daily_gust_peak, "31 mph"))
+        compose.runOnIdle { forecast.value = day.copy(windSpeedMax = Double.NaN, windGustsMax = 80.0) }
+        assertTextFits(context.getString(R.string.daily_gust_peak, "50 mph"))
+        compose.onNodeWithText(peak).assertDoesNotExist()
+        compose.runOnIdle { forecast.value = day.copy(windSpeedMax = 16.0, windGustsMax = 27.0) }
+        assertTextFits(" · 10 mph", substring = true)
+        compose.onNodeWithText("50 mph", substring = true).assertDoesNotExist()
+    }
+
+    @Test
+    fun dailyRowDoesNotRepeatProviderStormWhenItBelongsToThePreviousDay() {
+        compose.setContent { TestSurface { DailyRow(day.copy(displayWeatherCode = 3), true, units, {}) } }
+        compose.onNodeWithText(context.getString(R.string.condition_storm), substring = true).assertDoesNotExist()
     }
 
     @Test
@@ -384,6 +506,33 @@ class ForecastLayoutTest {
     }
 
     @Test
+    fun snowWindowOpensTheFirstForecastHourAndShowsTheWholeSnowfall() {
+        val hours = listOf(hour(10), hour(11).copy(precipitation = 0.2),
+            hour(12).copy(weatherCode = 71, precipitation = 0.5, snowfall = 0.8),
+            hour(13).copy(weatherCode = 71, precipitation = 0.3, snowfall = 0.4), hour(14))
+        val forecast = mutableStateOf(snapshot(hours))
+        var selected: String? = null
+        compose.setContent {
+            WeatherTheme {
+                Box(Modifier.width(320.dp)) {
+                    HourlyGraphPanel(forecast.value, units, LocalDateTime.parse("2026-09-12T10:45")) { selected = it }
+                }
+            }
+        }
+        val label = "11:00–13:00"
+        assertTextFits(label, substring = true)
+        assertTextFits(units.snowfall(1.2))
+        compose.onNodeWithText(label, substring = true).performTouchInput { click() }
+        compose.runOnIdle {
+            assertEquals(hour(11).time, selected)
+            forecast.value = snapshot(hours.map { if (it.time == hour(13).time) it.copy(snowfall = null) else it })
+        }
+        compose.onNodeWithText(label, substring = true).assertIsDisplayed()
+        compose.onNodeWithText(units.snowfall(1.2)).assertDoesNotExist()
+        compose.onNodeWithText(units.precipitation(0.8)).assertDoesNotExist()
+    }
+
+    @Test
     fun tappingCurrentHourKeepsForwardPrecipitationIntervalAndFeelsLike() {
         val forecast = snapshot(listOf(hour(10).copy(precipitation = 99.0, snowfall = 9.9),
             hour(11).copy(precipitation = 2.4, precipitationProbability = 80, snowfall = 0.7)))
@@ -408,10 +557,10 @@ class ForecastLayoutTest {
     }
 
     @Test
-    fun futureDayKeepsOptionalDailyDataInItsOwnDisclosure() {
+    fun futureDayShowsNewSnowBeforeOpeningTheOptionalDetails() {
         val future = day.copy(date = "2026-09-13", uvIndexMax = 8.5, windGustsMax = 42.0,
             sunshineDurationSeconds = 21600.0, daylightDurationSeconds = 43200.0,
-            precipitationHours = 3.5, snowfallSum = 2.0, rainSum = 1.2,
+            precipitationHours = 3.5, snowfallSum = 0.2, rainSum = 1.2,
             dominantWindDirection = 180, shortwaveRadiationSum = 14.5, et0 = 2.5)
         compose.setContent {
             WeatherTheme { DayDetailSheet(listOf(future), emptyList(), 0,
@@ -420,15 +569,19 @@ class ForecastLayoutTest {
         compose.onNodeWithText(context.getString(R.string.sunrise)).assertIsDisplayed()
         compose.onNodeWithText(context.getString(R.string.uv_index_max)).assertIsDisplayed()
         compose.onNodeWithText(context.getString(R.string.daily_wind_gusts)).assertIsDisplayed()
+        val newSnowLabel = context.getString(R.string.daily_new_snow_amount, units.snowfall(0.2))
+        compose.onNodeWithText(newSnowLabel).assertIsDisplayed()
+        assertTextFits(newSnowLabel)
         compose.onNodeWithText(context.getString(R.string.sunshine_duration)).assertDoesNotExist()
         compose.onNodeWithText(context.getString(R.string.advanced_details)).performScrollTo().performTouchInput { click() }
         listOf(R.string.sunshine_duration, R.string.daylight_duration, R.string.precipitation_hours,
-            R.string.snowfall, R.string.rain, R.string.dominant_wind, R.string.shortwave_radiation,
+            R.string.rain, R.string.dominant_wind, R.string.shortwave_radiation,
             R.string.et0_evapotranspiration).forEach { resource ->
             compose.onNodeWithText(context.getString(resource)).assertExists()
         }
         compose.onNodeWithText(context.getString(R.string.duration_hours_minutes, 6, 0)).assertExists()
-        compose.onNodeWithText(units.snowfall(2.0)).assertExists()
+        compose.onNodeWithText(newSnowLabel).assertExists()
+        compose.onNodeWithText(context.getString(R.string.snowfall)).assertDoesNotExist()
     }
 
     @Test

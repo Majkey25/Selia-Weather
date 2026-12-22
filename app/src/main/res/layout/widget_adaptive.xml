@@ -123,8 +123,9 @@
                 android:layout_width="30dp"
                 android:layout_height="30dp"
                 android:layout_marginHorizontal="8dp"
+                android:padding="0dp"
                 android:contentDescription="@string/weather_icon"
-                android:src="@drawable/ic_weather_clear" />
+                android:src="@drawable/ic_weather_sun" />
 
             <LinearLayout
                 android:layout_width="wrap_content"

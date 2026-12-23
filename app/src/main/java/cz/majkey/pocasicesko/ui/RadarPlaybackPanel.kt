@@ -454,7 +454,7 @@ private fun <T> RadarChoiceRow(
     }
 }
 
-/** A setting that shows its current [value] and lists the full names of its [options] when opened. */
+/** A setting that shows its [icon] or else its current [value], and lists the full names of its [options] when opened. */
 @Composable
 private fun <T> RadarMenu(
     label: String,
@@ -468,15 +468,13 @@ private fun <T> RadarMenu(
 ) {
     var expanded by remember { mutableStateOf(false) }
     Box {
-        TextButton(onClick = { expanded = true }, contentPadding = PaddingValues(start = 8.dp, end = 2.dp),
-            modifier = modifier.semantics {
-                contentDescription = label
-                stateDescription = value
-            }) {
-            if (icon != null) {
-                Icon(icon, contentDescription = null, modifier = Modifier.size(18.dp))
-                Spacer(Modifier.width(4.dp))
-            }
+        val spoken = modifier.semantics {
+            contentDescription = label
+            stateDescription = value
+        }
+        if (icon != null) IconButton(onClick = { expanded = true }, modifier = spoken) {
+            Icon(icon, contentDescription = null, tint = MaterialTheme.colorScheme.primary)
+        } else TextButton(onClick = { expanded = true }, contentPadding = PaddingValues(start = 8.dp, end = 2.dp), modifier = spoken) {
             Text(value)
             Icon(Icons.Rounded.ArrowDropDown, contentDescription = null, modifier = Modifier.size(18.dp))
         }

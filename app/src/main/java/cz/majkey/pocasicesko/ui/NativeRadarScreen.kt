@@ -7,6 +7,7 @@ import android.graphics.BitmapFactory
 import android.os.SystemClock
 import android.util.LruCache
 import android.view.ViewGroup
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
@@ -206,7 +207,7 @@ internal fun NativeRadarScreen(
                     map.moveCamera(CameraUpdateFactory.newCameraPosition(currentCamera))
                     style.addSource(GeoJsonSource("selected-place", Point.fromLngLat(currentLocation.longitude, currentLocation.latitude)))
                     style.addLayer(CircleLayer("selected-place", "selected-place").withProperties(
-                        circleColor("#17222B"), circleRadius(7f), circleStrokeColor("#FFFFFF"), circleStrokeWidth(3f)))
+                        circleColor("#17222B"), circleRadius(6f), circleStrokeColor("#FFFFFF"), circleStrokeWidth(3f)))
                     ready = true
                 }
             }
@@ -518,24 +519,26 @@ internal fun NativeRadarScreen(
         }) }
         Column(Modifier.align(Alignment.TopEnd).padding(top = topInsetDp.dp, end = 8.dp),
             verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            val plain = IconButtonDefaults.filledIconButtonColors(MaterialTheme.colorScheme.surface, MaterialTheme.colorScheme.onSurface)
-            FilledIconButton(onClick = {
+            // The outline separates the buttons from the dark map, which has almost the same color.
+            val outline = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant)
+            OutlinedIconButton(onClick = {
                 renderer.map?.let { map ->
                     val cameraPosition = CameraPosition.Builder(map.cameraPosition)
                         .target(LatLng(location.latitude, location.longitude)).zoom(maxOf(7.0, location.radarHomeZoom())).build()
                     val target = CameraUpdateFactory.newCameraPosition(cameraPosition)
                     if (ValueAnimator.areAnimatorsEnabled()) map.animateCamera(target) else map.moveCamera(target)
                 }
-            }, modifier = Modifier.size(48.dp), colors = plain) {
+            }, modifier = Modifier.size(48.dp), border = outline, colors = IconButtonDefaults.outlinedIconButtonColors(
+                containerColor = MaterialTheme.colorScheme.surface, contentColor = MaterialTheme.colorScheme.onSurface)) {
                 Icon(Icons.Rounded.MyLocation, stringResource(R.string.native_radar_recenter))
             }
-            if (mode == NativeRadarMode.FORECAST) FilledIconToggleButton(checked = showClouds, onCheckedChange = { choice ->
+            if (mode == NativeRadarMode.FORECAST) OutlinedIconToggleButton(checked = showClouds, onCheckedChange = { choice ->
                 showClouds = choice
                 if (choice && range == RadarForecastRange.NOWCAST) range = RadarForecastRange.SIX_HOURS
                 playing = false
                 selectedTime = null
                 loadNewRadarSource()
-            }, modifier = Modifier.size(48.dp), colors = IconButtonDefaults.filledIconToggleButtonColors(
+            }, modifier = Modifier.size(48.dp), border = outline, colors = IconButtonDefaults.outlinedIconToggleButtonColors(
                 containerColor = MaterialTheme.colorScheme.surface, contentColor = MaterialTheme.colorScheme.onSurface,
                 checkedContainerColor = MaterialTheme.colorScheme.primary, checkedContentColor = MaterialTheme.colorScheme.onPrimary)) {
                 Icon(Icons.Rounded.Cloud, stringResource(R.string.native_radar_clouds))

@@ -36,7 +36,7 @@ class WeatherRefreshFlowTest {
         check(base.packageName.endsWith(".debug"))
         val partials = mutableListOf<WeatherSnapshot>()
         val repository = WeatherRepository(context)
-        val result = repository.fetchForecast(location) { partials.add(it) }
+        val result = repository.fetchForecast(location) { partial, stage -> if (stage == ForecastProgress.BEST_MATCH) partials.add(partial) }
         assertEquals(1, partials.size)
         assertNull(partials.single().calculation)
         assertEquals(true, partials.single().hourly.all { it.modelAgreement == null })
@@ -53,7 +53,7 @@ class WeatherRefreshFlowTest {
         repository.selectLocation(location)
         assertThrows(CancellationException::class.java) {
             runBlocking {
-                repository.fetchForecast(location) { throw CancellationException("Screen closed") }
+                repository.fetchForecast(location) { _, _ -> throw CancellationException("Screen closed") }
             }
         }
         assertNull(repository.cachedForecast(location))

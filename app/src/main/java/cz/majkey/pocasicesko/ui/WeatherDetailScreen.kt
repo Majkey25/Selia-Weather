@@ -3,22 +3,18 @@ package cz.majkey.pocasicesko.ui
 import android.content.ActivityNotFoundException
 import androidx.annotation.StringRes
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.background
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
-import androidx.compose.foundation.layout.ime
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -57,6 +53,7 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.MutableState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.mutableIntStateOf
@@ -67,10 +64,8 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.rotate
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalConfiguration
-import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.res.painterResource
@@ -119,6 +114,12 @@ import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.repeatOnLifecycle
 import org.json.JSONException
 
+internal enum class WeatherDetail(@param:StringRes val title: Int) {
+    CONDITIONS(R.string.weather_details),
+    HISTORY(R.string.history_title),
+    ASK_AI(R.string.home_ask_ai),
+}
+
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 internal fun WeatherDetailSheet(
@@ -126,11 +127,9 @@ internal fun WeatherDetailSheet(
     location: CzechLocation,
     units: WeatherUnitFormatter,
     loadHistory: suspend (CzechLocation) -> HistoryArchive,
-    initialHistory: Boolean = false,
+    detail: WeatherDetail = WeatherDetail.CONDITIONS,
     currentTime: LocalDateTime? = null,
-    embedded: Boolean = false,
-    active: Boolean = true,
-    padding: PaddingValues = PaddingValues(),
+    question: MutableState<String> = rememberSaveable(location.latitude, location.longitude) { mutableStateOf("") },
     onDismiss: () -> Unit,
 ) {
     val locale = LocalConfiguration.current.locales[0]
@@ -145,7 +144,7 @@ internal fun WeatherDetailSheet(
     var historyShareError by remember(location) { mutableStateOf(false) }
     var historySharing by remember(location) { mutableStateOf(false) }
     var pendingShare by remember(location) { mutableStateOf<PendingHistoryShare?>(null) }
-    var historyQuestion by rememberSaveable(location.latitude, location.longitude) { mutableStateOf("") }
+    var historyQuestion by question
     var historyPeriod by rememberSaveable(location.latitude, location.longitude) { mutableStateOf(HistoryPeriod.ALL) }
     var customStart by rememberSaveable(location.latitude, location.longitude) { mutableStateOf<Long?>(null) }
     var customEnd by rememberSaveable(location.latitude, location.longitude) { mutableStateOf<Long?>(null) }
@@ -174,10 +173,9 @@ internal fun WeatherDetailSheet(
             }
         }
     }
-    LaunchedEffect(initialHistory, location, active, historyReload, lifecycle) {
-        // Leaving the page cancels the download, so its spinner must not keep running out of sight.
-        if (!active && historyState == HistoryUiState.Loading) historyState = HistoryUiState.Idle
-        if (initialHistory && active) lifecycle.repeatOnLifecycle(Lifecycle.State.STARTED) {
+    val usesArchive = detail != WeatherDetail.CONDITIONS
+    LaunchedEffect(usesArchive, location, historyReload, lifecycle) {
+        if (usesArchive) lifecycle.repeatOnLifecycle(Lifecycle.State.STARTED) {
             val previous = historyState
             if (previous !is HistoryUiState.Content) historyState = HistoryUiState.Loading
             historyShareError = false
@@ -190,10 +188,10 @@ internal fun WeatherDetailSheet(
             }
         }
     }
-    WeatherDetailContainer(embedded, padding, onDismiss) {
-        Column(Modifier.fillMaxWidth().fillMaxHeight().then(if (embedded) Modifier else Modifier.navigationBarsPadding())) {
+    WeatherSheet(onDismissRequest = onDismiss) {
+        Column(Modifier.fillMaxWidth().fillMaxHeight().navigationBarsPadding()) {
             SheetHeader(
-                title = stringResource(if (initialHistory) R.string.home_ask_ai else R.string.weather_details),
+                title = stringResource(detail.title),
                 onBack = onDismiss,
                 subtitle = location.name,
             )
@@ -201,15 +199,16 @@ internal fun WeatherDetailSheet(
                 state = listState,
                 modifier = Modifier.fillMaxWidth().weight(1f),
                 contentPadding = PaddingValues(start = 20.dp, end = 20.dp, bottom = 36.dp),
-                verticalArrangement = Arrangement.spacedBy(if (initialHistory) 26.dp else 8.dp),
+                verticalArrangement = Arrangement.spacedBy(if (usesArchive) 26.dp else 8.dp),
             ) {
-                if (initialHistory) {
-                    item {
+                if (usesArchive) {
+                    if (detail == WeatherDetail.ASK_AI) item {
                         Text(stringResource(R.string.history_ai_intro), color = MaterialTheme.colorScheme.onSurfaceVariant,
                             fontSize = 15.sp, lineHeight = 22.sp)
                     }
                     item {
                         HistoryArchiveSection(
+                            askAi = detail == WeatherDetail.ASK_AI,
                             state = historyState,
                             units = units,
                             locale = locale,
@@ -351,7 +350,7 @@ internal fun WeatherDetailSheet(
                                     contentDescription = null,
                                     modifier = Modifier
                                         .size(42.dp)
-                                        .rotate(snapshot.current.windDirection.toFloat()),
+                                        .rotate(windArrowRotation(snapshot.current.windDirection)),
                                     tint = MaterialTheme.colorScheme.primary,
                                 )
                                 Column(Modifier.padding(start = 14.dp)) {
@@ -361,8 +360,8 @@ internal fun WeatherDetailSheet(
                                         fontWeight = FontWeight.SemiBold,
                                     )
                                     Text(
-                                        "${stringResource(windDirectionResource(snapshot.current.windDirection))} · " +
-                                            "${snapshot.current.windDirection}°",
+                                        stringResource(windDirectionResource(snapshot.current.windDirection)).replaceFirstChar { it.uppercase(locale) } +
+                                            " (${snapshot.current.windDirection}°)",
                                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                                     )
                                 }
@@ -382,7 +381,7 @@ internal fun WeatherDetailSheet(
                             OptionalDetailRow(
                                 stringResource(R.string.dominant_wind),
                                 today?.dominantWindDirection?.let {
-                                    "${stringResource(windDirectionResource(it))} · $it°"
+                                    "${stringResource(windDirectionResource(it))} ($it°)"
                                 },
                             )
                         }
@@ -544,23 +543,6 @@ internal fun WeatherDetailSheet(
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-private fun WeatherDetailContainer(
-    embedded: Boolean,
-    padding: PaddingValues,
-    onDismiss: () -> Unit,
-    content: @Composable () -> Unit,
-) {
-    if (embedded) {
-        val keyboardVisible = WindowInsets.ime.getBottom(LocalDensity.current) > 0
-        Box(Modifier.fillMaxWidth().fillMaxHeight().background(MaterialTheme.colorScheme.surface)
-            .padding(padding).padding(bottom = if (keyboardVisible) 0.dp else 84.dp)) { content() }
-    } else {
-        WeatherSheet(onDismissRequest = onDismiss) { content() }
-    }
-}
-
-@OptIn(ExperimentalMaterial3Api::class)
-@Composable
 private fun HistoryDateRangeDialog(
     bounds: ClosedRange<LocalDate>,
     initialRange: ClosedRange<LocalDate>,
@@ -711,6 +693,7 @@ private data class PendingHistoryShare(val archive: HistoryArchive, val question
 
 @Composable
 private fun HistoryArchiveSection(
+    askAi: Boolean,
     state: HistoryUiState,
     units: WeatherUnitFormatter,
     locale: java.util.Locale,
@@ -798,119 +781,122 @@ private fun HistoryArchiveSection(
                     fontWeight = FontWeight.Medium,
                     modifier = Modifier.padding(top = 4.dp),
                 )
-                OutlinedTextField(
-                    value = question,
-                    enabled = !sharing,
-                    onValueChange = onQuestion,
-                    label = { Text(stringResource(R.string.history_question)) },
-                    placeholder = { Text(stringResource(R.string.history_question_hint)) },
-                    supportingText = {
-                        Text(stringResource(R.string.history_question_count, question.length, MAX_HISTORY_QUESTION_CHARS))
-                    },
-                    minLines = 2,
-                    maxLines = 4,
-                    modifier = Modifier.fillMaxWidth().padding(top = 12.dp),
-                )
-                Button(
-                    onClick = { onShare(archive, question, range) },
-                    enabled = !sharing,
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(top = 12.dp),
-                    colors = ButtonDefaults.buttonColors(
-                        containerColor = MaterialTheme.colorScheme.primary,
-                        contentColor = MaterialTheme.colorScheme.onPrimary,
-                    ),
-                ) {
-                    Icon(painterResource(R.drawable.ic_ai), contentDescription = null, modifier = Modifier.size(24.dp))
-                    Spacer(Modifier.width(8.dp))
-                    Text(stringResource(R.string.history_choose_ai_action))
-                }
-                Text(
-                    stringResource(R.string.history_ai_share_note, archive.days.size),
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    fontSize = 12.sp,
-                    modifier = Modifier.padding(top = 6.dp),
-                )
-                if (shareError) {
-                    Text(
-                        stringResource(R.string.history_share_failed),
-                        color = MaterialTheme.colorScheme.error,
-                        modifier = Modifier.padding(top = 8.dp),
+                if (askAi) {
+                    OutlinedTextField(
+                        value = question,
+                        enabled = !sharing,
+                        onValueChange = onQuestion,
+                        label = { Text(stringResource(R.string.history_question)) },
+                        placeholder = { Text(stringResource(R.string.history_question_hint)) },
+                        supportingText = {
+                            Text(stringResource(R.string.history_question_count, question.length, MAX_HISTORY_QUESTION_CHARS))
+                        },
+                        minLines = 2,
+                        maxLines = 4,
+                        modifier = Modifier.fillMaxWidth().padding(top = 12.dp),
                     )
+                    Button(
+                        onClick = { onShare(archive, question, range) },
+                        enabled = !sharing,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(top = 12.dp),
+                        colors = ButtonDefaults.buttonColors(
+                            containerColor = MaterialTheme.colorScheme.primary,
+                            contentColor = MaterialTheme.colorScheme.onPrimary,
+                        ),
+                    ) {
+                        Icon(painterResource(R.drawable.ic_ai), contentDescription = null, modifier = Modifier.size(24.dp))
+                        Spacer(Modifier.width(8.dp))
+                        Text(stringResource(R.string.history_choose_ai_action))
+                    }
+                    Text(
+                        stringResource(R.string.history_ai_share_note, archive.days.size),
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        fontSize = 12.sp,
+                        modifier = Modifier.padding(top = 6.dp),
+                    )
+                    if (shareError) {
+                        Text(
+                            stringResource(R.string.history_share_failed),
+                            color = MaterialTheme.colorScheme.error,
+                            modifier = Modifier.padding(top = 8.dp),
+                        )
+                    }
+                } else {
+                    Text(
+                        stringResource(R.string.history_dates_coverage, summary?.dayCount ?: 0, ChronoUnit.DAYS.between(range.start, range.endInclusive) + 1),
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        fontSize = 12.sp,
+                    )
+                    if (summary == null) {
+                        Text(stringResource(R.string.history_no_period_data), modifier = Modifier.padding(vertical = 12.dp))
+                    } else {
+                        Row(Modifier.fillMaxWidth()) {
+                            GlanceValue(
+                                stringResource(R.string.history_total_precipitation) + " · " +
+                                    stringResource(R.string.history_coverage, summary.precipitationDayCount, summary.calendarDayCount),
+                                summary.totalPrecipitationMm?.let(units::precipitation) ?: unavailable,
+                                Modifier.weight(1f),
+                            )
+                            GlanceValue(
+                                stringResource(R.string.history_wet_days),
+                                summary.wetDayCount?.let { stringResource(R.string.history_wet_days_value, it) } ?: unavailable,
+                                Modifier.weight(1f),
+                            )
+                        }
+                        HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+                        Row(Modifier.fillMaxWidth()) {
+                            GlanceValue(
+                                stringResource(R.string.history_average_temperature) + " · " +
+                                    stringResource(R.string.history_coverage, summary.temperatureDayCount, summary.calendarDayCount),
+                                summary.averageTemperatureC?.let(units::temperature) ?: unavailable,
+                                Modifier.weight(1f),
+                            )
+                            GlanceValue(
+                                stringResource(R.string.history_temperature_range) + " · " +
+                                    stringResource(R.string.history_temperature_coverage, summary.temperatureMinimumDayCount,
+                                        summary.temperatureMaximumDayCount, summary.calendarDayCount),
+                                historicalTemperatureRange(summary.minimumTemperatureC, summary.maximumTemperatureC, units, unavailable),
+                                Modifier.weight(1f),
+                            )
+                        }
+                        OptionalDetailRow(
+                            stringResource(R.string.history_solar_energy) + " · " +
+                                stringResource(R.string.history_coverage, summary.solarEnergyDayCount, summary.calendarDayCount),
+                            summary.totalSolarEnergyMegajoulesPerSquareMeter?.let {
+                                String.format(locale, "%.0f MJ/m²", it)
+                            },
+                        )
+                        OptionalDetailRow(
+                            stringResource(R.string.humidity) + " · " +
+                                stringResource(R.string.history_coverage, summary.humidityDayCount, summary.calendarDayCount),
+                            summary.averageRelativeHumidityPercent?.let { String.format(locale, "%.0f %%", it) },
+                        )
+                        OptionalDetailRow(
+                            stringResource(R.string.wind) + " · " +
+                                stringResource(R.string.history_coverage, summary.windDayCount, summary.calendarDayCount),
+                            summary.averageWindSpeedMetersPerSecond?.let { units.windSpeed(it * 3.6) },
+                        )
+                    }
+                    OutlinedButton(
+                        onClick = onToggleDays,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(top = 6.dp),
+                    ) {
+                        Icon(Icons.Rounded.CalendarToday, contentDescription = null, modifier = Modifier.size(20.dp))
+                        Spacer(Modifier.width(8.dp))
+                        Text(
+                            stringResource(
+                                if (showDays) R.string.history_hide_days else R.string.history_show_days,
+                            ),
+                        )
+                    }
                 }
                 DetailSection(stringResource(R.string.detail_group_sources), collapsible = true) {
                     Text(stringResource(R.string.history_source_note), color = MaterialTheme.colorScheme.onSurfaceVariant,
                         fontSize = 13.sp, lineHeight = 20.sp)
-                }
-                Text(
-                    stringResource(R.string.history_dates_coverage, summary?.dayCount ?: 0, ChronoUnit.DAYS.between(range.start, range.endInclusive) + 1),
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    fontSize = 12.sp,
-                )
-                if (summary == null) {
-                    Text(stringResource(R.string.history_no_period_data), modifier = Modifier.padding(vertical = 12.dp))
-                } else {
-                    Row(Modifier.fillMaxWidth()) {
-                        GlanceValue(
-                            stringResource(R.string.history_total_precipitation) + " · " +
-                                stringResource(R.string.history_coverage, summary.precipitationDayCount, summary.calendarDayCount),
-                            summary.totalPrecipitationMm?.let(units::precipitation) ?: unavailable,
-                            Modifier.weight(1f),
-                        )
-                        GlanceValue(
-                            stringResource(R.string.history_wet_days),
-                            summary.wetDayCount?.let { stringResource(R.string.history_wet_days_value, it) } ?: unavailable,
-                            Modifier.weight(1f),
-                        )
-                    }
-                    HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
-                    Row(Modifier.fillMaxWidth()) {
-                        GlanceValue(
-                            stringResource(R.string.history_average_temperature) + " · " +
-                                stringResource(R.string.history_coverage, summary.temperatureDayCount, summary.calendarDayCount),
-                            summary.averageTemperatureC?.let(units::temperature) ?: unavailable,
-                            Modifier.weight(1f),
-                        )
-                        GlanceValue(
-                            stringResource(R.string.history_temperature_range) + " · " +
-                                stringResource(R.string.history_temperature_coverage, summary.temperatureMinimumDayCount,
-                                    summary.temperatureMaximumDayCount, summary.calendarDayCount),
-                            historicalTemperatureRange(summary.minimumTemperatureC, summary.maximumTemperatureC, units, unavailable),
-                            Modifier.weight(1f),
-                        )
-                    }
-                    OptionalDetailRow(
-                        stringResource(R.string.history_solar_energy) + " · " +
-                            stringResource(R.string.history_coverage, summary.solarEnergyDayCount, summary.calendarDayCount),
-                        summary.totalSolarEnergyMegajoulesPerSquareMeter?.let {
-                            String.format(locale, "%.0f MJ/m²", it)
-                        },
-                    )
-                    OptionalDetailRow(
-                        stringResource(R.string.humidity) + " · " +
-                            stringResource(R.string.history_coverage, summary.humidityDayCount, summary.calendarDayCount),
-                        summary.averageRelativeHumidityPercent?.let { String.format(locale, "%.0f %%", it) },
-                    )
-                    OptionalDetailRow(
-                        stringResource(R.string.wind) + " · " +
-                            stringResource(R.string.history_coverage, summary.windDayCount, summary.calendarDayCount),
-                        summary.averageWindSpeedMetersPerSecond?.let { units.windSpeed(it * 3.6) },
-                    )
-                }
-                OutlinedButton(
-                    onClick = onToggleDays,
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(top = 6.dp),
-                ) {
-                    Icon(Icons.Rounded.CalendarToday, contentDescription = null, modifier = Modifier.size(20.dp))
-                    Spacer(Modifier.width(8.dp))
-                    Text(
-                        stringResource(
-                            if (showDays) R.string.history_hide_days else R.string.history_show_days,
-                        ),
-                    )
                 }
             }
         }

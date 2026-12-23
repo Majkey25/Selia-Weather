@@ -110,4 +110,18 @@ class WeatherRepositoryTest {
         assertEquals(CzechLocation("Berlin", "Berlin", 52.52, 13.405, "DE"), results[0])
         assertEquals(CzechLocation("Praha", REGION_PRAGUE, 50.0755, 14.4378, "CZ"), results[1])
     }
+
+    @Test
+    fun recentMeasuredConditionsStayUntilTheStationsAnswerAgain() {
+        fun snapshot(temperature: Double, updatedAt: Long) = WeatherSnapshot("Europe/Prague",
+            CurrentWeather("2026-12-23T12:00", temperature, temperature, 60, 0.0, 3, 100, 1010.0, 8.0, 270, 12.0, true),
+            emptyList(), emptyList(), updatedAt)
+        val now = 10 * 60 * 60_000L
+        val models = snapshot(1.0, now)
+        assertEquals(5.0, models.withRecentCurrent(snapshot(5.0, now - 20 * 60_000L)).current.temperature, 0.0)
+        assertEquals(now, models.withRecentCurrent(snapshot(5.0, now - 20 * 60_000L)).updatedAtEpochMillis)
+        assertEquals("An old measurement must not pass as current", 1.0,
+            models.withRecentCurrent(snapshot(5.0, now - 61 * 60_000L)).current.temperature, 0.0)
+        assertEquals(1.0, models.withRecentCurrent(null).current.temperature, 0.0)
+    }
 }

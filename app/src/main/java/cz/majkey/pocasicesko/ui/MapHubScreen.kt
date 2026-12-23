@@ -1,5 +1,6 @@
 package cz.majkey.pocasicesko.ui
 
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.PaddingValues
@@ -50,6 +51,7 @@ internal fun MapHubScreen(
     val navigate by rememberUpdatedState(onNavigate)
     val density = LocalDensity.current
     val swipeThreshold = with(density) { 48.dp.toPx() }
+    val outline = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant)
     Box(
         modifier = Modifier
             .fillMaxSize()
@@ -70,16 +72,13 @@ internal fun MapHubScreen(
                     onDragStart = { distance = 0f },
                     onDragCancel = { distance = 0f },
                     onDragEnd = {
-                        when {
-                            distance <= -swipeThreshold -> navigate(Destination.AI)
-                            distance >= swipeThreshold -> navigate(Destination.WEATHER)
-                        }
+                        if (distance >= swipeThreshold) navigate(Destination.WEATHER)
                     },
                 ) { change, amount -> change.consume(); distance += amount }
             },
         ), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
             Box(Modifier.weight(1f)) {
-                Surface(shape = RoundedCornerShape(50), color = MaterialTheme.colorScheme.surface) {
+                Surface(shape = RoundedCornerShape(50), color = MaterialTheme.colorScheme.surface, border = outline) {
                     Row(Modifier.heightIn(min = 48.dp).padding(horizontal = 14.dp, vertical = 8.dp),
                         horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
                         Icon(Icons.Rounded.LocationOn, contentDescription = null, modifier = Modifier.size(18.dp),
@@ -89,7 +88,7 @@ internal fun MapHubScreen(
                     }
                 }
             }
-            Surface(shape = RoundedCornerShape(50), color = MaterialTheme.colorScheme.surface) {
+            Surface(shape = RoundedCornerShape(50), color = MaterialTheme.colorScheme.surface, border = outline) {
                 IconButton(onClick = onToggleFullscreen, modifier = Modifier.size(48.dp)) {
                     Icon(if (fullscreen) Icons.Rounded.FullscreenExit else Icons.Rounded.Fullscreen,
                         contentDescription = stringResource(if (fullscreen) R.string.radar_exit_fullscreen else R.string.radar_fullscreen))

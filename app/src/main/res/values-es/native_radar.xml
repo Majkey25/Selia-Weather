@@ -2,7 +2,7 @@
 <resources>
     <string name="native_radar_key">Leyenda y fuente del mapa</string>
     <string name="native_radar_forecast">Previsión</string>
-    <string name="native_radar_observed">Radar pasado</string>
+    <string name="native_radar_observed">Pasado</string>
     <string name="native_radar_recenter">Volver al lugar elegido</string>
     <string name="native_radar_play">Reproducir radar</string>
     <string name="native_radar_pause">Pausar radar</string>

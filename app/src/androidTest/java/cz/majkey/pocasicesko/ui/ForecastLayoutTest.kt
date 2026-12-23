@@ -154,7 +154,7 @@ class ForecastLayoutTest {
             WeatherTheme {
                 WeatherDetailSheet(state.value,
                     cz.majkey.pocasicesko.data.CzechLocation("WIOO", "", -0.151, 109.404, "ID"),
-                    units, loadHistory = { error("History is not requested") }, embedded = true,
+                    units, loadHistory = { error("History is not requested") },
                     currentTime = LocalDateTime.parse(base.current.time), onDismiss = {})
             }
         }
@@ -302,7 +302,7 @@ class ForecastLayoutTest {
     @Test
     fun selectedWeatherLabelFitsWithLargeText() {
         compose.setContent {
-            TestSurface { FloatingNavigation(Destination.WEATHER, onDestination = {}, onAskAi = {}) }
+            TestSurface { FloatingNavigation(Destination.WEATHER, onDestination = {}) }
         }
         assertTextFits(context.getString(R.string.nav_weather))
     }
@@ -353,28 +353,21 @@ class ForecastLayoutTest {
     @Test
     fun bottomActionsShareOneRowAndDispatchClicks() {
         var selected: Destination? = null
-        var aiClicks = 0
         compose.setContent {
             WeatherTheme {
                 Box(Modifier.width(320.dp)) {
-                    FloatingNavigation(Destination.WEATHER, onDestination = { selected = it }, onAskAi = { aiClicks++ })
+                    FloatingNavigation(Destination.WEATHER, onDestination = { selected = it })
                 }
             }
         }
         val weather = compose.onNodeWithContentDescription(context.getString(R.string.nav_weather))
         val radar = compose.onNodeWithContentDescription(context.getString(R.string.nav_maps))
-        val ai = compose.onNodeWithContentDescription(context.getString(R.string.home_ask_ai))
         val weatherBounds = weather.fetchSemanticsNode().boundsInRoot
         val radarBounds = radar.fetchSemanticsNode().boundsInRoot
-        val aiBounds = ai.fetchSemanticsNode().boundsInRoot
         assertEquals(weatherBounds.center.y, radarBounds.center.y, 1f)
-        assertEquals(radarBounds.center.y, aiBounds.center.y, 1f)
         assertTrue(weatherBounds.right <= radarBounds.left)
-        assertTrue(radarBounds.right <= aiBounds.left)
         radar.performTouchInput { click() }
         assertEquals(Destination.MAPS, selected)
-        ai.performTouchInput { click() }
-        assertEquals(1, aiClicks)
     }
 
     @Test

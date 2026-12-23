@@ -8,8 +8,8 @@ import androidx.activity.compose.setContent
 import androidx.core.view.WindowCompat
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
-import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.lifecycle.lifecycleScope
 import cz.majkey.pocasicesko.data.WeatherRepository
 import cz.majkey.pocasicesko.locale.AppLocale
 import cz.majkey.pocasicesko.monetization.AdsController
@@ -35,9 +35,11 @@ class MainActivity : ComponentActivity() {
         premiumBillingController =
             if (BuildConfig.PAYMENTS_ENABLED) PremiumBillingController(this) else null
         WindowCompat.setDecorFitsSystemWindows(window, false)
+        val repository = WeatherRepository(applicationContext)
+        repository.readSavedForecastAhead(lifecycleScope)
         setContent {
             WeatherApp(
-                repository = remember { WeatherRepository(applicationContext) },
+                repository = repository,
                 adsController = adsController,
                 premiumBillingController = premiumBillingController,
                 paymentsEnabled = BuildConfig.PAYMENTS_ENABLED,

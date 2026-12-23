@@ -17,6 +17,9 @@ import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.performTouchInput
+import androidx.compose.ui.test.click
+import androidx.compose.ui.test.assertIsOn
 import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.assertTextEquals
 import androidx.compose.ui.test.hasText
@@ -144,7 +147,8 @@ class NativeRadarTest {
         }
         fun shownTime() = compose.onNodeWithTag("radar-frame-time").fetchSemanticsNode()
             .config[SemanticsProperties.Text].joinToString { it.text }
-        compose.onNodeWithContentDescription(context.getString(R.string.native_radar_window_hours_a11y, 24)).performClick()
+        compose.onNodeWithTag("radar-window").performClick()
+        compose.onNodeWithText(context.getString(R.string.native_radar_window_hours_a11y, 24)).performClick()
         val timeline = compose.onNodeWithTag("radar-timeline")
         compose.waitUntil(20_000) {
             val slider = compose.onAllNodesWithTag("radar-timeline").fetchSemanticsNodes().singleOrNull()
@@ -170,7 +174,7 @@ class NativeRadarTest {
             compose.onAllNodesWithTag("radar-retry").fetchSemanticsNodes().isNotEmpty() &&
                 shownTime() == context.getString(R.string.radar_unavailable)
         }
-        compose.onNodeWithContentDescription(context.getString(R.string.native_radar_precipitation)).performClick()
+        compose.onNodeWithContentDescription(context.getString(R.string.native_radar_clouds)).performClick()
         compose.waitUntil(10_000) { shownTime().contains("·") }
         compose.onNodeWithTag("radar-play").assertIsEnabled()
     }
@@ -195,7 +199,8 @@ class NativeRadarTest {
         compose.waitUntil(20_000) { shownTime() != lastMeasured && hasLabel(observed) }
         compose.onNodeWithTag("radar-play").performClick()
         compose.onNodeWithText(context.getString(R.string.native_radar_forecast)).performClick()
-        compose.onNodeWithContentDescription(context.getString(R.string.native_radar_chmi_nowcast_a11y)).performClick()
+        compose.onNodeWithTag("radar-window").performClick()
+        compose.onNodeWithText(context.getString(R.string.native_radar_chmi_nowcast_a11y)).performClick()
         val prediction = context.getString(R.string.native_radar_chmi_forecast_step)
         compose.waitUntil(30_000) { hasLabel(prediction) && shownTime().contains("·") }
         val firstPrediction = shownTime()
@@ -221,7 +226,8 @@ class NativeRadarTest {
             .singleOrNull()?.config?.get(SemanticsProperties.ProgressBarRangeInfo)
         fun verifyRange(label: String, minimumSteps: Int, maximumSteps: Int) {
             val start = android.os.SystemClock.elapsedRealtime()
-            compose.onNodeWithContentDescription(label).performClick()
+            compose.onNodeWithTag("radar-window").performClick()
+            compose.onNodeWithText(label).performClick()
             compose.waitUntil(30_000) {
                 progress()?.let { it.range.endInclusive in minimumSteps.toFloat()..maximumSteps.toFloat() } == true &&
                     shownTime() == timeline.fetchSemanticsNode().config[SemanticsProperties.StateDescription]
@@ -406,6 +412,9 @@ class NativeRadarTest {
         val start = compose.onNodeWithTag("radar-range-start").fetchSemanticsNode().boundsInRoot
         val end = compose.onNodeWithTag("radar-range-end").fetchSemanticsNode().boundsInRoot
         assertTrue("Timeline endpoints must not overlap: $start / $end", start.width > 0 && end.width > 0 && start.right < end.left)
+        val clouds = compose.onNodeWithContentDescription(compose.activity.getString(R.string.native_radar_clouds))
+        clouds.assertIsDisplayed().performTouchInput { click() }
+        clouds.assertIsOn()
     }
 
     @Test fun accessibilityCanStepBothWaysWithExactlyTwoFrames() {
@@ -421,7 +430,7 @@ class NativeRadarTest {
                     frames, selected.value, frames[selected.value].validTime, NativeRadarSource.GDPS_CLOUDS, ZoneOffset.UTC,
                     playing = false, ready = true, loading = false, failed = false,
                     onPlayPause = {}, onSeek = { selected.value = it }, onMode = {}, onRange = {},
-                    onSpeed = {}, onClouds = {}, onRetry = {}, onShowKey = {}, smoothed = smoothed.value)
+                    onSpeed = {}, onRetry = {}, onShowKey = {}, smoothed = smoothed.value)
             }
         }
         val timeline = compose.onNodeWithTag("radar-timeline")
@@ -447,7 +456,7 @@ class NativeRadarTest {
                 RadarPlaybackPanel(NativeRadarMode.FORECAST, RadarForecastRange.SIX_HOURS, 60, false, frames.value, 0,
                     shown.value, NativeRadarSource.GDPS_HOURLY, ZoneOffset.UTC, playing = false, ready = true,
                     loading = loading.value, failed = false, onPlayPause = {}, onSeek = {}, onMode = {}, onRange = {},
-                    onSpeed = {}, onClouds = {}, onRetry = {}, onShowKey = {})
+                    onSpeed = {}, onRetry = {}, onShowKey = {})
             }
         }
         val loadingLabel = context.getString(R.string.native_radar_loading)
@@ -479,32 +488,30 @@ class NativeRadarTest {
         assertEquals(1, spinners())
     }
 
-    @Test fun rangeSpeedAndCloudLayerCanBeChangedWithLargeText() {
+    @Test fun rangeAndSpeedCanBeChangedWithLargeText() {
         val context = compose.activity
         val range = mutableStateOf(RadarForecastRange.DAY)
         val speed = mutableStateOf(180)
-        val clouds = mutableStateOf(false)
         compose.setContent {
             val density = LocalDensity.current
             CompositionLocalProvider(LocalDensity provides Density(density.density, 2f)) {
                 WeatherTheme(config = AppearanceConfig()) {
-                    RadarPlaybackPanel(NativeRadarMode.FORECAST, range.value, speed.value, clouds.value,
+                    RadarPlaybackPanel(NativeRadarMode.FORECAST, range.value, speed.value, false,
                         emptyList(), 0, null, null, ZoneOffset.UTC, playing = false, ready = true,
                         loading = false, failed = false, onPlayPause = {}, onSeek = {}, onMode = {},
                         onRange = { range.value = it }, onSpeed = { speed.value = it },
-                        onClouds = { clouds.value = it }, onRetry = {}, onShowKey = {})
+                        onRetry = {}, onShowKey = {}, scale = radarScale(NativeRadarSource.CHMI_ALADIN))
                 }
             }
         }
-        compose.onNodeWithContentDescription(context.getString(R.string.native_radar_window_hours_a11y, 6))
-            .assertIsDisplayed().performClick()
+        compose.onNodeWithTag("radar-window").assertIsDisplayed().performClick()
+        compose.onNodeWithText(context.getString(R.string.native_radar_window_hours_a11y, 6)).performClick()
         compose.onNodeWithContentDescription(context.getString(R.string.native_radar_speed)).assertIsDisplayed().performClick()
         compose.onNodeWithText(context.getString(R.string.native_radar_speed_minutes, 10)).performClick()
-        compose.onNodeWithContentDescription(context.getString(R.string.native_radar_clouds)).assertIsDisplayed().performClick()
+        compose.onNodeWithContentDescription(context.getString(R.string.native_radar_scale_a11y)).assertIsDisplayed()
         compose.runOnIdle {
             assertEquals(RadarForecastRange.SIX_HOURS, range.value)
             assertEquals(10, speed.value)
-            assertTrue(clouds.value)
         }
     }
 

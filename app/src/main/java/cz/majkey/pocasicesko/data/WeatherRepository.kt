@@ -25,7 +25,10 @@ import java.time.ZoneId
 import java.util.Locale
 import java.util.concurrent.CancellationException
 import java.util.concurrent.atomic.AtomicLong
+import java.util.concurrent.atomic.AtomicReference
 import kotlin.math.roundToInt
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Deferred
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
 import kotlinx.coroutines.coroutineScope
@@ -34,6 +37,7 @@ import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.runInterruptible
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeoutOrNull
 import org.json.JSONException
 import org.json.JSONObject
 
@@ -47,6 +51,7 @@ class WeatherRepository(context: Context) {
     private val metarCurrentConditions = MetarCurrentConditionsRepository()
     private val historyRepository = HistoryRepository(File(appContext.cacheDir, "history"))
     private val calibratedForecasts = StaticForecastRepository()
+    private val savedForecastAhead = AtomicReference<Pair<CzechLocation, Deferred<WeatherSnapshot?>>?>()
 
     fun lastLocation(): CzechLocation = synchronized(PERSISTENCE_LOCK) {
         val location = CzechLocation(
@@ -235,9 +240,21 @@ class WeatherRepository(context: Context) {
         return runCatching { WeatherParser.parseForecast(json, updatedAt) }.getOrNull()
     }
 
+    /** Starts reading the saved forecast while the first screen is still being built. */
+    fun readSavedForecastAhead(scope: CoroutineScope) {
+        val location = lastLocation()
+        savedForecastAhead.set(location to scope.async(Dispatchers.IO) { cachedForecast(location) })
+    }
+
+    suspend fun savedForecast(location: CzechLocation): WeatherSnapshot? {
+        val ahead = savedForecastAhead.getAndSet(null)
+        return if (ahead?.first == location) ahead.second.await()
+            else withContext(Dispatchers.IO) { cachedForecast(location) }
+    }
+
     suspend fun fetchForecast(
         location: CzechLocation,
-        onProgress: (suspend (WeatherSnapshot) -> Unit)? = null,
+        onProgress: (suspend (WeatherSnapshot, ForecastProgress) -> Unit)? = null,
     ): WeatherSnapshot {
         val requestSequence = beginForecastRequest()
         return withContext(Dispatchers.IO) {
@@ -263,7 +280,7 @@ class WeatherRepository(context: Context) {
 
     private suspend fun fetchForecastAndPersist(
         location: CzechLocation,
-        onProgress: (suspend (WeatherSnapshot) -> Unit)?,
+        onProgress: (suspend (WeatherSnapshot, ForecastProgress) -> Unit)?,
         requestSequence: Long,
         checkActive: () -> Unit,
     ): WeatherSnapshot = coroutineScope {
@@ -309,7 +326,7 @@ class WeatherRepository(context: Context) {
             loggedForecastStage(ForecastFetchStage.BEST_MATCH) { request(forecastUri(location).toString()) }
         }
         checkActive()
-        onProgress?.invoke(WeatherParser.parseForecast(bestMatchJson, System.currentTimeMillis()))
+        onProgress?.invoke(WeatherParser.parseForecast(bestMatchJson, System.currentTimeMillis()), ForecastProgress.BEST_MATCH)
         val modelsJson = models.await()
         val calibrated = if (modelsJson != null) calibration.await() else {
             calibration.cancel()
@@ -365,7 +382,12 @@ class WeatherRepository(context: Context) {
         val forecastJson = forecastRoot.toString()
         val updatedAt = System.currentTimeMillis()
         val modelSnapshot = WeatherParser.parseForecast(forecastJson, updatedAt)
-        val observations = metar.await() + chmi.await()
+        val stations = async { metar.await() + chmi.await() }
+        // Stations only correct the current conditions. A slow one must not hold back the whole forecast.
+        val observations = withTimeoutOrNull(STATION_HEAD_START_MILLIS) { stations.await() } ?: run {
+            onProgress?.invoke(modelSnapshot, ForecastProgress.ALL_MODELS)
+            stations.await()
+        }
         checkActive()
         val observedCurrent = fuseCurrentConditions(
             model = modelSnapshot.current,
@@ -579,6 +601,7 @@ class WeatherRepository(context: Context) {
         private const val CONNECT_TIMEOUT_MILLIS = 10_000
         private const val READ_TIMEOUT_MILLIS = 15_000
         private const val REGIONAL_SKY_TIMEOUT_MILLIS = 5_000
+        private const val STATION_HEAD_START_MILLIS = 700L
         private const val MAX_JSON_BYTES = 5_000_000
         private val USER_AGENT = "Selia-Weather/${BuildConfig.VERSION_NAME} (Android; https://github.com/Majkey25/Selia-Weather)"
 
@@ -630,6 +653,16 @@ internal fun WeatherSnapshot.widgetHours(): WidgetHours {
         precipitationProbability = precipitationHour?.precipitationProbability,
     )
 }
+
+/** Keeps recently measured current conditions until the stations answer again, so they do not jump to the model and back. */
+internal fun WeatherSnapshot.withRecentCurrent(saved: WeatherSnapshot?): WeatherSnapshot =
+    if (saved == null || updatedAtEpochMillis - saved.updatedAtEpochMillis !in 0..RECENT_CURRENT_MILLIS) this
+    else copy(current = saved.current, calculation = calculation?.copy(currentSkyModelId = saved.calculation?.currentSkyModelId))
+
+private const val RECENT_CURRENT_MILLIS = 60 * 60_000L
+
+/** What an unfinished download can already show: one combined model, then the blend of all of them. */
+enum class ForecastProgress { BEST_MATCH, ALL_MODELS }
 
 internal enum class ForecastFetchStage { BEST_MATCH, MODELS, REGIONAL_SKY, CALIBRATION, BLEND, METAR, CHMI }
 

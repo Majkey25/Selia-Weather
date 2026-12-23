@@ -106,7 +106,9 @@ class StoreScreenshotsTest {
                             forecastStartIndex(snapshot.daily, now.toLocalDate().toString()), now, units,
                             { scene.intValue = 0 })
                         2 -> WeatherDetailSheet(snapshot, location, units, { archive },
-                            initialHistory = true, currentTime = now, onDismiss = { scene.intValue = 0 })
+                            detail = WeatherDetail.HISTORY, currentTime = now, onDismiss = { scene.intValue = 0 })
+                        3 -> WeatherDetailSheet(snapshot, location, units, { archive },
+                            detail = WeatherDetail.ASK_AI, currentTime = now, onDismiss = { scene.intValue = 0 })
                     }
                 }
             }
@@ -135,6 +137,10 @@ class StoreScreenshotsTest {
         }
         compose.onNodeWithText(context.getString(R.string.history_show_days)).performScrollTo()
         capture(context, tag, "05-history.png")
+        compose.runOnIdle { scene.intValue = 3 }
+        compose.waitUntil(10_000) {
+            compose.onAllNodesWithText(context.getString(R.string.history_choose_ai_action)).fetchSemanticsNodes().isNotEmpty()
+        }
         compose.onNodeWithText(context.getString(R.string.history_choose_ai_action)).performScrollTo().performClick()
         compose.onNodeWithText(context.getString(R.string.history_choose_ai_title)).assertIsDisplayed()
         capture(context, tag, "06-ask-ai.png")

@@ -64,9 +64,9 @@ class HistoryPeriodTest {
         val root = File(System.getProperty("user.dir"), "src/main/java/cz/majkey/pocasicesko/ui")
         val forecast = File(root, "ForecastScreen.kt").readText()
         val details = File(root, "WeatherDetailScreen.kt").readText()
-        assertTrue(forecast.contains("WeatherDetailAction(label = R.string.history_title)"))
-        assertTrue(forecast.contains("initialHistory = openHistory"))
-        assertTrue(details.contains("if (initialHistory && active)"))
+        assertTrue(forecast.contains("WeatherDetailAction(label = R.string.history_title) { openDetail = WeatherDetail.HISTORY }"))
+        assertTrue(forecast.contains("openDetail = WeatherDetail.ASK_AI"))
+        assertTrue(details.contains("val usesArchive = detail != WeatherDetail.CONDITIONS"))
         assertTrue(details.contains("HistoryUiState.Content(loadHistory(location))"))
         assertTrue(details.contains("onClick = { onShare(archive, question, range) }"))
     }

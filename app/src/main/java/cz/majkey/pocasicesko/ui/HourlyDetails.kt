@@ -273,9 +273,7 @@ internal fun ExpandedHourDetails(
             )
             HourMetricKind.WIND -> HourMetric(
                 R.string.wind,
-                "${units.windSpeed(hour.windSpeed)} · " +
-                    stringResource(windDirectionResource(hour.windDirection)) +
-                    " · ${hour.windDirection}°",
+                "${units.windSpeed(hour.windSpeed)} ${stringResource(windDirectionResource(hour.windDirection))} (${hour.windDirection}°)",
             )
             HourMetricKind.WIND_GUSTS -> HourMetric(
                 R.string.wind_gusts,

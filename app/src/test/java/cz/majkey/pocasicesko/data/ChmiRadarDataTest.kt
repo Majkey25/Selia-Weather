@@ -28,6 +28,15 @@ class ChmiRadarDataTest {
             chmiObservationTimes(index, now))
     }
 
+    @Test fun aWeekLongListingReadsOnlyItsEndUnlessTheOrderChanges() {
+        val week = generateSequence(now.minusSeconds(7 * 86_400L)) { it.plusSeconds(300) }.takeWhile { it <= now }
+            .map { link("$observedPrefix${format.format(Instant.ofEpochSecond(it.epochSecond / 300 * 300))}.0.png") }.toList()
+        val expected = chmiObservationTimes(week.takeLast(40).joinToString(""), now)
+        assertTrue(expected.size >= 24)
+        assertEquals(expected, chmiObservationTimes(week.joinToString(""), now))
+        assertEquals(expected, chmiObservationTimes(week.asReversed().joinToString(""), now))
+    }
+
     @Test fun observedIndexUsesItsOwnLimitAndKeepsLatestRasterForRendering() = runBlocking {
         val requests = mutableListOf<String>()
         val source = ChmiRadarData { url, limit ->

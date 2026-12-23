@@ -1,6 +1,7 @@
 package cz.majkey.pocasicesko.ui
 
 import cz.majkey.pocasicesko.data.NativeRadarBounds
+import cz.majkey.pocasicesko.data.NativeRadarSource
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotEquals
 import org.junit.Assert.assertNull
@@ -58,5 +59,13 @@ class NativeRadarGeometryTest {
         val parts = radarImageBounds(NativeRadarBounds(-30.0, -190.0, -10.0, -175.0))
         assertTrue(parts.all { it.west >= -180 && it.east <= 180 })
         assertEquals(15.0, parts.sumOf { it.east - it.west }, 0.0001)
+    }
+
+    @Test fun aSubstituteForCzechMeasurementsIsReplacedSoonWithoutRepeatedLargeDownloads() {
+        assertEquals(300_000L, radarRefreshMillis(NativeRadarSource.CHMI_OBSERVED, 0))
+        assertEquals(listOf(20_000L, 60_000L, 300_000L, 300_000L),
+            (1..4).map { radarRefreshMillis(NativeRadarSource.RAINVIEWER, it) })
+        assertEquals("Other sources keep their pace", 60_000L, radarRefreshMillis(NativeRadarSource.RAINVIEWER, 0))
+        assertEquals(60_000L, radarRefreshMillis(null, 0))
     }
 }

@@ -2,7 +2,7 @@
 <resources>
     <string name="native_radar_key">Legende und Kartenquelle</string>
     <string name="native_radar_forecast">Vorhersage</string>
-    <string name="native_radar_observed">Radarverlauf</string>
+    <string name="native_radar_observed">Verlauf</string>
     <string name="native_radar_recenter">Zum gewählten Ort</string>
     <string name="native_radar_play">Radar abspielen</string>
     <string name="native_radar_pause">Radar pausieren</string>

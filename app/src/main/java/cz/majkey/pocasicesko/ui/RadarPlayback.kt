@@ -110,7 +110,7 @@ internal class RadarFrameBuffer(
 }
 
 /** Opacity of a fully shown radar image layer. */
-internal const val RADAR_LAYER_OPACITY = 0.72f
+internal const val RADAR_LAYER_OPACITY = 0.8f
 
 /**
  * Opacity of the outgoing layer under an incoming layer at [top] opacity, so overlapping radar keeps

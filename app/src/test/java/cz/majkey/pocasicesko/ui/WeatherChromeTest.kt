@@ -11,7 +11,7 @@ class WeatherChromeTest {
     private val brno = CzechLocation("Brno", "Brno", 49.1951, 16.6068)
 
     @Test
-    fun warningsFollowWeatherDetailsAndPrecedeHistory() {
+    fun warningsFollowWeatherDetailsAndPrecedeHistoryWithAiLast() {
         val source = source("ForecastScreen.kt").substringAfter("internal fun ForecastScreen(")
             .substringBefore("private fun WeatherDetailAction(")
         val daily = source.indexOf("DailyForecastPanel(")
@@ -19,7 +19,9 @@ class WeatherChromeTest {
         val warnings = source.indexOf("WarningsAction(warnings, onWarnings)")
         val history = source.indexOf("WeatherDetailAction(label = R.string.history_title)")
         assertTrue("Daily forecast must precede details", daily >= 0 && details > daily)
+        val ai = source.indexOf("WeatherDetailAction(R.string.home_ask_ai")
         assertTrue("Warnings must follow details and precede history", warnings > details && history > warnings)
+        assertTrue("Ask AI is a side feature and closes the list", ai > history)
     }
 
     @Test
@@ -36,7 +38,7 @@ class WeatherChromeTest {
     }
 
     @Test
-    fun onlySelectedNavigationItemHasVisibleBackgroundAndLabel() {
+    fun onlySelectedNavigationItemHasVisibleBackground() {
         val source = source("WeatherApp.kt")
         val item = source.substringAfter("private fun NavigationItem")
             .substringBefore("private fun WeatherBackdrop")
@@ -45,8 +47,7 @@ class WeatherChromeTest {
         assertTrue(item.contains("contentColor ="))
         assertTrue(item.contains("MaterialTheme.colorScheme.primary"))
         assertFalse(item.contains("border ="))
-        assertTrue(item.contains("if (selected)"))
-        assertTrue(item.contains("Text(displayLabel"))
+        assertTrue(item.contains("Text(label"))
     }
 
     @Test

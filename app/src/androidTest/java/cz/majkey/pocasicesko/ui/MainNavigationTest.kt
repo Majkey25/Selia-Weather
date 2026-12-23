@@ -58,12 +58,12 @@ class MainNavigationTest {
             CompositionLocalProvider(LocalDensity provides Density(density.density, 2f)) {
                 WeatherTheme(config = AppearanceConfig()) {
                     var destination by remember { mutableStateOf(Destination.WEATHER) }
-                    FloatingNavigation(destination, onDestination = { destination = it }, onAskAi = { destination = Destination.AI })
+                    FloatingNavigation(destination, onDestination = { destination = it })
                 }
             }
         }
         val minimumSize = 48f * context.resources.displayMetrics.density
-        listOf(R.string.nav_weather, R.string.nav_maps, R.string.home_ask_ai).forEach { label ->
+        listOf(R.string.nav_weather, R.string.nav_maps).forEach { label ->
             val item = compose.onNodeWithContentDescription(context.getString(label))
             item.assertIsDisplayed()
             val bounds = item.fetchSemanticsNode().boundsInRoot
@@ -71,7 +71,8 @@ class MainNavigationTest {
             assertTrue("Navigation height must be at least 48dp", bounds.height >= minimumSize - 0.5f)
             item.performClick().assertIsSelected()
         }
-        compose.onNodeWithText(context.getString(R.string.nav_ai)).assertIsDisplayed()
+        compose.onNodeWithText(context.getString(R.string.nav_weather)).assertIsDisplayed()
+        compose.onNodeWithText(context.getString(R.string.nav_maps)).assertIsDisplayed()
         compose.onNodeWithTag("main-navigation").assertIsDisplayed()
     }
 
@@ -113,7 +114,7 @@ class MainNavigationTest {
         }
         val weather = compose.onNodeWithContentDescription(context.getString(R.string.nav_weather))
         val radar = compose.onNodeWithContentDescription(context.getString(R.string.nav_maps))
-        val ai = compose.onNodeWithContentDescription(context.getString(R.string.home_ask_ai))
+        compose.onNodeWithContentDescription(context.getString(R.string.home_ask_ai)).assertDoesNotExist()
         weather.assertIsSelected()
         compose.onNodeWithTag("main-pages").performTouchInput { swipeLeft() }
         radar.assertIsSelected()
@@ -123,18 +124,14 @@ class MainNavigationTest {
         radar.assertIsSelected()
         assertNotEquals("Map pan must reach the native map, not change the tab", before, longitude(map))
         compose.onNodeWithTag("radar-header").performTouchInput { swipeLeft() }
-        ai.assertIsSelected()
-        compose.onNodeWithTag("main-pages").performTouchInput { swipeRight() }
         radar.assertIsSelected()
         compose.runOnIdle { assertSame(map, findNativeMap(compose.activity.window.decorView)) }
         compose.onNodeWithTag("radar-header").performTouchInput { swipeRight() }
         weather.assertIsSelected()
-        val aiClick = requireNotNull(ai.fetchSemanticsNode().config[SemanticsActions.OnClick].action)
         val weatherClick = requireNotNull(weather.fetchSemanticsNode().config[SemanticsActions.OnClick].action)
         val radarClick = requireNotNull(radar.fetchSemanticsNode().config[SemanticsActions.OnClick].action)
         compose.runOnUiThread {
             repeat(4) {
-                aiClick()
                 weatherClick()
                 radarClick()
             }

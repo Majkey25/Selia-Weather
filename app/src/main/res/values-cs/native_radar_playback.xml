@@ -9,9 +9,11 @@
     <string name="native_radar_chmi_measured_step">Měření po 5 min</string>
     <string name="native_radar_chmi_forecast_step">Radarová předpověď po 10 min</string>
     <string name="native_radar_some_frames_missing">Některé snímky předpovědi nebyly dostupné.</string>
-    <string name="native_radar_chmi_observed_note">Radarová měření ČHMÚ v pětiminutových intervalech. Popisky a rámečky původního snímku jsou odstraněné. Mimo pokrytí nejsou radarová data.</string>
-    <string name="native_radar_chmi_nowcast_note">ČHMÚ odhaduje pohyb srážek až na hodinu dopředu ve snímcích po deseti minutách. Popisky a rámečky původního snímku jsou odstraněné. Mimo pokrytí nejsou radarová data.</string>
-    <string name="native_radar_chmi_aladin_note">Hodinové úhrny srážek z modelu ALADIN ČHMÚ. Každý snímek ukazuje hodinu končící zobrazeným časem. Barevnou stupnici najdete v odkazu ČHMÚ níže.</string>
+    <string name="native_radar_chmi_observed_note">Radarová měření ČHMÚ v pětiminutových intervalech. Popisky a rámečky původního snímku jsou odstraněné. Mimo pokrytí nejsou radarová data. Slabý déšť má jasnější modrou než originál ČHMÚ, aby byl na mapě dobře vidět.</string>
+    <string name="native_radar_chmi_nowcast_note">ČHMÚ odhaduje pohyb srážek až na hodinu dopředu ve snímcích po deseti minutách. Popisky a rámečky původního snímku jsou odstraněné. Mimo pokrytí nejsou radarová data. Slabý déšť má jasnější modrou než originál ČHMÚ, aby byl na mapě dobře vidět.</string>
+    <string name="native_radar_chmi_aladin_note">Hodinové úhrny srážek z modelu ALADIN ČHMÚ. Každý snímek ukazuje hodinu končící zobrazeným časem. Slabý déšť má jasnější modrou než originál ČHMÚ, aby byl na mapě dobře vidět.</string>
     <string name="native_radar_available_hours">K dispozici %1$d h</string>
     <string name="native_radar_chmi_aladin_clouds_note">Hodinová oblačnost z modelu ALADIN ČHMÚ. Barevná stupnice ČHMÚ udává pokrytí v osminách oblohy.</string>
+    <string name="native_radar_window">Délka předpovědi</string>
+    <string name="native_radar_scale_a11y">Stupnice intenzity srážek, od světle modré pro slabé po tmavě červenou pro extrémní</string>
 </resources>

@@ -21,6 +21,7 @@ import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.SideEffect
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
@@ -118,21 +119,14 @@ fun WeatherTheme(
     val context = LocalContext.current
     val settings = (config ?: AppearanceSettings.load(context)).normalized()
     val systemDark = isSystemInDarkTheme()
-    val rendered = renderedAppearance(context, settings.copy(mode = if (settings.isDark(systemDark)) AppearanceMode.DARK else AppearanceMode.LIGHT), kind, isDay)
-    val family = when (settings.font) {
-        AppearanceFont.SYSTEM -> FontFamily.SansSerif
-        AppearanceFont.SERIF -> FontFamily.Serif
-        AppearanceFont.MONOSPACE -> FontFamily.Monospace
+    // A new color scheme never equals the previous one and recomposes the whole app, so keep it until an input changes.
+    val rendered = remember(context, settings, systemDark, kind, isDay) {
+        renderedAppearance(context, settings.copy(mode = if (settings.isDark(systemDark)) AppearanceMode.DARK else AppearanceMode.LIGHT), kind, isDay)
     }
-    val typography = Typography().let { base -> base.copy(
-        displayLarge = base.displayLarge.copy(fontFamily = family), displayMedium = base.displayMedium.copy(fontFamily = family),
-        displaySmall = base.displaySmall.copy(fontFamily = family), headlineLarge = base.headlineLarge.copy(fontFamily = family),
-        headlineMedium = base.headlineMedium.copy(fontFamily = family), headlineSmall = base.headlineSmall.copy(fontFamily = family),
-        titleLarge = base.titleLarge.copy(fontFamily = family), titleMedium = base.titleMedium.copy(fontFamily = family),
-        titleSmall = base.titleSmall.copy(fontFamily = family), bodyLarge = base.bodyLarge.copy(fontFamily = family),
-        bodyMedium = base.bodyMedium.copy(fontFamily = family), bodySmall = base.bodySmall.copy(fontFamily = family),
-        labelLarge = base.labelLarge.copy(fontFamily = family), labelMedium = base.labelMedium.copy(fontFamily = family),
-        labelSmall = base.labelSmall.copy(fontFamily = family)) }
+    val typography = remember(settings.font) { weatherTypography(settings.font) }
+    val shapes = remember(settings.cornerRadius) {
+        Shapes(large = RoundedCornerShape(settings.cornerRadius.dp), medium = RoundedCornerShape((settings.cornerRadius / 2).dp))
+    }
     val density = LocalDensity.current
     SideEffect {
         context.findActivity()?.let { activity ->
@@ -144,8 +138,23 @@ fun WeatherTheme(
     }
     CompositionLocalProvider(LocalWeatherAppearance provides rendered, LocalTextScale provides settings.textScale,
         LocalDensity provides Density(density.density, density.fontScale * settings.textScale)) {
-        MaterialTheme(colorScheme = rendered.colors, typography = typography,
-            shapes = Shapes(large = RoundedCornerShape(settings.cornerRadius.dp),
-                medium = RoundedCornerShape((settings.cornerRadius / 2).dp)), content = content)
+        MaterialTheme(colorScheme = rendered.colors, typography = typography, shapes = shapes, content = content)
     }
+}
+
+private fun weatherTypography(font: AppearanceFont): Typography {
+    val family = when (font) {
+        AppearanceFont.SYSTEM -> FontFamily.SansSerif
+        AppearanceFont.SERIF -> FontFamily.Serif
+        AppearanceFont.MONOSPACE -> FontFamily.Monospace
+    }
+    return Typography().let { base -> base.copy(
+        displayLarge = base.displayLarge.copy(fontFamily = family), displayMedium = base.displayMedium.copy(fontFamily = family),
+        displaySmall = base.displaySmall.copy(fontFamily = family), headlineLarge = base.headlineLarge.copy(fontFamily = family),
+        headlineMedium = base.headlineMedium.copy(fontFamily = family), headlineSmall = base.headlineSmall.copy(fontFamily = family),
+        titleLarge = base.titleLarge.copy(fontFamily = family), titleMedium = base.titleMedium.copy(fontFamily = family),
+        titleSmall = base.titleSmall.copy(fontFamily = family), bodyLarge = base.bodyLarge.copy(fontFamily = family),
+        bodyMedium = base.bodyMedium.copy(fontFamily = family), bodySmall = base.bodySmall.copy(fontFamily = family),
+        labelLarge = base.labelLarge.copy(fontFamily = family), labelMedium = base.labelMedium.copy(fontFamily = family),
+        labelSmall = base.labelSmall.copy(fontFamily = family)) }
 }

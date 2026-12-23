@@ -69,6 +69,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalDensity
@@ -85,6 +86,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.res.vectorResource
 import cz.majkey.pocasicesko.R
 import cz.majkey.pocasicesko.data.CzechLocation
 import cz.majkey.pocasicesko.data.CurrentWeather
@@ -100,8 +102,6 @@ import cz.majkey.pocasicesko.data.WeatherWarningsResult
 import cz.majkey.pocasicesko.data.TemperatureOutlookPoint
 import cz.majkey.pocasicesko.data.TemperatureOutlookRange
 import cz.majkey.pocasicesko.data.ForecastConfidence
-import cz.majkey.pocasicesko.data.ConfidenceLevel
-import cz.majkey.pocasicesko.data.ConfidenceReason
 import cz.majkey.pocasicesko.data.dailyForecastConfidence
 import cz.majkey.pocasicesko.data.forecastHoursByDate
 import cz.majkey.pocasicesko.data.hourlyForecastConfidence
@@ -122,8 +122,10 @@ import java.time.format.FormatStyle
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.currentStateAsState
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.isActive
+import kotlinx.coroutines.withContext
 import kotlin.math.roundToInt
 
 private const val HOURLY_OUTLOOK_COUNT = 24
@@ -182,15 +184,17 @@ internal fun ForecastScreen(
     val precipitationByStart = snapshot.precipitationByStart
     val forecastDays = remember(snapshot.daily, currentDayIndex) { snapshot.daily.drop(currentDayIndex).take(14) }
     val hoursByDate = remember(snapshot.hourly) { forecastHoursByDate(snapshot.hourly) }
-    val fetchedAge = System.currentTimeMillis() - snapshot.updatedAtEpochMillis
-    val dailyConfidence = remember(snapshot, localNow) {
-        forecastDays.associate { it.date to dailyForecastConfidence(it.date, hoursByDate[it.date].orEmpty(), precipitationByStart, localNow, fetchedAge,
-            snapshot.current, snapshot.calculation?.currentSkyModelId, snapshot.utcOffsetSeconds) }
+    // Rating every hour of two weeks takes tens of milliseconds, so keep it away from the frame that shows the forecast.
+    val dailyConfidence by produceState(emptyMap<String, ForecastConfidence>(), snapshot, localNow) {
+        value = withContext(Dispatchers.Default) {
+            val fetchedAge = System.currentTimeMillis() - snapshot.updatedAtEpochMillis
+            forecastDays.associate { it.date to dailyForecastConfidence(it.date, hoursByDate[it.date].orEmpty(), precipitationByStart, localNow, fetchedAge,
+                snapshot.current, snapshot.calculation?.currentSkyModelId, snapshot.utcOffsetSeconds) }
+        }
     }
     var selectedDayIndex by rememberSaveable(location.latitude, location.longitude) { mutableStateOf<Int?>(null) }
     var selectedHourKey by rememberSaveable(location.latitude, location.longitude) { mutableStateOf<String?>(null) }
-    var showDetails by rememberSaveable(location.latitude, location.longitude) { mutableStateOf(false) }
-    var openHistory by rememberSaveable(location.latitude, location.longitude) { mutableStateOf(false) }
+    var openDetail by rememberSaveable(location.latitude, location.longitude) { mutableStateOf<WeatherDetail?>(null) }
     var showOutlook by rememberSaveable(location.latitude, location.longitude) { mutableStateOf(false) }
     Box(Modifier.fillMaxSize()) {
         LazyColumn(
@@ -244,16 +248,14 @@ internal fun ForecastScreen(
                             showOutlook = true
                         }
                         HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
-                        WeatherDetailAction {
-                            openHistory = false
-                            showDetails = true
-                        }
+                        WeatherDetailAction { openDetail = WeatherDetail.CONDITIONS }
                         HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
                         WarningsAction(warnings, onWarnings)
                         HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
-                        WeatherDetailAction(label = R.string.history_title) {
-                            openHistory = true
-                            showDetails = true
+                        WeatherDetailAction(label = R.string.history_title) { openDetail = WeatherDetail.HISTORY }
+                        HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+                        WeatherDetailAction(R.string.home_ask_ai, ImageVector.vectorResource(R.drawable.ic_ai)) {
+                            openDetail = WeatherDetail.ASK_AI
                         }
                     }
                 }
@@ -277,15 +279,15 @@ internal fun ForecastScreen(
             precipitationByStart = precipitationByStart,
         )
     }
-    if (showDetails) {
+    openDetail?.let { detail ->
         WeatherDetailSheet(
             snapshot = snapshot,
             location = location,
             units = units,
             loadHistory = loadHistory,
-            initialHistory = openHistory,
+            detail = detail,
             currentTime = localNow,
-            onDismiss = { showDetails = false },
+            onDismiss = { openDetail = null },
         )
     }
     if (showOutlook) {
@@ -759,7 +761,8 @@ private fun forecastSnowfallLabel(centimetres: Double?, units: WeatherUnitFormat
 private fun dailyNewSnowLabel(day: DailyWeather, units: WeatherUnitFormatter): String? =
     units.positiveSnowfall(day.snowfallSum)?.let { stringResource(R.string.daily_new_snow_amount, it) }
 
-private data class CurrentMetric(val icon: ImageVector, val label: String, val value: String, val note: String)
+private data class CurrentMetric(val icon: ImageVector, val label: String, val value: String, val note: String,
+    val arrowRotation: Float? = null)
 
 @Composable
 internal fun CurrentMetrics(snapshot: WeatherSnapshot, units: WeatherUnitFormatter, localNow: LocalDateTime?) {
@@ -776,7 +779,9 @@ internal fun CurrentMetrics(snapshot: WeatherSnapshot, units: WeatherUnitFormatt
             Icons.Rounded.Air,
             stringResource(R.string.wind),
             units.windSpeed(snapshot.current.windSpeed),
-            stringResource(windDirectionResource(snapshot.current.windDirection)),
+            stringResource(windDirectionResource(snapshot.current.windDirection))
+                .replaceFirstChar { it.uppercase(LocalConfiguration.current.locales[0]) },
+            windArrowRotation(snapshot.current.windDirection),
         ),
         CurrentMetric(Icons.Rounded.Opacity, stringResource(R.string.humidity), "${snapshot.current.humidity} %",
             stringResource(R.string.relative)),
@@ -804,7 +809,12 @@ internal fun CurrentMetrics(snapshot: WeatherSnapshot, units: WeatherUnitFormatt
                                     Text(metric.label, color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 12.sp)
                                 }
                                 Text(metric.value, fontSize = 20.sp, fontWeight = FontWeight.Medium)
-                                Text(metric.note, color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 11.sp)
+                                Row(verticalAlignment = Alignment.CenterVertically) {
+                                    if (metric.arrowRotation != null) Icon(Icons.Rounded.Navigation, contentDescription = null,
+                                        modifier = Modifier.padding(end = 4.dp).size(12.dp).rotate(metric.arrowRotation),
+                                        tint = MaterialTheme.colorScheme.onSurfaceVariant)
+                                    Text(metric.note, color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 11.sp)
+                                }
                             }
                         }
                     }
@@ -1004,12 +1014,13 @@ internal fun DailyRow(
                 fontSize = 11.sp,
                 lineHeight = 16.sp,
             )
-            val rating = confidence ?: ForecastConfidence(ConfidenceLevel.LIMITED, ConfidenceReason.MISSING_MODELS)
+            // The rating arrives moments after the forecast; the empty text keeps its line height until then.
             Box(Modifier.weight(1f), contentAlignment = Alignment.CenterEnd) {
-                val summary = confidenceLowHoursLabel(rating)
-                if (summary != null) ConfidenceRating(rating.level, text = summary,
-                    description = stringResource(R.string.confidence_label, confidenceLowHoursLabel(rating, short = false) ?: summary))
-                else ConfidenceRating(rating.level, text = "")
+                val summary = confidence?.let { confidenceLowHoursLabel(it) }
+                if (confidence == null) Text("", fontSize = 12.sp, lineHeight = 18.sp)
+                else if (summary != null) ConfidenceRating(confidence.level, text = summary,
+                    description = stringResource(R.string.confidence_label, confidenceLowHoursLabel(confidence, short = false) ?: summary))
+                else ConfidenceRating(confidence.level, text = "")
             }
         }
     }
@@ -1254,7 +1265,7 @@ internal fun DayAvailableDetails(day: DailyWeather, units: WeatherUnitFormatter,
         day.snowfallSum?.takeIf { it == 0.0 }?.let { R.string.snowfall to units.snowfall(it) },
         day.rainSum?.takeIf { it.isFinite() && it >= 0.0 }?.let { R.string.rain to units.precipitation(it) },
         day.dominantWindDirection?.let {
-            R.string.dominant_wind to "${stringResource(windDirectionResource(it))} · ${Math.floorMod(it, 360)}°"
+            R.string.dominant_wind to "${stringResource(windDirectionResource(it))} (${Math.floorMod(it, 360)}°)"
         },
         day.shortwaveRadiationSum?.takeIf { it.isFinite() && it >= 0.0 }?.let {
             R.string.shortwave_radiation to String.format(locale, "%.1f MJ/m²", it)

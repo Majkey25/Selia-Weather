@@ -10,9 +10,11 @@
     <string name="native_radar_chmi_measured_step">Observed every 5 min</string>
     <string name="native_radar_chmi_forecast_step">Radar forecast every 10 min</string>
     <string name="native_radar_some_frames_missing">Some forecast frames were unavailable.</string>
-    <string name="native_radar_chmi_observed_note">ČHMÚ radar measurements at five-minute intervals. The image decorations have been removed. Transparent areas outside coverage have no radar data.</string>
-    <string name="native_radar_chmi_nowcast_note">ČHMÚ extrapolates radar echoes for up to one hour, with frames every ten minutes. The image decorations have been removed. Transparent areas outside coverage have no radar data.</string>
-    <string name="native_radar_chmi_aladin_note">Hourly precipitation totals from the ČHMÚ ALADIN model. Each image shows the hour ending at the displayed time. Open ČHMÚ below for the colour scale.</string>
+    <string name="native_radar_chmi_observed_note">ČHMÚ radar measurements at five-minute intervals. The image decorations have been removed. Transparent areas outside coverage have no radar data. Light rain uses brighter blues than the ČHMÚ originals so that it stands out on the map.</string>
+    <string name="native_radar_chmi_nowcast_note">ČHMÚ extrapolates radar echoes for up to one hour, with frames every ten minutes. The image decorations have been removed. Transparent areas outside coverage have no radar data. Light rain uses brighter blues than the ČHMÚ originals so that it stands out on the map.</string>
+    <string name="native_radar_chmi_aladin_note">Hourly precipitation totals from the ČHMÚ ALADIN model. Each image shows the hour ending at the displayed time. Light rain uses brighter blues than the ČHMÚ originals so that it stands out on the map.</string>
     <string name="native_radar_available_hours">Available %1$d h</string>
     <string name="native_radar_chmi_aladin_clouds_note">Hourly cloud cover from the ČHMÚ ALADIN model. The ČHMÚ colour scale uses eighths of the sky.</string>
+    <string name="native_radar_window">Forecast length</string>
+    <string name="native_radar_scale_a11y">Rain intensity scale, from light blue for weak to dark red for extreme</string>
 </resources>

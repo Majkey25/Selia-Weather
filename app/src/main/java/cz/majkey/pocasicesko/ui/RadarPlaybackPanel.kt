@@ -24,6 +24,7 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.wrapContentWidth
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.selection.selectableGroup
@@ -33,13 +34,11 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.ArrowDropDown
 import androidx.compose.material.icons.rounded.Check
-import androidx.compose.material.icons.rounded.Cloud
 import androidx.compose.material.icons.rounded.Info
 import androidx.compose.material.icons.rounded.Pause
 import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material.icons.rounded.Speed
-import androidx.compose.material.icons.rounded.WaterDrop
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
@@ -69,7 +68,9 @@ import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
@@ -92,6 +93,7 @@ import cz.majkey.pocasicesko.R
 import cz.majkey.pocasicesko.data.NativeRadarFrame
 import cz.majkey.pocasicesko.data.NativeRadarMode
 import cz.majkey.pocasicesko.data.NativeRadarSource
+import java.text.DecimalFormatSymbols
 import java.time.Duration
 import java.time.Instant
 import java.time.LocalTime
@@ -123,7 +125,7 @@ internal fun radarSpeedOptions(mode: NativeRadarMode, range: RadarForecastRange,
 }
 
 /**
- * Playback controls for the radar map: transport and time readout, timeline, then one flowing group of options.
+ * Playback controls for the radar map: transport and time readout, color scale, timeline, then one line of options.
  *
  * [frames] is the selected time window and [frameIndex] its selected frame. [shownTime] is the valid time of the
  * source frame on the map. While [smoothed] is true the map shows a display-only blend that starts at that
@@ -153,7 +155,6 @@ internal fun RadarPlaybackPanel(
     onMode: (NativeRadarMode) -> Unit,
     onRange: (RadarForecastRange) -> Unit,
     onSpeed: (Int) -> Unit,
-    onClouds: (Boolean) -> Unit,
     onRetry: () -> Unit,
     onShowKey: () -> Unit,
     modifier: Modifier = Modifier,
@@ -161,6 +162,7 @@ internal fun RadarPlaybackPanel(
     offerNowcast: Boolean = false,
     skippedFrames: Boolean = false,
     visible: Boolean = true,
+    scale: RadarScale? = null,
 ) {
     val colors = MaterialTheme.colorScheme
     val locale = LocalConfiguration.current.locales[0]
@@ -222,37 +224,30 @@ internal fun RadarPlaybackPanel(
                 }
                 IconButton(onClick = onShowKey) { Icon(Icons.Rounded.Info, stringResource(R.string.native_radar_key)) }
             }
+            if (scale != null) RadarScaleBar(scale, Modifier.padding(top = 4.dp, bottom = 2.dp))
             if (frames.size > 1) {
                 RadarTimeline(frames, frameIndex.coerceIn(0, frames.lastIndex), zone, timeFormat, availableHours, onSeek)
             } else if (frames.isEmpty() && (waiting || failed)) RadarTimelinePlaceholder()
-            // Forecast-only choices come first, so the mode and speed line stays put when the mode changes.
             FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                RadarChoiceRow(listOf(NativeRadarMode.OBSERVED, NativeRadarMode.FORECAST), mode, onMode, Modifier.weight(1f)) {
+                    Text(stringResource(if (it == NativeRadarMode.FORECAST) R.string.native_radar_forecast
+                        else R.string.native_radar_observed), style = MaterialTheme.typography.labelLarge,
+                        textAlign = TextAlign.Center, maxLines = 2)
+                }
                 if (forecast) {
                     val ranges = RadarForecastRange.entries.dropLast(1)
-                    RadarChoiceRow(if (offerNowcast) listOf(RadarForecastRange.NOWCAST) + ranges else ranges,
-                        range, onRange, Modifier.weight(1f), fill = true,
-                        description = {
-                            if (it == RadarForecastRange.FULL) stringResource(R.string.native_radar_full_range)
-                            else if (it == RadarForecastRange.NOWCAST) stringResource(R.string.native_radar_chmi_nowcast_a11y)
-                            else stringResource(R.string.native_radar_window_hours_a11y, it.hours)
-                        }) {
-                        // A no-break space keeps "24 h" whole, so a tight line wraps the controls, not the label.
-                        RadarChoiceLabel(if (it == RadarForecastRange.FULL) stringResource(R.string.native_radar_window_max)
-                            else stringResource(R.string.native_radar_duration_hours, it.hours).replace(' ', '\u00A0'))
-                    }
-                    RadarChoiceRow(listOf(false, true), showClouds, onClouds, description = {
-                        stringResource(if (it) R.string.native_radar_clouds else R.string.native_radar_precipitation)
-                    }) {
-                        Icon(if (it) Icons.Rounded.Cloud else Icons.Rounded.WaterDrop, contentDescription = null,
-                            modifier = Modifier.padding(horizontal = 4.dp).size(20.dp))
+                    RadarMenu(stringResource(R.string.native_radar_window), radarRangeLabel(range), null,
+                        if (offerNowcast) listOf(RadarForecastRange.NOWCAST) + ranges else ranges, range, onRange,
+                        Modifier.testTag("radar-window")) {
+                        stringResource(when (it) {
+                            RadarForecastRange.FULL -> R.string.native_radar_full_range
+                            RadarForecastRange.NOWCAST -> R.string.native_radar_chmi_nowcast_a11y
+                            else -> R.string.native_radar_window_hours_a11y
+                        }, it.hours)
                     }
                 }
-                RadarChoiceRow(listOf(NativeRadarMode.OBSERVED, NativeRadarMode.FORECAST), mode, onMode,
-                    Modifier.weight(1f), fill = true) {
-                    RadarChoiceLabel(stringResource(if (it == NativeRadarMode.FORECAST) R.string.native_radar_forecast
-                        else R.string.native_radar_observed))
-                }
-                RadarSpeedMenu(mode, range, speed, onSpeed)
+                RadarMenu(stringResource(R.string.native_radar_speed), radarSpeedLabel(speed), Icons.Rounded.Speed,
+                    radarSpeedOptions(mode, range, speed), speed, onSpeed) { radarSpeedLabel(it) }
             }
         }
     }
@@ -425,15 +420,13 @@ private fun RadarTimelinePlaceholder() {
     }
 }
 
-/** One visible set of exclusive choices. [fill] shares the given width equally between the options. */
+/** One visible set of exclusive choices that share the given width equally. */
 @Composable
 private fun <T> RadarChoiceRow(
     options: List<T>,
     selected: T,
     onSelect: (T) -> Unit,
     modifier: Modifier = Modifier,
-    fill: Boolean = false,
-    description: (@Composable (T) -> String)? = null,
     content: @Composable (T) -> Unit,
 ) {
     val colors = MaterialTheme.colorScheme
@@ -444,15 +437,13 @@ private fun <T> RadarChoiceRow(
     }.selectableGroup()) {
         options.forEach { option ->
             val chosen = option == selected
-            val spoken = description?.invoke(option)
             val container by animateColorAsState(if (chosen) colors.primary else colors.primary.copy(alpha = 0f),
                 label = "radar-choice-container")
             val contentColor by animateColorAsState(if (chosen) colors.onPrimary else colors.onSurface,
                 label = "radar-choice-content")
-            Box((if (fill) Modifier.weight(1f) else Modifier).fillMaxHeight().heightIn(min = RadarControlHeight)
+            Box(Modifier.weight(1f).fillMaxHeight().heightIn(min = RadarControlHeight)
                 .clip(CircleShape)
                 .selectable(selected = chosen, role = Role.RadioButton, onClick = { onSelect(option) })
-                .then(if (spoken == null) Modifier else Modifier.semantics { contentDescription = spoken })
                 .padding(horizontal = 2.dp, vertical = 6.dp)
                 .background(container, CircleShape)
                 .padding(horizontal = 6.dp, vertical = 2.dp),
@@ -463,39 +454,78 @@ private fun <T> RadarChoiceRow(
     }
 }
 
+/** A setting that shows its current [value] and lists the full names of its [options] when opened. */
 @Composable
-private fun RadarChoiceLabel(label: String) {
-    Text(label, style = MaterialTheme.typography.labelLarge, textAlign = TextAlign.Center, maxLines = 2)
-}
-
-@Composable
-private fun RadarSpeedMenu(mode: NativeRadarMode, range: RadarForecastRange, speed: Int, onSpeed: (Int) -> Unit) {
+private fun <T> RadarMenu(
+    label: String,
+    value: String,
+    icon: ImageVector?,
+    options: List<T>,
+    selected: T,
+    onSelect: (T) -> Unit,
+    modifier: Modifier = Modifier,
+    text: @Composable (T) -> String,
+) {
     var expanded by remember { mutableStateOf(false) }
-    val label = stringResource(R.string.native_radar_speed)
-    val value = radarSpeedLabel(speed)
     Box {
         TextButton(onClick = { expanded = true }, contentPadding = PaddingValues(start = 8.dp, end = 2.dp),
-            modifier = Modifier.semantics {
+            modifier = modifier.semantics {
                 contentDescription = label
                 stateDescription = value
             }) {
-            Icon(Icons.Rounded.Speed, contentDescription = null, modifier = Modifier.size(18.dp))
-            Spacer(Modifier.width(4.dp))
+            if (icon != null) {
+                Icon(icon, contentDescription = null, modifier = Modifier.size(18.dp))
+                Spacer(Modifier.width(4.dp))
+            }
             Text(value)
             Icon(Icons.Rounded.ArrowDropDown, contentDescription = null, modifier = Modifier.size(18.dp))
         }
         DropdownMenu(expanded = expanded, onDismissRequest = { expanded = false }) { WithTextScale {
             Text(label, Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
                 style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
-            radarSpeedOptions(mode, range, speed).forEach { option ->
-                DropdownMenuItem(text = { Text(radarSpeedLabel(option)) },
-                    modifier = Modifier.semantics { selected = option == speed },
-                    trailingIcon = if (option == speed) { { Icon(Icons.Rounded.Check, contentDescription = null) } } else null,
-                    onClick = { expanded = false; onSpeed(option) })
+            options.forEach { option ->
+                DropdownMenuItem(text = { Text(text(option)) },
+                    modifier = Modifier.semantics { this.selected = option == selected },
+                    trailingIcon = if (option == selected) { { Icon(Icons.Rounded.Check, contentDescription = null) } } else null,
+                    onClick = { expanded = false; onSelect(option) })
             }
         } }
     }
 }
+
+/** The color of each precipitation step with the amounts at its main boundaries. */
+@Composable
+private fun RadarScaleBar(scale: RadarScale, modifier: Modifier = Modifier) {
+    val description = stringResource(R.string.native_radar_scale_a11y)
+    val color = MaterialTheme.colorScheme.onSurfaceVariant
+    val style = MaterialTheme.typography.labelSmall
+    val decimal = DecimalFormatSymbols.getInstance(LocalConfiguration.current.locales[0]).decimalSeparator
+    Row(modifier.fillMaxWidth().clearAndSetSemantics { contentDescription = description },
+        horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        Column(Modifier.weight(1f)) {
+            Row(Modifier.fillMaxWidth().height(8.dp).clip(CircleShape)) {
+                scale.colors.forEach { Box(Modifier.weight(1f).fillMaxHeight().background(Color(it))) }
+            }
+            Row(Modifier.fillMaxWidth()) {
+                scale.colors.indices.forEach { step ->
+                    Box(Modifier.weight(1f)) {
+                        val label = scale.labels.firstOrNull { it.first == step }?.second
+                        // A label is wider than its step at large text sizes and may run over the unlabelled steps after it.
+                        if (label != null) Text(label.replace('.', decimal), style = style, color = color, softWrap = false,
+                            modifier = Modifier.wrapContentWidth(Alignment.Start, unbounded = true))
+                    }
+                }
+            }
+        }
+        Text(scale.unit, style = style, color = color)
+    }
+}
+
+/** A no-break space keeps "24 h" whole. */
+@Composable
+private fun radarRangeLabel(range: RadarForecastRange): String =
+    if (range == RadarForecastRange.FULL) stringResource(R.string.native_radar_window_max)
+    else stringResource(R.string.native_radar_duration_hours, range.hours).replace(' ', '\u00A0')
 
 @Composable
 private fun radarSpeedLabel(minutesPerSecond: Int): String =

@@ -9,9 +9,11 @@
     <string name="native_radar_chmi_measured_step">Mesure toutes les 5 min</string>
     <string name="native_radar_chmi_forecast_step">Prévision radar toutes les 10 min</string>
     <string name="native_radar_some_frames_missing">Certaines images de prévision étaient indisponibles.</string>
-    <string name="native_radar_chmi_observed_note">Mesures radar du ČHMÚ toutes les cinq minutes. Les légendes et bordures de l’image ont été retirées. En dehors de la zone couverte, les données radar sont absentes.</string>
-    <string name="native_radar_chmi_nowcast_note">Le ČHMÚ extrapole le déplacement des échos radar jusqu’à une heure, avec une image toutes les dix minutes. Les légendes et bordures ont été retirées. En dehors de la zone couverte, les données radar sont absentes.</string>
-    <string name="native_radar_chmi_aladin_note">Cumuls horaires de précipitations du modèle ALADIN du ČHMÚ. Chaque image couvre l’heure qui se termine à l’heure affichée. Le lien du ČHMÚ mène à l’échelle de couleurs.</string>
+    <string name="native_radar_chmi_observed_note">Mesures radar du ČHMÚ toutes les cinq minutes. Les légendes et bordures de l’image ont été retirées. En dehors de la zone couverte, les données radar sont absentes. La pluie faible utilise des bleus plus clairs que l’original du ČHMÚ pour ressortir sur la carte.</string>
+    <string name="native_radar_chmi_nowcast_note">Le ČHMÚ extrapole le déplacement des échos radar jusqu’à une heure, avec une image toutes les dix minutes. Les légendes et bordures ont été retirées. En dehors de la zone couverte, les données radar sont absentes. La pluie faible utilise des bleus plus clairs que l’original du ČHMÚ pour ressortir sur la carte.</string>
+    <string name="native_radar_chmi_aladin_note">Cumuls horaires de précipitations du modèle ALADIN du ČHMÚ. Chaque image couvre l’heure qui se termine à l’heure affichée. La pluie faible utilise des bleus plus clairs que l’original du ČHMÚ pour ressortir sur la carte.</string>
     <string name="native_radar_available_hours">%1$d h disponibles</string>
     <string name="native_radar_chmi_aladin_clouds_note">Nébulosité horaire du modèle ALADIN du ČHMÚ. L’échelle de couleurs du ČHMÚ indique la couverture en huitièmes du ciel.</string>
+    <string name="native_radar_window">Durée de la prévision</string>
+    <string name="native_radar_scale_a11y">Échelle d’intensité de pluie, du bleu clair pour faible au rouge foncé pour extrême</string>
 </resources>

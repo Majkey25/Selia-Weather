@@ -17,6 +17,7 @@ import android.provider.Settings
 import android.widget.Toast
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.compose.BackHandler
+import androidx.activity.compose.ReportDrawnWhen
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.BorderStroke
@@ -82,6 +83,7 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -91,7 +93,6 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
-import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.layout.onSizeChanged
@@ -107,9 +108,9 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.res.stringResource
-import androidx.compose.ui.res.painterResource
 import cz.majkey.pocasicesko.data.CzechLocation
 import cz.majkey.pocasicesko.data.DeviceLocationRepository
+import cz.majkey.pocasicesko.data.ForecastProgress
 import cz.majkey.pocasicesko.data.HistoryArchive
 import cz.majkey.pocasicesko.data.TemperatureOutlookPoint
 import cz.majkey.pocasicesko.data.TemperatureOutlookRange
@@ -135,7 +136,6 @@ import cz.majkey.pocasicesko.notification.WeatherAlerts
 import cz.majkey.pocasicesko.notification.OfficialWarningNotifications
 import cz.majkey.pocasicesko.units.MeasurementSystem
 import cz.majkey.pocasicesko.units.MeasurementUnits
-import cz.majkey.pocasicesko.units.WeatherUnitFormatter
 import cz.majkey.pocasicesko.widget.WeatherWidgetProvider
 import cz.majkey.pocasicesko.widget.WidgetConfigActivity
 import cz.majkey.pocasicesko.R
@@ -154,16 +154,17 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeoutOrNull
 import kotlin.math.ceil
 
 internal enum class Destination {
     WEATHER,
     MAPS,
-    AI,
 }
 
 internal enum class LocationPermissionAction {
@@ -218,22 +219,22 @@ fun WeatherApp(
         withContext(Dispatchers.IO) { WeatherAlertScheduler.sync(context.applicationContext) }
     }
     var navigationJob by remember { mutableStateOf<Job?>(null) }
-    var visitedPages by remember { mutableStateOf(setOf(Destination.WEATHER, destination)) }
+    var radarVisited by remember { mutableStateOf(destination == Destination.MAPS) }
     var radarFullscreen by rememberSaveable { mutableStateOf(false) }
     fun navigateTo(selected: Destination) {
         navigationJob?.cancel()
         navigationJob = navigationScope.launch { pagerState.animateScrollToPage(selected.ordinal) }
     }
-    // A jump between the outer tabs passes the map without opening it.
-    LaunchedEffect(pagerState.targetPage) {
-        visitedPages = visitedPages + Destination.entries[pagerState.targetPage]
+    LaunchedEffect(pagerState) {
+        snapshotFlow { pagerState.targetPage }.first { it == Destination.MAPS.ordinal }
+        radarVisited = true
     }
     LaunchedEffect(destination) {
         focusManager.clearFocus()
         keyboard?.hide()
     }
     BackHandler(enabled = destination != Destination.WEATHER && !radarFullscreen) {
-        navigateTo(Destination.entries[(pagerState.currentPage - 1).coerceAtLeast(0)])
+        navigateTo(Destination.WEATHER)
     }
     BackHandler(enabled = destination == Destination.MAPS && radarFullscreen) {
         radarFullscreen = false
@@ -411,7 +412,7 @@ fun WeatherApp(
     val requestedLocation = location
     val reloadKey = forecastReload.key
     LaunchedEffect(requestedLocation, reloadKey) {
-        val cached = withContext(Dispatchers.IO) { repository.cachedForecast(requestedLocation) }
+        val cached = repository.savedForecast(requestedLocation)
         if (requestedLocation != location || reloadKey != forecastReload.key) return@LaunchedEffect
         val refresh = forecastReload.startLoad(requestedLocation, cached?.updatedAtEpochMillis, System.currentTimeMillis())
         state = cached?.let { WeatherUiState.Content(it, requestedLocation, fromCache = true, refreshing = refresh) }
@@ -419,8 +420,9 @@ fun WeatherApp(
         if (!refresh) return@LaunchedEffect
         var available = cached
         try {
-            val fresh = repository.fetchForecast(requestedLocation, onProgress = if (cached != null) null else { partial ->
-                withContext(Dispatchers.Main) {
+            val fresh = repository.fetchForecast(requestedLocation, onProgress = { partial, stage ->
+                // The saved forecast already blends all models. Replace it only with another full blend.
+                if (cached == null || stage == ForecastProgress.ALL_MODELS) withContext(Dispatchers.Main) {
                     available = partial
                     state = WeatherUiState.Content(partial, requestedLocation, fromCache = false, refreshing = true)
                 }
@@ -435,12 +437,14 @@ fun WeatherApp(
                 else -> forecastLoadFailed
             }
             state = available?.let {
-                WeatherUiState.Content(it, requestedLocation, fromCache = cached != null, refreshing = false, refreshError = message)
+                WeatherUiState.Content(it, requestedLocation, fromCache = it === cached, refreshing = false, refreshError = message)
             } ?: WeatherUiState.Error(message)
         }
     }
 
     LaunchedEffect(requestedLocation, reloadKey, warningsReloadKey, warningsLifecycle) {
+        // Reading the warning feed competes with the first forecast for the processor. Let a saved forecast show first.
+        withTimeoutOrNull(2_000) { snapshotFlow { latestState }.first { it != WeatherUiState.Loading } }
         warningsLifecycle.repeatOnLifecycle(Lifecycle.State.STARTED) {
             while (isActive) {
                 warningsRefreshing = true
@@ -459,7 +463,7 @@ fun WeatherApp(
     }
 
     val content = state as? WeatherUiState.Content
-    val error = state as? WeatherUiState.Error
+    ReportDrawnWhen { state != WeatherUiState.Loading }
     val snapshot = content?.snapshot
     WeatherTheme(config = appearance, kind = snapshot?.current?.let { conditionFor(it.weatherCode, it.isDay).kind },
         isDay = snapshot?.current?.isDay ?: true) {
@@ -488,12 +492,11 @@ fun WeatherApp(
                 HorizontalPager(
                     state = pagerState,
                     modifier = Modifier.fillMaxSize().testTag("main-pages"),
-                    beyondViewportPageCount = 2,
+                    beyondViewportPageCount = 1,
                     userScrollEnabled = !radarFullscreen && pagerState.settledPage != Destination.MAPS.ordinal,
                     key = { Destination.entries[it] },
                 ) { page ->
-                val pageDestination = Destination.entries[page]
-                if (pageDestination in visitedPages) when (pageDestination) {
+                when (Destination.entries[page]) {
                     Destination.WEATHER -> WeatherDestination(
                         state = state,
                         location = location,
@@ -514,7 +517,7 @@ fun WeatherApp(
                         }) else null,
                     )
 
-                    Destination.MAPS -> MapHubScreen(
+                    Destination.MAPS -> if (radarVisited) MapHubScreen(
                         location = location,
                         padding = padding,
                         fullscreen = radarFullscreen,
@@ -524,34 +527,6 @@ fun WeatherApp(
                         onNavigate = ::navigateTo,
                         bottomInsetDp = ceil(navigationHeightDp - padding.calculateBottomPadding().value).toInt().coerceAtLeast(0),
                     )
-
-                    Destination.AI -> if (snapshot != null) {
-                        val locale = LocalConfiguration.current.locales[0]
-                        WeatherDetailSheet(
-                            snapshot = snapshot,
-                            location = location,
-                            units = remember(measurementSystem, locale) { WeatherUnitFormatter(measurementSystem, locale) },
-                            loadHistory = repository::fetchHistory,
-                            initialHistory = true,
-                            currentTime = rememberForecastLocalTime(snapshot.timezone, snapshot.utcOffsetSeconds),
-                            embedded = true,
-                            active = pagerState.settledPage == Destination.AI.ordinal,
-                            padding = padding,
-                            onDismiss = { navigateTo(Destination.MAPS) },
-                        )
-                    } else if (error == null) {
-                        Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                            CircularProgressIndicator(color = MaterialTheme.colorScheme.primary)
-                        }
-                    } else ErrorState(
-                        message = error.message,
-                        padding = padding,
-                        onSearch = { showLocationSearch = true },
-                        onRetry = { forecastReload.request(location) },
-                        onSettings = { showSettings = true },
-                        warnings = null,
-                        onWarnings = { showWarnings = true },
-                    )
                 }
                 }
             }
@@ -560,7 +535,6 @@ fun WeatherApp(
                 modifier = Modifier.align(Alignment.BottomCenter).onSizeChanged {
                     navigationHeightDp = ceil(it.height / density.density).toInt()
                 },
-                onAskAi = { navigateTo(Destination.AI) },
                 onDestination = { selected ->
                     if (destination == Destination.MAPS && selected == Destination.WEATHER) {
                         adsController?.maybeShowInterstitial(entitlement) { navigateTo(selected) }
@@ -811,9 +785,7 @@ internal fun FloatingNavigation(
     destination: Destination,
     modifier: Modifier = Modifier,
     onDestination: (Destination) -> Unit,
-    onAskAi: (() -> Unit)?,
 ) {
-    val askAiLabel = stringResource(R.string.home_ask_ai)
     Box(
         modifier = modifier
             .fillMaxWidth()
@@ -823,7 +795,7 @@ internal fun FloatingNavigation(
     ) {
         Surface(
             modifier = Modifier
-                .widthIn(max = if (LocalDensity.current.fontScale > 1.3f) 340.dp else 300.dp)
+                .widthIn(max = if (LocalDensity.current.fontScale > 1.3f) 340.dp else 280.dp)
                 .fillMaxWidth()
                 .clip(RoundedCornerShape(50))
                 .testTag("main-navigation"),
@@ -840,26 +812,16 @@ internal fun FloatingNavigation(
                     selected = destination == Destination.WEATHER,
                     label = stringResource(R.string.nav_weather),
                     icon = { Icon(Icons.Rounded.WbSunny, contentDescription = null) },
-                    modifier = if (destination == Destination.WEATHER) Modifier.weight(1f) else Modifier.width(48.dp),
+                    modifier = Modifier.weight(1f),
                     onClick = { onDestination(Destination.WEATHER) },
                 )
                 NavigationItem(
                     selected = destination == Destination.MAPS,
                     label = stringResource(R.string.nav_maps),
                     icon = { Icon(Icons.Rounded.Radar, contentDescription = null) },
-                    modifier = if (destination == Destination.MAPS) Modifier.weight(1f) else Modifier.width(48.dp),
+                    modifier = Modifier.weight(1f),
                     onClick = { onDestination(Destination.MAPS) },
                 )
-                if (onAskAi != null) {
-                    NavigationItem(
-                        selected = destination == Destination.AI,
-                        label = askAiLabel,
-                        displayLabel = stringResource(R.string.nav_ai),
-                        icon = { Icon(painterResource(R.drawable.ic_ai), contentDescription = null, modifier = Modifier.size(24.dp)) },
-                        modifier = if (destination == Destination.AI) Modifier.weight(1f) else Modifier.width(48.dp),
-                        onClick = onAskAi,
-                    )
-                }
             }
         }
     }
@@ -871,7 +833,6 @@ private fun NavigationItem(
     label: String,
     icon: @Composable () -> Unit,
     modifier: Modifier = Modifier,
-    displayLabel: String = label,
     onClick: () -> Unit,
 ) {
     Surface(
@@ -885,16 +846,14 @@ private fun NavigationItem(
         shape = RoundedCornerShape(50),
     ) {
         Row(
-            modifier = Modifier.padding(horizontal = if (selected) 12.dp else 0.dp),
+            modifier = Modifier.padding(horizontal = 12.dp),
             horizontalArrangement = Arrangement.Center,
             verticalAlignment = Alignment.CenterVertically,
         ) {
             icon()
-            if (selected) {
-                Spacer(Modifier.width(7.dp))
-                Text(displayLabel, fontWeight = FontWeight.SemiBold, fontSize = 14.sp, lineHeight = 16.sp,
-                    maxLines = 1, overflow = TextOverflow.Ellipsis)
-            }
+            Spacer(Modifier.width(7.dp))
+            Text(label, fontWeight = FontWeight.SemiBold, fontSize = 14.sp, lineHeight = 16.sp,
+                maxLines = 1, overflow = TextOverflow.Ellipsis)
         }
     }
 }

@@ -70,10 +70,7 @@ internal fun MapHubScreen(
                     onDragStart = { distance = 0f },
                     onDragCancel = { distance = 0f },
                     onDragEnd = {
-                        when {
-                            distance <= -swipeThreshold -> navigate(Destination.AI)
-                            distance >= swipeThreshold -> navigate(Destination.WEATHER)
-                        }
+                        if (distance >= swipeThreshold) navigate(Destination.WEATHER)
                     },
                 ) { change, amount -> change.consume(); distance += amount }
             },

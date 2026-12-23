@@ -1,0 +1,6 @@
+# Libraries ship profiles for themselves, but not for this app or for the two below. Without these rules Android
+# interprets the code after every update until its overnight optimization.
+HSPLcz/majkey/pocasicesko/**->**(**)**
+HSPLkotlinx/coroutines/**->**(**)**
+HPLorg/maplibre/android/**->**(**)**
+Lcz/majkey/pocasicesko/**;

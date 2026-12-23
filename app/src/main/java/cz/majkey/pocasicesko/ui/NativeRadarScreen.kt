@@ -61,7 +61,6 @@ import org.maplibre.android.style.layers.Property
 import org.maplibre.android.style.layers.PropertyFactory.*
 import org.maplibre.android.style.layers.RasterLayer
 import org.maplibre.android.style.layers.CircleLayer
-import org.maplibre.android.style.layers.SymbolLayer
 import org.maplibre.android.style.sources.ImageSource
 import org.maplibre.android.style.sources.RasterSource
 import org.maplibre.android.style.sources.TileSet
@@ -94,7 +93,8 @@ internal fun NativeRadarScreen(
     val lifecycle = LocalLifecycleOwner.current.lifecycle
     val lifecycleState by lifecycle.currentStateAsState()
     val visible = active && lifecycleState.isAtLeast(Lifecycle.State.RESUMED)
-    val styleUrl = "https://tiles.openfreemap.org/styles/" + if (LocalWeatherAppearance.current.dark) "dark" else "positron"
+    val dark = LocalWeatherAppearance.current.dark
+    val styleUrl = "https://tiles.openfreemap.org/styles/" + if (dark) "dark" else "positron"
     val zone = remember(timezone) { runCatching { ZoneId.of(timezone ?: "UTC") }.getOrDefault(ZoneId.of("UTC")) }
     var mode by rememberSaveable { mutableStateOf(NativeRadarMode.FORECAST) }
     var range by rememberSaveable { mutableStateOf(RadarForecastRange.SIX_HOURS) }
@@ -167,7 +167,9 @@ internal fun NativeRadarScreen(
     val currentLocation by rememberUpdatedState(location)
     val currentCamera by rememberUpdatedState(camera)
     val topPadding = with(LocalDensity.current) { topInsetDp.dp.roundToPx() }
-    val bottomPadding = controlsHeight + with(LocalDensity.current) { (bottomInsetDp + 28).dp.roundToPx() }
+    // Without the navigation bar, the gap leaves the map attribution readable.
+    val controlsGapDp = bottomInsetDp + if (bottomInsetDp == 0) 28 else 12
+    val bottomPadding = controlsHeight + with(LocalDensity.current) { controlsGapDp.dp.roundToPx() }
     fun loadNewRadarSource() {
         snapshot = null
         loading = true
@@ -199,10 +201,12 @@ internal fun NativeRadarScreen(
             }
             map.setStyle(Style.Builder().fromUri(styleUrl)) { style ->
                 if (!renderer.closed) {
+                    if (dark) style.brightenDarkMap()
+                    renderer.anchorLayer = radarAnchorLayer(style.layers.map { it.id })
                     map.moveCamera(CameraUpdateFactory.newCameraPosition(currentCamera))
                     style.addSource(GeoJsonSource("selected-place", Point.fromLngLat(currentLocation.longitude, currentLocation.latitude)))
                     style.addLayer(CircleLayer("selected-place", "selected-place").withProperties(
-                        circleColor("#286EA6"), circleRadius(5f), circleStrokeColor("#FFFFFF"), circleStrokeWidth(2f)))
+                        circleColor("#17222B"), circleRadius(7f), circleStrokeColor("#FFFFFF"), circleStrokeWidth(3f)))
                     ready = true
                 }
             }
@@ -342,6 +346,15 @@ internal fun NativeRadarScreen(
     val selected = frames.getOrNull(frameIndex)
     val visibleFrame = displayedFrame
     val visibleSource = visibleFrame?.source ?: snapshot?.takeIf { it.mode == mode }?.source
+    // Before the first answer, expect the usual source for the place, so its scale does not resize the panel later.
+    val expectedSource = when {
+        viewportMeasured && mode == NativeRadarMode.FORECAST -> forecastSource
+        !(if (viewportMeasured) czechRadar else location.chmiRadarCandidate()) ->
+            if (mode == NativeRadarMode.OBSERVED) NativeRadarSource.RAINVIEWER else forecastSource
+        mode == NativeRadarMode.OBSERVED -> NativeRadarSource.CHMI_OBSERVED
+        showClouds -> NativeRadarSource.CHMI_ALADIN_CLOUDS
+        else -> NativeRadarSource.CHMI_ALADIN
+    }
     val renderBounds = when {
         selected?.source?.isAladin == true -> chmiRadarCoverage
         selected?.source?.isChmi == true -> chmiRadarImageBounds
@@ -488,7 +501,10 @@ internal fun NativeRadarScreen(
         legend = null; legendFailed = false
         val source = visibleSource ?: return@LaunchedEffect
         if (showDetails && source != NativeRadarSource.RAINVIEWER && !source.isAladin) {
-            try { legend = decodeRadarBitmap(provider.fetchBytes(NativeRadarUrls.legend(source), 4_000_000)) } catch (error: Exception) {
+            try {
+                val image = decodeRadarBitmap(provider.fetchBytes(NativeRadarUrls.legend(source), 4_000_000))
+                legend = withContext(Dispatchers.Default) { image.withRadarColors(source) }
+            } catch (error: Exception) {
                 if (error is kotlinx.coroutines.CancellationException) throw error
                 legendFailed = true
             }
@@ -500,15 +516,30 @@ internal fun NativeRadarScreen(
             view.layoutParams = ViewGroup.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT)
             view.visibility = if (active) android.view.View.VISIBLE else android.view.View.INVISIBLE
         }) }
-        FilledTonalIconButton(onClick = {
-            renderer.map?.let { map ->
-                val cameraPosition = CameraPosition.Builder(map.cameraPosition)
-                    .target(LatLng(location.latitude, location.longitude)).zoom(maxOf(7.0, location.radarHomeZoom())).build()
-                val target = CameraUpdateFactory.newCameraPosition(cameraPosition)
-                if (ValueAnimator.areAnimatorsEnabled()) map.animateCamera(target) else map.moveCamera(target)
+        Column(Modifier.align(Alignment.TopEnd).padding(top = topInsetDp.dp, end = 8.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            val plain = IconButtonDefaults.filledIconButtonColors(MaterialTheme.colorScheme.surface, MaterialTheme.colorScheme.onSurface)
+            FilledIconButton(onClick = {
+                renderer.map?.let { map ->
+                    val cameraPosition = CameraPosition.Builder(map.cameraPosition)
+                        .target(LatLng(location.latitude, location.longitude)).zoom(maxOf(7.0, location.radarHomeZoom())).build()
+                    val target = CameraUpdateFactory.newCameraPosition(cameraPosition)
+                    if (ValueAnimator.areAnimatorsEnabled()) map.animateCamera(target) else map.moveCamera(target)
+                }
+            }, modifier = Modifier.size(48.dp), colors = plain) {
+                Icon(Icons.Rounded.MyLocation, stringResource(R.string.native_radar_recenter))
             }
-        }, modifier = Modifier.align(Alignment.TopEnd).padding(top = (topInsetDp + 12).dp, end = 12.dp).size(48.dp)) {
-            Icon(Icons.Rounded.MyLocation, stringResource(R.string.native_radar_recenter))
+            if (mode == NativeRadarMode.FORECAST) FilledIconToggleButton(checked = showClouds, onCheckedChange = { choice ->
+                showClouds = choice
+                if (choice && range == RadarForecastRange.NOWCAST) range = RadarForecastRange.SIX_HOURS
+                playing = false
+                selectedTime = null
+                loadNewRadarSource()
+            }, modifier = Modifier.size(48.dp), colors = IconButtonDefaults.filledIconToggleButtonColors(
+                containerColor = MaterialTheme.colorScheme.surface, contentColor = MaterialTheme.colorScheme.onSurface,
+                checkedContainerColor = MaterialTheme.colorScheme.primary, checkedContentColor = MaterialTheme.colorScheme.onPrimary)) {
+                Icon(Icons.Rounded.Cloud, stringResource(R.string.native_radar_clouds))
+            }
         }
         RadarPlaybackPanel(
             mode = mode,
@@ -555,27 +586,19 @@ internal fun NativeRadarScreen(
                 speeds = IntArray(defaultSpeeds.size) { speeds.getOrElse(it) { defaultSpeeds[it] } }
                     .also { it[speedIndex] = choice }
             },
-            onClouds = { choice ->
-                if (choice != showClouds) {
-                    showClouds = choice
-                    if (choice && range == RadarForecastRange.NOWCAST) range = RadarForecastRange.SIX_HOURS
-                    playing = false
-                    selectedTime = null
-                    loadNewRadarSource()
-                }
-            },
             onRetry = {
                 failed = false
                 if (!ready) styleAttempt++ else reload++
             },
             onShowKey = { playing = false; showDetails = true },
             modifier = Modifier.align(Alignment.BottomCenter)
-                .padding(start = 12.dp, end = 12.dp, bottom = (bottomInsetDp + 28).dp)
+                .padding(start = 12.dp, end = 12.dp, bottom = controlsGapDp.dp)
                 .widthIn(max = 640.dp).fillMaxWidth()
                 .heightIn(max = (maxHeight - (topInsetDp + bottomInsetDp + 84).dp).coerceAtLeast(120.dp))
                 .onSizeChanged { controlsHeight = it.height },
             smoothed = estimating,
             offerNowcast = czechRadar && !showClouds,
+            scale = radarScale(visibleSource ?: expectedSource),
             skippedFrames = skippedFrames,
             visible = visible,
         )
@@ -633,7 +656,14 @@ private suspend fun decodeRadarBitmap(bytes: ByteArray): Bitmap {
     }
 }
 
-private fun maskChmiRadar(image: Bitmap): Bitmap {
+private fun Bitmap.withRadarColors(source: NativeRadarSource): Bitmap {
+    val pixels = IntArray(width * height)
+    getPixels(pixels, 0, width, 0, 0, width, height)
+    for (index in pixels.indices) pixels[index] = radarDisplayColor(source, pixels[index])
+    return Bitmap.createBitmap(pixels, width, height, Bitmap.Config.ARGB_8888)
+}
+
+private fun maskChmiRadar(image: Bitmap, source: NativeRadarSource): Bitmap {
     val width = CHMI_RADAR_WIDTH
     val height = CHMI_RADAR_HEIGHT
     require(image.width == width && image.height == height)
@@ -643,7 +673,7 @@ private fun maskChmiRadar(image: Bitmap): Bitmap {
     for (y in 0 until height) {
         for (x in 0 until width) {
             val index = y * width + x
-            pixels[index] = chmiRadarDataPixel(x, y, pixels[index])
+            pixels[index] = radarDisplayColor(source, chmiRadarDataPixel(x, y, pixels[index]))
         }
     }
     return Bitmap.createBitmap(pixels, width, height, Bitmap.Config.ARGB_8888)
@@ -791,6 +821,8 @@ private class NativeRadarRenderer(
 ) {
     var map: MapLibreMap? = null
     var closed = false
+    /** The style layer directly above the radar, looked up once because listing the style crosses into native code. */
+    var anchorLayer: String? = null
     private var currentLayers = emptyList<String>()
     private var currentFrame: NativeRadarFrame? = null
     private var currentBounds: NativeRadarBounds? = null
@@ -918,8 +950,7 @@ private class NativeRadarRenderer(
 
     private fun addLayer(style: Style, id: String) {
         val layer = RasterLayer(id, id).withProperties(rasterOpacity(0.001f), rasterFadeDuration(0f))
-        val label = style.layers.firstOrNull { it is SymbolLayer }?.id ?: "selected-place"
-        style.addLayerBelow(layer, label)
+        style.addLayerBelow(layer, anchorLayer ?: "selected-place")
     }
 
     private fun removePendingTile() {
@@ -976,9 +1007,13 @@ private class NativeRadarRenderer(
         }
         val bitmap = when (frame.source) {
             NativeRadarSource.CHMI_OBSERVED, NativeRadarSource.CHMI_NOWCAST ->
-                withContext(Dispatchers.Default) { maskChmiRadar(raw) }
-            NativeRadarSource.CHMI_ALADIN, NativeRadarSource.CHMI_ALADIN_CLOUDS ->
+                withContext(Dispatchers.Default) { maskChmiRadar(raw, frame.source) }
+            NativeRadarSource.CHMI_ALADIN ->
+                withContext(Dispatchers.Default) { clearChmiAladinBorder(raw).withRadarColors(frame.source) }
+            NativeRadarSource.CHMI_ALADIN_CLOUDS ->
                 withContext(Dispatchers.Default) { clearChmiAladinBorder(raw) }
+            NativeRadarSource.GDPS, NativeRadarSource.GDPS_HOURLY ->
+                withContext(Dispatchers.Default) { raw.withRadarColors(frame.source) }
             else -> raw
         }
         coroutineContext.ensureActive()

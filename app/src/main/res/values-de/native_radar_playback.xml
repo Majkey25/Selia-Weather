@@ -9,9 +9,11 @@
     <string name="native_radar_chmi_measured_step">Messung alle 5 Min.</string>
     <string name="native_radar_chmi_forecast_step">Radarvorhersage alle 10 Min.</string>
     <string name="native_radar_some_frames_missing">Einige Vorhersagebilder waren nicht verfügbar.</string>
-    <string name="native_radar_chmi_observed_note">Radarmessungen des ČHMÚ im Fünfminutentakt. Beschriftungen und Rahmen wurden entfernt. Außerhalb der Abdeckung liegen keine Radardaten vor.</string>
-    <string name="native_radar_chmi_nowcast_note">ČHMÚ berechnet die Bewegung der Radarechos bis zu einer Stunde im Voraus, mit Bildern alle zehn Minuten. Beschriftungen und Rahmen wurden entfernt. Außerhalb der Abdeckung liegen keine Radardaten vor.</string>
-    <string name="native_radar_chmi_aladin_note">Stündliche Niederschlagssummen aus dem ALADIN-Modell des ČHMÚ. Jedes Bild zeigt die Stunde bis zur angezeigten Zeit. Die Farbskala steht im ČHMÚ-Link unten.</string>
+    <string name="native_radar_chmi_observed_note">Radarmessungen des ČHMÚ im Fünfminutentakt. Beschriftungen und Rahmen wurden entfernt. Außerhalb der Abdeckung liegen keine Radardaten vor. Schwacher Regen ist heller blau als im Original des ČHMÚ, damit er auf der Karte auffällt.</string>
+    <string name="native_radar_chmi_nowcast_note">ČHMÚ berechnet die Bewegung der Radarechos bis zu einer Stunde im Voraus, mit Bildern alle zehn Minuten. Beschriftungen und Rahmen wurden entfernt. Außerhalb der Abdeckung liegen keine Radardaten vor. Schwacher Regen ist heller blau als im Original des ČHMÚ, damit er auf der Karte auffällt.</string>
+    <string name="native_radar_chmi_aladin_note">Stündliche Niederschlagssummen aus dem ALADIN-Modell des ČHMÚ. Jedes Bild zeigt die Stunde bis zur angezeigten Zeit. Schwacher Regen ist heller blau als im Original des ČHMÚ, damit er auf der Karte auffällt.</string>
     <string name="native_radar_available_hours">%1$d Std. verfügbar</string>
     <string name="native_radar_chmi_aladin_clouds_note">Stündliche Bewölkung aus dem ALADIN-Modell des ČHMÚ. Die Farbskala des ČHMÚ gibt den bedeckten Anteil in Achteln an.</string>
+    <string name="native_radar_window">Vorhersagezeitraum</string>
+    <string name="native_radar_scale_a11y">Skala der Regenstärke, von Hellblau für schwach bis Dunkelrot für extrem</string>
 </resources>

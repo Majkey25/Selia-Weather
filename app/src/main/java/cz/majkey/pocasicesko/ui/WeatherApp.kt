@@ -124,6 +124,7 @@ import cz.majkey.pocasicesko.data.WeatherWarningsRepository
 import cz.majkey.pocasicesko.data.WeatherWarningsResult
 import cz.majkey.pocasicesko.data.conditionFor
 import cz.majkey.pocasicesko.data.shouldRefreshFollowedLocation
+import cz.majkey.pocasicesko.data.withRecentCurrent
 import cz.majkey.pocasicesko.locale.AppLocale
 import cz.majkey.pocasicesko.monetization.AdsController
 import cz.majkey.pocasicesko.monetization.BillingMessage
@@ -212,7 +213,8 @@ fun WeatherApp(
     val pagerState = rememberPagerState { Destination.entries.size }
     val focusManager = LocalFocusManager.current
     val keyboard = LocalSoftwareKeyboardController.current
-    val destination = Destination.entries[pagerState.currentPage]
+    // State saved by a version with more tabs can name a page that no longer exists.
+    val destination = Destination.entries.getOrElse(pagerState.currentPage) { Destination.WEATHER }
     val navigationScope = rememberCoroutineScope()
     val notificationSyncMutex = remember { Mutex() }
     suspend fun syncAlerts() = notificationSyncMutex.withLock {
@@ -423,8 +425,9 @@ fun WeatherApp(
             val fresh = repository.fetchForecast(requestedLocation, onProgress = { partial, stage ->
                 // The saved forecast already blends all models. Replace it only with another full blend.
                 if (cached == null || stage == ForecastProgress.ALL_MODELS) withContext(Dispatchers.Main) {
-                    available = partial
-                    state = WeatherUiState.Content(partial, requestedLocation, fromCache = false, refreshing = true)
+                    val shown = partial.withRecentCurrent(cached)
+                    available = shown
+                    state = WeatherUiState.Content(shown, requestedLocation, fromCache = false, refreshing = true)
                 }
             })
             state = WeatherUiState.Content(fresh, requestedLocation, fromCache = false, refreshing = false)
@@ -850,8 +853,11 @@ private fun NavigationItem(
             horizontalArrangement = Arrangement.Center,
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            icon()
-            Spacer(Modifier.width(7.dp))
+            // Large text needs the whole width for the label.
+            if (LocalDensity.current.fontScale <= 1.3f) {
+                icon()
+                Spacer(Modifier.width(7.dp))
+            }
             Text(label, fontWeight = FontWeight.SemiBold, fontSize = 14.sp, lineHeight = 16.sp,
                 maxLines = 1, overflow = TextOverflow.Ellipsis)
         }

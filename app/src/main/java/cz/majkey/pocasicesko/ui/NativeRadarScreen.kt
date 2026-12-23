@@ -594,7 +594,9 @@ internal fun NativeRadarScreen(
             modifier = Modifier.align(Alignment.BottomCenter)
                 .padding(start = 12.dp, end = 12.dp, bottom = controlsGapDp.dp)
                 .widthIn(max = 640.dp).fillMaxWidth()
-                .heightIn(max = (maxHeight - (topInsetDp + bottomInsetDp + 84).dp).coerceAtLeast(120.dp))
+                // Leave room for the map buttons in the top corner.
+                .heightIn(max = (maxHeight - (topInsetDp + controlsGapDp + if (mode == NativeRadarMode.FORECAST) 112 else 56).dp)
+                    .coerceAtLeast(120.dp))
                 .onSizeChanged { controlsHeight = it.height },
             smoothed = estimating,
             offerNowcast = czechRadar && !showClouds,
@@ -610,6 +612,7 @@ internal fun NativeRadarScreen(
             Text(stringResource(R.string.native_radar_key), style = MaterialTheme.typography.headlineSmall)
             Text(visibleSource?.providerName.orEmpty(), style = MaterialTheme.typography.titleSmall)
             Text(stringResource(radarLayerNote(mode, showClouds, visibleSource)))
+            if (visibleSource?.let(::radarScale) != null) Text(stringResource(R.string.native_radar_light_rain_note))
             if (visibleSource?.isChmi == true) {
                 Row {
                     TextButton(onClick = {

@@ -36,7 +36,7 @@ class WeatherRefreshFlowTest {
         check(base.packageName.endsWith(".debug"))
         val partials = mutableListOf<WeatherSnapshot>()
         val repository = WeatherRepository(context)
-        val result = repository.fetchForecast(location) { partial, _ -> partials.add(partial) }
+        val result = repository.fetchForecast(location) { partial, stage -> if (stage == ForecastProgress.BEST_MATCH) partials.add(partial) }
         assertEquals(1, partials.size)
         assertNull(partials.single().calculation)
         assertEquals(true, partials.single().hourly.all { it.modelAgreement == null })

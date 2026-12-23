@@ -195,6 +195,7 @@ internal fun ForecastScreen(
     var selectedDayIndex by rememberSaveable(location.latitude, location.longitude) { mutableStateOf<Int?>(null) }
     var selectedHourKey by rememberSaveable(location.latitude, location.longitude) { mutableStateOf<String?>(null) }
     var openDetail by rememberSaveable(location.latitude, location.longitude) { mutableStateOf<WeatherDetail?>(null) }
+    val aiQuestion = rememberSaveable(location.latitude, location.longitude) { mutableStateOf("") }
     var showOutlook by rememberSaveable(location.latitude, location.longitude) { mutableStateOf(false) }
     Box(Modifier.fillMaxSize()) {
         LazyColumn(
@@ -287,6 +288,7 @@ internal fun ForecastScreen(
             loadHistory = loadHistory,
             detail = detail,
             currentTime = localNow,
+            question = aiQuestion,
             onDismiss = { openDetail = null },
         )
     }

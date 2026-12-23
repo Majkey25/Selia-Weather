@@ -53,6 +53,7 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.MutableState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.mutableIntStateOf
@@ -128,6 +129,7 @@ internal fun WeatherDetailSheet(
     loadHistory: suspend (CzechLocation) -> HistoryArchive,
     detail: WeatherDetail = WeatherDetail.CONDITIONS,
     currentTime: LocalDateTime? = null,
+    question: MutableState<String> = rememberSaveable(location.latitude, location.longitude) { mutableStateOf("") },
     onDismiss: () -> Unit,
 ) {
     val locale = LocalConfiguration.current.locales[0]
@@ -142,7 +144,7 @@ internal fun WeatherDetailSheet(
     var historyShareError by remember(location) { mutableStateOf(false) }
     var historySharing by remember(location) { mutableStateOf(false) }
     var pendingShare by remember(location) { mutableStateOf<PendingHistoryShare?>(null) }
-    var historyQuestion by rememberSaveable(location.latitude, location.longitude) { mutableStateOf("") }
+    var historyQuestion by question
     var historyPeriod by rememberSaveable(location.latitude, location.longitude) { mutableStateOf(HistoryPeriod.ALL) }
     var customStart by rememberSaveable(location.latitude, location.longitude) { mutableStateOf<Long?>(null) }
     var customEnd by rememberSaveable(location.latitude, location.longitude) { mutableStateOf<Long?>(null) }

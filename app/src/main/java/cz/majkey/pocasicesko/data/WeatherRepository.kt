@@ -654,6 +654,13 @@ internal fun WeatherSnapshot.widgetHours(): WidgetHours {
     )
 }
 
+/** Keeps recently measured current conditions until the stations answer again, so they do not jump to the model and back. */
+internal fun WeatherSnapshot.withRecentCurrent(saved: WeatherSnapshot?): WeatherSnapshot =
+    if (saved == null || updatedAtEpochMillis - saved.updatedAtEpochMillis !in 0..RECENT_CURRENT_MILLIS) this
+    else copy(current = saved.current, calculation = calculation?.copy(currentSkyModelId = saved.calculation?.currentSkyModelId))
+
+private const val RECENT_CURRENT_MILLIS = 60 * 60_000L
+
 /** What an unfinished download can already show: one combined model, then the blend of all of them. */
 enum class ForecastProgress { BEST_MATCH, ALL_MODELS }
 

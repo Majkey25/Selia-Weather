@@ -117,7 +117,7 @@ fun WeatherTheme(
     content: @Composable () -> Unit,
 ) {
     val context = LocalContext.current
-    val settings = (config ?: AppearanceSettings.load(context)).normalized()
+    val settings = if (config != null) remember(config) { config.normalized() } else AppearanceSettings.load(context)
     val systemDark = isSystemInDarkTheme()
     // A new color scheme never equals the previous one and recomposes the whole app, so keep it until an input changes.
     val rendered = remember(context, settings, systemDark, kind, isDay) {

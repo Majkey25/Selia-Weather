@@ -20,7 +20,9 @@ private val LIGHT_RAIN = intArrayOf(0xFF7CC4FF.toInt(), 0xFF4BA3FF.toInt(), 0xFF
 private val CHMI_COLORS = LIGHT_RAIN.toList() + listOf(0xFF00A000, 0xFF00BC00, 0xFF34D800, 0xFF9CDC00, 0xFFE0DC00,
     0xFFFCB000, 0xFFFC8400, 0xFFFC5800, 0xFFFC0000, 0xFFA00000).map { it.toInt() }
 
-private val CHMI_RADAR_SCALE = RadarScale(CHMI_COLORS, listOf(1 to "0.1", 5 to "1", 9 to "10", 13 to "100"))
+// Amounts follow the official legends: scl-dbz-mmh.png for the radar, the map service index for ALADIN and
+// GetLegendGraphic for GDPS. The radar adds a near-white step for its strongest echoes.
+private val CHMI_RADAR_SCALE = RadarScale(CHMI_COLORS + 0xFFFCFCFC.toInt(), listOf(1 to "0.1", 5 to "1", 9 to "10", 13 to "100"))
 private val ALADIN_SCALE = RadarScale(CHMI_COLORS, listOf(0 to "0.1", 3 to "1", 7 to "10", 10 to "30", 12 to "60"))
 private val GDPS_HOURLY_SCALE = RadarScale(listOf(0xFF00008D, 0xFF0000B6, 0xFF0000DE, 0xFF001AF8, 0xFF0060FD, 0xFF00AEFD, 0xFF14E9EA,
     0xFF53FCAA, 0xFFA3FD5A, 0xFFE4EF19, 0xFFFDBA00, 0xFFFD6A00, 0xFFFA2500, 0xFFE40000, 0xFFBD0000, 0xFF940000)
@@ -61,12 +63,11 @@ private fun gdpsRainColor(color: Int): Int {
     val green = color shr 8 and 0xFF
     val blue = color and 0xFF
     if (color ushr 24 == 0 || red > 8 || green >= 128 || blue < 112 || green > 8 && blue < 240) return color
+    // One even fade to the pure blue that follows keeps neighboring steps apart.
     val position = ((blue - 128).coerceAtLeast(0) + green) / 255f
-    val (from, to, share) = if (position < 0.5f) Triple(LIGHT_RAIN[0], LIGHT_RAIN[2], position * 2)
-        else Triple(LIGHT_RAIN[2], 0xFF0080FF.toInt(), (position - 0.5f) * 2)
     fun channel(shift: Int): Int {
-        val start = from shr shift and 0xFF
-        return start + (((to shr shift and 0xFF) - start) * share).toInt()
+        val start = LIGHT_RAIN[0] shr shift and 0xFF
+        return start + (((0xFF0080FF.toInt() shr shift and 0xFF) - start) * position).toInt()
     }
     return (color and 0xFF000000.toInt()) or (channel(16) shl 16) or (channel(8) shl 8) or channel(0)
 }

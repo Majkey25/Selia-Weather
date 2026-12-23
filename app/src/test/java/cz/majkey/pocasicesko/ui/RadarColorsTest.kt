@@ -21,6 +21,8 @@ class RadarColorsTest {
         val forecast = requireNotNull(radarScale(NativeRadarSource.CHMI_ALADIN)).colors
         val observed = requireNotNull(radarScale(NativeRadarSource.CHMI_OBSERVED)).colors
         assertEquals(aladin.size, forecast.size)
+        assertEquals("The radar has one more step for its strongest echoes", radar.size + 1, observed.size)
+        assertEquals(0xFFFCFCFC.toInt(), observed.last())
         assertEquals("Steps must stay distinct", forecast.size, forecast.distinct().size)
         aladin.forEachIndexed { step, color ->
             assertClose(forecast[step], radarDisplayColor(NativeRadarSource.CHMI_ALADIN, color))
@@ -66,7 +68,9 @@ class RadarColorsTest {
         val ramp = listOf(0x8000008D, 0x800000B6, 0x800000DE, 0x80001AF8, 0x800060FD).map { it.toInt() }
         val shown = ramp.map { radarDisplayColor(NativeRadarSource.GDPS_HOURLY, it) }
         assertTrue(shown.all { it ushr 24 == 0x80 })
-        assertTrue(shown.map { it shr 16 and 0xFF }.zipWithNext().all { (weaker, stronger) -> weaker > stronger })
+        assertTrue("Neighboring steps must look different: ${shown.map(Int::toUInt)}", shown.zipWithNext().all { (weaker, stronger) ->
+            (weaker shr 16 and 0xFF) - (stronger shr 16 and 0xFF) >= 15 && (weaker shr 8 and 0xFF) - (stronger shr 8 and 0xFF) >= 8
+        })
     }
 
     @Test

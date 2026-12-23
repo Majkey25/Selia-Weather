@@ -17,6 +17,9 @@ import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.performTouchInput
+import androidx.compose.ui.test.click
+import androidx.compose.ui.test.assertIsOn
 import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.assertTextEquals
 import androidx.compose.ui.test.hasText
@@ -144,7 +147,8 @@ class NativeRadarTest {
         }
         fun shownTime() = compose.onNodeWithTag("radar-frame-time").fetchSemanticsNode()
             .config[SemanticsProperties.Text].joinToString { it.text }
-        compose.onNodeWithContentDescription(context.getString(R.string.native_radar_window_hours_a11y, 24)).performClick()
+        compose.onNodeWithTag("radar-window").performClick()
+        compose.onNodeWithText(context.getString(R.string.native_radar_window_hours_a11y, 24)).performClick()
         val timeline = compose.onNodeWithTag("radar-timeline")
         compose.waitUntil(20_000) {
             val slider = compose.onAllNodesWithTag("radar-timeline").fetchSemanticsNodes().singleOrNull()
@@ -170,7 +174,7 @@ class NativeRadarTest {
             compose.onAllNodesWithTag("radar-retry").fetchSemanticsNodes().isNotEmpty() &&
                 shownTime() == context.getString(R.string.radar_unavailable)
         }
-        compose.onNodeWithContentDescription(context.getString(R.string.native_radar_precipitation)).performClick()
+        compose.onNodeWithContentDescription(context.getString(R.string.native_radar_clouds)).performClick()
         compose.waitUntil(10_000) { shownTime().contains("·") }
         compose.onNodeWithTag("radar-play").assertIsEnabled()
     }
@@ -408,6 +412,9 @@ class NativeRadarTest {
         val start = compose.onNodeWithTag("radar-range-start").fetchSemanticsNode().boundsInRoot
         val end = compose.onNodeWithTag("radar-range-end").fetchSemanticsNode().boundsInRoot
         assertTrue("Timeline endpoints must not overlap: $start / $end", start.width > 0 && end.width > 0 && start.right < end.left)
+        val clouds = compose.onNodeWithContentDescription(compose.activity.getString(R.string.native_radar_clouds))
+        clouds.assertIsDisplayed().performTouchInput { click() }
+        clouds.assertIsOn()
     }
 
     @Test fun accessibilityCanStepBothWaysWithExactlyTwoFrames() {

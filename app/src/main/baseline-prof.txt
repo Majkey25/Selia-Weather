@@ -1,6 +1,10 @@
-# Libraries ship profiles for themselves, but not for this app or for the two below. Without these rules Android
-# interprets the code after every update until its overnight optimization.
+# Android compiles only the listed code when it installs an update and interprets the rest until its overnight
+# optimization. Libraries list just their most common paths. A device trace of a start, a scroll and a tab switch used
+# 590 more methods, so list everything that remains after R8 has removed unused code.
 HSPLcz/majkey/pocasicesko/**->**(**)**
+HSPLkotlin/**->**(**)**
 HSPLkotlinx/coroutines/**->**(**)**
+HSPLandroidx/collection/**->**(**)**
+HPLandroidx/**->**(**)**
 HPLorg/maplibre/android/**->**(**)**
 Lcz/majkey/pocasicesko/**;

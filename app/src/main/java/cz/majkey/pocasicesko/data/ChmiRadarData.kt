@@ -20,6 +20,7 @@ internal const val CHMI_RADAR_LEGEND = "https://opendata.chmi.cz/meteorology/wea
 private const val ALADIN_INDEX = "https://data-provider.chmi.cz/api/map/init/pocasi."
 private const val ALADIN_IMAGES = "https://data-provider.chmi.cz/api/data/forecast/aladin/"
 private const val INDEX_BYTES = 512 * 1024
+private const val RECENT_INDEX_CHARS = 16 * 1024
 private const val IMAGE_BYTES = 256 * 1024
 private const val TAR_BYTES = 2 * 1024 * 1024
 internal const val CHMI_RADAR_WIDTH = 680
@@ -163,8 +164,11 @@ internal fun parseChmiAladinForecast(json: String, now: Instant, source: NativeR
         times.map { NativeRadarFrame(it, run, source) }, chmiRadarCoverage, now)
 }
 
-internal fun chmiObservationTimes(index: String, now: Instant): List<Instant> =
-    chmiIndexTimes(index, observedName).filter { it <= now && it >= now.minusSeconds(2 * 3600) }
+internal fun chmiObservationTimes(index: String, now: Instant): List<Instant> {
+    fun recent(text: String) = chmiIndexTimes(text, observedName).filter { it <= now && it >= now.minusSeconds(2 * 3600) }
+    // The listing holds a week of files in time order. Its end is enough and far quicker to read on a phone.
+    return recent(index.takeLast(RECENT_INDEX_CHARS)).takeIf { it.size >= 2 } ?: recent(index)
+}
 
 private fun chmiIndexTimes(index: String, name: Regex): List<Instant> = href.findAll(index).mapNotNull {
     name.matchEntire(it.groupValues[1])?.groupValues?.get(1)?.let { time ->

@@ -165,7 +165,8 @@ class NativeRadarData internal constructor(
         return try {
             withTimeoutOrNull(fetchTimeoutMillis) {
                 if (mode == NativeRadarMode.OBSERVED && czechObservations && czechCoverage) {
-                    val observations = attempt(2_500) { chmi.observations(now) }
+                    // The file listing alone is 320 kB. A first request over a slow connection needs more than 2.5 seconds.
+                    val observations = attempt(6_000) { chmi.observations(now) }
                     if (observations != null) return@withTimeoutOrNull NativeRadarResult.Success(observations)
                 }
                 if (source == NativeRadarSource.CHMI_NOWCAST) {

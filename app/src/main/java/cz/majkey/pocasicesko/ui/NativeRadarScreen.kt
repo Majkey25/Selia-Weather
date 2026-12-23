@@ -333,7 +333,7 @@ internal fun NativeRadarScreen(
                 }
             }
             loading = false
-            delay(if (czechObservations || snapshot?.source?.isChmi == true) 5 * 60_000L else 60_000L)
+            delay(radarRefreshMillis(czechObservations, snapshot?.source))
         }
     }
     val frames = remember(snapshot, mode, effectiveRange) {
@@ -692,6 +692,13 @@ private fun clearChmiAladinBorder(image: Bitmap): Bitmap = image.copy(Bitmap.Con
     setPixels(empty, 0, width, 0, height - 1, width, 1)
     setPixels(empty, 0, 1, 0, 0, 1, height)
     setPixels(empty, 0, 1, width - 1, 0, 1, height)
+}
+
+/** ČHMÚ publishes every five minutes. A substitute shown in its place is replaced as soon as ČHMÚ answers again. */
+internal fun radarRefreshMillis(czechObservations: Boolean, source: NativeRadarSource?): Long = when {
+    source?.isChmi == true -> 5 * 60_000L
+    czechObservations -> 20_000L
+    else -> 60_000L
 }
 
 private fun CzechLocation.radarHomeZoom(): Double = if (chmiRadarCandidate()) 7.5 else 6.0

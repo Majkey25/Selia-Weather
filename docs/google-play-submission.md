@@ -20,7 +20,7 @@
 - Data is encrypted in transit: Yes.
 - Account creation: No.
 - Approximate location and precise location: collected and shared with Open-Meteo for every forecast request. The request sends the selected forecast coordinates, including default Prague, a search result, a favourite, or current location. The current-location permission is optional. The data supports app functionality and is encrypted in transit. Widgets and enabled notifications can refresh the last selected place in the background without reading a new device location.
-- After the user selects **Load archive**, the selected coordinates are shared with NASA POWER together with a five-year date range. This user-triggered transfer provides app functionality and is encrypted in transit. The response is cached on device for at most 12 coordinates and refreshed at most once per 24 hours.
+- After the user selects **Weather history**, **Ask AI** or **Load archive**, the selected coordinates are shared with NASA POWER together with a five-year date range. This user-triggered transfer provides app functionality and is encrypted in transit. The response is cached on device for at most 12 coordinates and refreshed at most once per 24 hours.
 - In-app search history: place search terms are collected and shared with Open-Meteo for geocoding. This data is optional, used for app functionality, and encrypted in transit.
 - Ephemeral processing: No. The app does not retain this data off-device, but [Open-Meteo states](https://open-meteo.com/en/terms) that free API server logs may contain coordinates and are deleted after 90 days.
 - Users can delete local app data in Android settings or by uninstalling the app.
@@ -32,7 +32,7 @@
 - The app has no separate analytics SDK and does not collect health, contacts, messages, photos, files, audio, or payment-card data.
 - A selected widget image stays on the device. The app retains read access to the Android document URI only while a configured widget uses it.
 - The optional Buy Me a Coffee action opens an external HTTPS page. It grants no app feature, entitlement, or priority.
-- **Ask AI with CSV** confirms the disclosure, then creates a separate local CSV with the selected location name and coordinates, source metadata, and the full available five-year daily archive. The file is shared only with the recipient the user chooses in Android's share sheet. New exports do not overwrite earlier files; the bounded cache keeps at most 12 exports and removes files older than seven days on export.
+- **Choose app** in Ask AI confirms the disclosure, then creates a separate local CSV with the selected location name and coordinates, source metadata, and the full available five-year daily archive. The file is shared only with the recipient the user chooses in Android's share sheet. New exports do not overwrite earlier files; the bounded cache keeps at most 12 exports and removes files older than seven days on export.
 
 ## Monetization
 

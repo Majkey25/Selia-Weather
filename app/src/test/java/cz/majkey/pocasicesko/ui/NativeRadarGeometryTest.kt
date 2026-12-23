@@ -61,11 +61,11 @@ class NativeRadarGeometryTest {
         assertEquals(15.0, parts.sumOf { it.east - it.west }, 0.0001)
     }
 
-    @Test fun aSubstituteForCzechMeasurementsIsReplacedSoon() {
-        assertEquals(300_000L, radarRefreshMillis(true, NativeRadarSource.CHMI_OBSERVED))
-        assertEquals(20_000L, radarRefreshMillis(true, NativeRadarSource.RAINVIEWER))
-        assertEquals(20_000L, radarRefreshMillis(true, null))
-        assertEquals(60_000L, radarRefreshMillis(false, NativeRadarSource.RAINVIEWER))
-        assertEquals(300_000L, radarRefreshMillis(false, NativeRadarSource.CHMI_ALADIN))
+    @Test fun aSubstituteForCzechMeasurementsIsReplacedSoonWithoutRepeatedLargeDownloads() {
+        assertEquals(300_000L, radarRefreshMillis(NativeRadarSource.CHMI_OBSERVED, 0))
+        assertEquals(listOf(20_000L, 60_000L, 300_000L, 300_000L),
+            (1..4).map { radarRefreshMillis(NativeRadarSource.RAINVIEWER, it) })
+        assertEquals("Other sources keep their pace", 60_000L, radarRefreshMillis(NativeRadarSource.RAINVIEWER, 0))
+        assertEquals(60_000L, radarRefreshMillis(null, 0))
     }
 }

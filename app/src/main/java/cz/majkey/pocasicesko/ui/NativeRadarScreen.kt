@@ -304,6 +304,7 @@ internal fun NativeRadarScreen(
     LaunchedEffect(mode, forecastSource, czechObservations, preferHourlyDay, czechFallbackForMax, fallback, outsideRegionalCoverage,
         requestedForecastBounds, viewportMeasured, reload, ready, visible, provider, renderer) {
         if (!visible || !ready || !viewportMeasured) return@LaunchedEffect
+        var substitutes = 0
         while (visible) {
             val bounds = currentForecastBounds
             val coverageViewport = currentCzechViewport?.takeIf {
@@ -333,7 +334,8 @@ internal fun NativeRadarScreen(
                 }
             }
             loading = false
-            delay(radarRefreshMillis(czechObservations, snapshot?.source))
+            substitutes = if (czechObservations && snapshot?.source?.isChmi != true) substitutes + 1 else 0
+            delay(radarRefreshMillis(snapshot?.source, substitutes))
         }
     }
     val frames = remember(snapshot, mode, effectiveRange) {
@@ -694,10 +696,13 @@ private fun clearChmiAladinBorder(image: Bitmap): Bitmap = image.copy(Bitmap.Con
     setPixels(empty, 0, 1, width - 1, 0, 1, height)
 }
 
-/** ČHMÚ publishes every five minutes. A substitute shown in its place is replaced as soon as ČHMÚ answers again. */
-internal fun radarRefreshMillis(czechObservations: Boolean, source: NativeRadarSource?): Long = when {
-    source?.isChmi == true -> 5 * 60_000L
-    czechObservations -> 20_000L
+/**
+ * ČHMÚ publishes every five minutes. After a substitute was shown in its place, ask it again soon, then less often:
+ * each attempt downloads a 320 kB listing. [substitutes] counts the attempts in a row that ended without ČHMÚ.
+ */
+internal fun radarRefreshMillis(source: NativeRadarSource?, substitutes: Int): Long = when {
+    source?.isChmi == true || substitutes > 2 -> 5 * 60_000L
+    substitutes == 1 -> 20_000L
     else -> 60_000L
 }
 

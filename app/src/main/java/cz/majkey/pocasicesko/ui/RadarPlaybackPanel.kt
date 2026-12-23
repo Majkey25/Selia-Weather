@@ -8,6 +8,7 @@ import androidx.compose.animation.fadeOut
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -501,7 +502,8 @@ private fun RadarScaleBar(scale: RadarScale, modifier: Modifier = Modifier) {
     Row(modifier.fillMaxWidth().clearAndSetSemantics { contentDescription = description },
         horizontalArrangement = Arrangement.spacedBy(8.dp)) {
         Column(Modifier.weight(1f)) {
-            Row(Modifier.fillMaxWidth().height(8.dp).clip(CircleShape)) {
+            Row(Modifier.fillMaxWidth().height(8.dp).clip(CircleShape)
+                .border(1.dp, MaterialTheme.colorScheme.outlineVariant, CircleShape)) {
                 scale.colors.forEach { Box(Modifier.weight(1f).fillMaxHeight().background(Color(it))) }
             }
             Row(Modifier.fillMaxWidth()) {

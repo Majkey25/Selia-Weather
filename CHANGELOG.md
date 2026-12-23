@@ -2,7 +2,7 @@
 
 ## [0.7.48] - 2026-12-23
 
-- See rain clearly on the radar. Light rain is now bright blue instead of near-black purple, roads no longer cover it, and a color scale in mm/h sits next to the map. The dark map has lighter land, borders and place names.
+- See rain clearly on the radar. Light rain is now bright blue instead of near-black purple, roads no longer cover it, and ČHMÚ and GDPS maps show a color scale with rain amounts. The dark map has lighter land, borders and place names.
 - Get the ČHMÚ radar measured every five minutes in Czechia more reliably. After one slow answer, the past radar showed a coarser substitute for at least five minutes. The app now waits longer and tries ČHMÚ again after 20 seconds.
 - See more of the map. The radar controls are a quarter lower, the forecast length and playback speed open as short menus, and cloud cover has its own button on the map.
 - Read the wind direction in words, such as "from the west", with an arrow that shows where the wind blows. The arrow in the weather details now points the same way.

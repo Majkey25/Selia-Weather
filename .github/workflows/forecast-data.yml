@@ -130,7 +130,7 @@ jobs:
           done
           test ! -e "$site/app"
           mkdir "$site/app"
-          for asset in index.html style.css app.mjs core.mjs sw.js manifest.webmanifest icon.svg icon.png; do
+          for asset in index.html style.css app.mjs core.mjs radar.mjs sw.js manifest.webmanifest icon.svg icon.png; do
             test -s "web/$asset"
             install -m 0644 "web/$asset" "$site/app/$asset"
             cmp "web/$asset" "$site/app/$asset"

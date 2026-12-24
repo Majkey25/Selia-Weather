@@ -1,6 +1,10 @@
 name: Forecast data
 
 on:
+  push:
+    branches: [main]
+    paths:
+      - 'web/**'
   schedule:
     - cron: "17 */6 * * *"
   workflow_dispatch:
@@ -113,6 +117,25 @@ jobs:
           --previous-artifact "$RUNNER_TEMP/previous-pages/artifact.tar" \
           --published-manifest "$RUNNER_TEMP/published-manifest.json" \
           --source-registry research/static-source-registry.json
+
+      # Add only the installable app; never replace the root legal pages or /data.
+      - name: Stage and verify isolated weather web app
+        shell: bash
+        run: |
+          set -euo pipefail
+          site="$RUNNER_TEMP/pages-site"
+          test -s "$site/data/v1/manifest.json"
+          for legal in index.html play.html cookies.html refunds.html terms.html; do
+            cmp "docs/$legal" "$site/$legal"
+          done
+          test ! -e "$site/app"
+          mkdir "$site/app"
+          for asset in index.html style.css app.mjs core.mjs sw.js manifest.webmanifest icon.svg icon.png; do
+            test -s "web/$asset"
+            install -m 0644 "web/$asset" "$site/app/$asset"
+            cmp "web/$asset" "$site/app/$asset"
+          done
+          node --test web/core.test.mjs
 
       - uses: actions/upload-pages-artifact@fc324d3547104276b827a68afc52ff2a11cc49c9 # v5.0.0
         with:

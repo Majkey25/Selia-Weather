@@ -1,0 +1,24 @@
+{
+  "id": "./",
+  "name": "Selia Weather",
+  "short_name": "Selia Weather",
+  "description": "Místní a světová předpověď, offline přehled a český model ALADIN.",
+  "lang": "cs",
+  "start_url": "./",
+  "scope": "./",
+  "display": "standalone",
+  "theme_color": "#153d48",
+  "background_color": "#edf3f1",
+  "icons": [
+    {
+      "src": "./icon.png",
+      "sizes": "512x512",
+      "type": "image/png"
+    },
+    {
+      "src": "./icon.svg",
+      "sizes": "any",
+      "type": "image/svg+xml"
+    }
+  ]
+}

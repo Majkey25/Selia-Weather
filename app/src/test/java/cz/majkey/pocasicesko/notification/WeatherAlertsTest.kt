@@ -230,10 +230,26 @@ class WeatherAlertsTest {
     }
 
     @Test
+    fun gustsStartOneHourBeforeTheirTimestampButSustainedWindDoesNot() {
+        val settings = WeatherAlertSettings(windEnabled = true, lookAheadHours = 1)
+        val start = hour("2026-09-22T11:00")
+        val end = hour("2026-09-22T12:00")
+        val gust = end.copy(windGusts = 85.0)
+        val expected = Instant.parse("2026-09-22T09:00:00Z").toEpochMilli()
+        val alert = forecastAlerts(settings, snapshot(listOf(start.copy(windSpeed = 70.0), gust)), now).single()
+        assertEquals(expected, alert.validAtEpochMillis)
+        assertEquals(85.0, requireNotNull(alert.value), 0.0)
+        assertEquals(expected, forecastAlerts(settings, snapshot(listOf(start, gust)), now).single().validAtEpochMillis)
+        assertTrue(forecastAlerts(settings, snapshot(listOf(start, end.copy(windSpeed = 85.0))), now).isEmpty())
+        assertTrue(forecastAlerts(settings, snapshot(listOf(start.copy(windGusts = 85.0), end)), now).isEmpty())
+        assertTrue(forecastAlerts(settings, snapshot(listOf(start, start, gust)), now).isEmpty())
+    }
+
+    @Test
     fun independentCategoriesUseRealValuesAndThresholds() {
         val hours = listOf(
-            hour("2026-09-22T11:00").copy(temperature = 32.0, windGusts = 65.0, uvIndex = 8.0),
-            hour("2026-09-22T12:00").copy(temperature = 3.0),
+            hour("2026-09-22T11:00").copy(temperature = 32.0, uvIndex = 8.0),
+            hour("2026-09-22T12:00").copy(temperature = 3.0, windGusts = 65.0),
         )
         val decisions = forecastAlerts(allEnabled, snapshot(hours), now)
         assertEquals(setOf(WeatherAlertCategory.COLD, WeatherAlertCategory.DROP, WeatherAlertCategory.HEAT,

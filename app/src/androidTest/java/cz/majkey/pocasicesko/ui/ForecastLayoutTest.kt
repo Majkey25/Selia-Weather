@@ -526,6 +526,31 @@ class ForecastLayoutTest {
     }
 
     @Test
+    fun switchingHourlyViewsPreservesTheIntervalAndOpensTheSameHour() {
+        val forecast = snapshot(listOf(hour(10).copy(windGusts = 95.0),
+            hour(11).copy(precipitation = 2.4, precipitationProbability = null, windGusts = 42.0)))
+        var selected: String? = null
+        compose.setContent {
+            WeatherTheme {
+                Box(Modifier.width(320.dp)) {
+                    HourlyGraphPanel(forecast, units, LocalDateTime.parse("2026-09-12T10:45")) { selected = it }
+                }
+            }
+        }
+        val current = compose.onNodeWithContentDescription(context.getString(R.string.now), substring = true)
+        compose.onNodeWithText(context.getString(R.string.precipitation)).performClick()
+        current.assertIsDisplayed().performClick()
+        assertEquals(hour(10).time, selected)
+        compose.onNodeWithText(context.getString(R.string.wind)).performClick()
+        val speech = current.fetchSemanticsNode().config[SemanticsProperties.ContentDescription].joinToString()
+        assertTrue(speech.contains("42 km/h"))
+        assertFalse(speech.contains("95 km/h"))
+        compose.onNodeWithText(context.getString(R.string.hourly_overview)).performClick()
+        compose.onNodeWithContentDescription(", 11:00,", substring = true).performClick()
+        assertEquals(hour(11).time, selected)
+    }
+
+    @Test
     fun tappingCurrentHourKeepsForwardPrecipitationIntervalAndFeelsLike() {
         val forecast = snapshot(listOf(hour(10).copy(precipitation = 99.0, snowfall = 9.9),
             hour(11).copy(precipitation = 2.4, precipitationProbability = 80, snowfall = 0.7)))

@@ -99,6 +99,20 @@ class HourlyDetailsTest {
     }
 
     @Test
+    fun gustsUseTheSameUnambiguousForwardIntervalAsPrecipitation() {
+        val start = hour(18.0, null).copy(time = "2026-09-12T23:00", windGusts = 6.0,
+            weatherCode = 0, precipitation = 0.0, precipitationProbability = 0)
+        val end = start.copy(time = "2026-09-13T00:00", windGusts = 72.0)
+        val interval = hourlyPrecipitationByStart(listOf(start, end))[start.time]
+        assertEquals(HourlyHighlight.WIND, hourlyHighlight(start, interval))
+        assertTrue(summary(start, interval).contains("Gusts may reach 72 km/h."))
+        assertTrue(HourMetricKind.WIND_GUSTS in availableHourMetricKinds(start, interval))
+        assertFalse(HourMetricKind.WIND_GUSTS in availableHourMetricKinds(end, null))
+        assertFalse(summary(end, null).contains("72 km/h"))
+        assertFalse(hourlyHighlight(end, start) == HourlyHighlight.WIND)
+    }
+
+    @Test
     fun nextWindowSkipsUnconfirmedAmountsAndStopsBeforeAChangeOfTypeOrMissingHour() {
         val now = LocalDateTime.parse("2026-12-21T21:40")
         val hours = listOf(0, 1, 2, 3, 4, 5, 7).map { offset ->
@@ -398,7 +412,7 @@ class HourlyDetailsTest {
         assertEquals("Clear. Air temperature 20°.", summary(dry))
         assertEquals("Clear. Feels like 18°.", summary(dry.copy(apparentTemperature = 18.0)))
         assertEquals("Clear. Air temperature 20°. Precipitation data is unavailable for this interval.", summary(dry, null))
-        assertTrue(summary(dry.copy(windGusts = 70.0), null).contains("Gusts may reach 70 km/h."))
+        assertFalse(summary(dry.copy(windGusts = 70.0), null).contains("Gusts may reach 70 km/h."))
         assertTrue(summary(dry.copy(uvIndex = 7.0)).startsWith("UV index 7.0."))
         assertTrue(summary(dry.copy(apparentTemperature = -2.0)).startsWith("Feels like -2°"))
         assertTrue(summary(dry.copy(visibilityMeters = 500.0)).contains("0.5 km"))

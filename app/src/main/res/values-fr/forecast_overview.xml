@@ -1,4 +1,5 @@
 <resources>
     <string name="forecast_expand">Afficher les %1$d jours</string>
     <string name="forecast_collapse">Afficher moins de jours</string>
+    <string name="hourly_overview">Aperçu</string>
 </resources>

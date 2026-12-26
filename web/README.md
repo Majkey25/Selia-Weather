@@ -5,7 +5,13 @@ The [Czech web app](https://majkey25.github.io/Selia-Weather/app/start.html) run
 cd web
 python3 -m http.server 8000 --bind 127.0.0.1
 # open http://localhost:8000/
-node --test core.test.mjs
+node --test core.test.mjs radar.test.mjs
+```
+
+The repository contains the compiled `radar.wasm`, and Pages publishes that file without a compiler. After changing the code in `blood`, rebuild the file from the repository root and commit it. Use Blood 0.0.23 with Clang and wasm-ld from NDK 28.2.13676358, selected through `BLOOD_CC` and `BLOOD_WASM_LD`. Android CI rebuilds the file and fails if the bytes differ.
+
+```sh
+bash tools/build-radar-web.sh
 ```
 
 Search worldwide, manually permit device geolocation, save up to 20 favourites, view model-derived current conditions, 24-hour and daily forecasts. Best Match spans seven days. Known Czech cities can switch to ČHMÚ ALADIN CZ 1 km (two-day view); provider failure falls back to explicitly labeled Best Match. Search for the city to enable Czech routing: GPS alone is not treated as proof of country. Times use the selected location's timezone. A missing measurement is not displayed as zero. Precipitation in daily rows is the provider's daily total. No station-observed point readings, global map navigation, long-range ensembles, widgets, alarms or emergency warnings in this edition.
@@ -17,6 +23,9 @@ Search worldwide, manually permit device geolocation, save up to 20 favourites, 
 **Release check:** Test search, model fallback and timezone display on iPhone, refresh while offline and verify no new dates/values are invented. Check that a first visit has no external data requests and that a saved city file can be opened offline. Check the [Pages limits](https://docs.github.com/en/pages/getting-started-with-github-pages/github-pages-limits) and the free API quota before expanding distribution. The site serves static assets. It does not proxy forecast traffic or run a scheduled job for each user.
 
 ## Web map and hourly detail
+
+During playback, a local Web Worker can estimate motion between consecutive hourly GDPS frames from the same model run. The app marks this visual transition as **Odhad pohybu**. It does not generate rainfall totals, extend the forecast, alter exported data or interpolate observations. Selecting an hour always displays the original image. Reduced motion, missing browser features, unavailable pixel access, a slow calculation or an unreliable match keep the source images. The worker loads [Blood](https://github.com/anomalyco/blood/releases/tag/v0.0.23) code compiled to WebAssembly on the same origin. The public release includes [runtime notices](../app/src/main/assets/licenses/BLOOD-MIT.txt).
+
 The opt-in map is fixed to Czechia and nearby Central Europe. Its **Měření** layer shows real [ČHMÚ PseudoCAPPI 2 km radar PNGs](https://opendata.chmi.cz/meteorology/weather/radar/composite/pseudocappi2km/png/), not ground rain totals. The index does not advertise CORS. Instead, the app tests recent documented five-minute image URLs, displays only images that load with the specified dimensions, and rejects latest observations older than 20 minutes. The hour replay is lazy and failed frames never silently reuse another time. Grey may mean no coverage. Source: ČHMÚ, [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/); raster cropped to its geographic data region and displayed with opacity.
 The **Model GDPS** layer is NOT an observation. It reads the layer-specific WMS capabilities, bounds the timeline to the next 24 hours and requests each available one-hour precipitation accumulation with its advertised model run and valid time. Data source: Environment and Climate Change Canada. Contains information licenced under the [Data Server End-use Licence of Environment and Climate Change Canada](https://eccc-msc.github.io/open-data/licence/readme_en/). [GDPS GeoMet information](https://eccc-msc.github.io/open-data/msc-data/nwp_gdps/readme_gdps-geomet_en/). Fixed map extent; countries based on [Natural Earth 1:50m Admin 0](https://www.naturalearthdata.com/about/terms-of-use/) public-domain boundaries (projected, clipped and simplified); markers are approximate. The providers receive asset requests when the map is opened, but do not receive device coordinates. The worker intentionally never caches third-party radar requests and the map is unavailable offline.
 Hourly charts and expanded days show local forecast time, wind and precipitation. Rain totals, probability and peak gusts use the following interval endpoint. For example, hour t is paired with the end-labelled accumulation at t+1 h only when timestamps are consecutive. Missing amounts remain unknown. The web is not an official warning service.

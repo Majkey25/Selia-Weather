@@ -26,6 +26,17 @@ jobs:
 
       - uses: gradle/actions/wrapper-validation@8da46b539cd8fe6ab27ca75128919a18d757604c # v6.4.1
 
+      - name: Install Blood and the Android NDK
+        run: bash tools/setup-blood.sh
+
+      - name: Test the shared radar kernel and web playback
+        run: |
+          (cd blood && blood test --engine vm)
+          llvm="$ANDROID_HOME/ndk/28.2.13676358/toolchains/llvm/prebuilt/linux-x86_64/bin"
+          BLOOD_CC="$llvm/clang" BLOOD_WASM_LD="$llvm/wasm-ld" bash tools/build-radar-web.sh
+          # Pages publishes the committed module, so it must match the shared source.
+          git show HEAD:web/radar.wasm | cmp - web/radar.wasm
+
       - uses: gradle/actions/setup-gradle@8da46b539cd8fe6ab27ca75128919a18d757604c # v6.4.1
 
       - name: Test, lint, and build Google Play bundle

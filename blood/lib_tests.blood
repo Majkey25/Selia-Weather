@@ -1,0 +1,73 @@
+namespace radar
+
+test "coordinate rounding matches Kotlin ties towards positive infinity" {
+    assert nearest(-1.5) == -1
+    assert nearest(-1.5001) == -2
+    assert nearest(1.5) == 2
+    assert nearest(0.49999997) == 0
+}
+
+test "a zero length slice and a malformed field are refused" {
+    let a: Vec<u32> = []
+    let b: Vec<u32> = [0]
+    let x = Vec.filled<f32>(1, 0.0)
+    let y = Vec.filled<f32>(1, 0.0)
+    assert estimate(a, b, mut x, mut y, 1, 1) == 0
+    assert estimate(b, b, mut x, mut y, 1, 1) == 2
+    let out = Vec.filled<u32>(1, 0)
+    x[0] = 1025.0
+    assert render(b, b, x, y, mut out, 1, 1, 1, 1, 0.5) == 0
+}
+
+test "the transparent tile shortcut includes pixels reached by displacement" {
+    let s = Shape { width: 48, height: 16 }
+    let grid = shrink(s, BLOCK)
+    let a = Vec.filled<u32>(area(s), 0)
+    let b = Vec.filled<u32>(area(s), 0)
+    a[0] = 0xff0000ff
+    b[32] = 0xff0000ff
+    let v = Vec.filled<Point>(area(grid), Point { x: 32.0 })
+    let mask = clear_tiles(a, b, s, grid, v, 0.5)
+    assert !mask[1]
+}
+
+test "a translated pixel appears only at its midpoint" (seed: u64) {
+    let random = std.tape.fresh(seed)
+    let s = Shape { width: random.uint_span(1, 49), height: random.uint_span(1, 49) }
+    // Even coordinates make the midpoint exact, including across partial tiles.
+    let x0 = 2 * random.pick((s.width + 1) / 2)
+    let y0 = 2 * random.pick((s.height + 1) / 2)
+    let x1 = 2 * random.pick((s.width + 1) / 2)
+    let y1 = 2 * random.pick((s.height + 1) / 2)
+    let colour = random.uint_span(0x01000000, 0xffffffff).to_u32()
+    let a = Vec.filled<u32>(area(s), 0)
+    let b = Vec.filled<u32>(area(s), 0)
+    a[y0 * s.width + x0] = colour
+    b[y1 * s.width + x1] = colour
+    let n = area(shrink(s, BLOCK))
+    let dx = Vec.filled<f32>(n, x1.to_f32() - x0.to_f32())
+    let dy = Vec.filled<f32>(n, y1.to_f32() - y0.to_f32())
+    let out = Vec.filled<u32>(area(s), 1)
+    let w = s.width.to_u32()
+    let h = s.height.to_u32()
+    assert render(a, b, dx, dy, mut out, w, h, w, h, 0.5) == 1
+    let midpoint = ((y0 + y1) / 2) * s.width + (x0 + x1) / 2
+    for i in 0..area(s) {
+        assert out[i] == if i == midpoint { colour } else { 0 }
+    }
+}
+
+test "invalid dimensions are refused even with matching slice lengths" {
+    for edge in [0u32, 641u32] {
+        let pixels = Vec.filled<u32>(edge.to_u64(), 0)
+        let out = Vec.filled<u32>(edge.to_u64(), 1)
+        let n = (edge.to_u64() + BLOCK - 1) / BLOCK
+        let x = Vec.filled<f32>(n, 0.0)
+        let y = Vec.filled<f32>(n, 0.0)
+        assert estimate(pixels, pixels, mut x, mut y, edge, 1) == 0
+        assert estimate(pixels, pixels, mut x, mut y, 1, edge) == 0
+        assert render(pixels, pixels, x, y, mut out, edge, 1, edge, 1, 0.5) == 0
+        assert render(pixels, pixels, x, y, mut out, 1, edge, 1, edge, 0.5) == 0
+        for value in out { assert value == 1 }
+    }
+}

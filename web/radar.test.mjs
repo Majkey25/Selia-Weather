@@ -1,0 +1,330 @@
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import { createHash } from "node:crypto";
+import { readFile } from "node:fs/promises";
+import { createRequire } from "node:module";
+import { runInNewContext } from "node:vm";
+import { setImmediate as flush } from "node:timers/promises";
+import { adjacentForecast } from "./radar-animation.mjs";
+import { setupRadar } from "./radar.mjs";
+
+const { createKernel } = createRequire(import.meta.url)("./radar-worker.js");
+const binary = await readFile(new URL("./radar.wasm", import.meta.url));
+const module = new WebAssembly.Module(binary);
+
+// Keep the real playback and transition controllers. Supply delayed image events
+// and a controllable worker instead of waiting for a network or a frame timer.
+async function playback(t, reduced = false) {
+  const elements = new Map(), frames = [], motion = Object.assign(new EventTarget(), { matches: reduced });
+  let worker;
+  class Element {
+    setAttribute(name, value) { this[name] = value; }
+    removeAttribute(name) { if (name === "crossorigin") this.crossOrigin = null; }
+    replaceChildren(first) { this.firstElementChild = first; }
+    append() {}
+    getContext() {
+      return { clearRect() {}, drawImage() {}, putImageData() {},
+        getImageData: () => ({ data: new Uint8ClampedArray(4 * 320 * 202) }) };
+    }
+  }
+  const get = id => {
+    if (!elements.has(id)) elements.set(id, new Element());
+    return elements.get(id);
+  };
+  const hour = 3600000, run = Math.floor(Date.now() / hour) * hour;
+  const iso = i => new Date(run + i * hour).toISOString();
+  const children = [
+    { localName: "Name", textContent: "GDPS_15km_Precip-Accum1h" },
+    { localName: "Dimension", getAttribute: key => key === "name" ? "reference_time" : iso(0) },
+    { localName: "Dimension", getAttribute: () => "time", textContent: [2, 3, 4].map(iso).join(",") },
+  ];
+  const globals = {
+    document: { getElementById: get, createElement: () => new Element(), addEventListener() {} },
+    navigator: { onLine: true }, addEventListener() {}, setInterval() {}, matchMedia: () => motion,
+    fetch: async () => ({ ok: true, text: async () => "" }),
+    DOMParser: class {
+      parseFromString() { return { querySelector: () => null, getElementsByTagNameNS: () => [{ children }] }; }
+    },
+    Image: class extends Element {
+      naturalWidth = 598;
+      naturalHeight = 378;
+      set src(url) {
+        this.url = url;
+        if (url.includes("GetMap")) frames.push(this);
+        else queueMicrotask(() => this.onload?.());
+      }
+    },
+    ImageData: class {},
+    Worker: class {
+      constructor() { worker = this; }
+      postMessage() {}
+      terminate() { worker = null; }
+    },
+  };
+  for (const [key, value] of Object.entries(globals)) {
+    const saved = Object.getOwnPropertyDescriptor(globalThis, key);
+    Object.defineProperty(globalThis, key, { configurable: true, value });
+    t.after(() => saved ? Object.defineProperty(globalThis, key, saved) : delete globalThis[key]);
+  }
+  setupRadar(null);
+  get("radar-open").onclick();
+  get("predicted").onclick();
+  await flush();
+  frames[0].onload();
+  await flush();
+  const play = get("radar-play"), slider = get("radar-time");
+  const snapshot = () => [get("radar-image").firstElementChild, get("radar-status").textContent,
+    get("radar-info").textContent, slider.value, slider["aria-valuetext"]];
+  const initial = snapshot();
+  assert.equal(initial[0], frames[0]);
+  assert.match(initial[1], /^Předpověď/);
+  return { frames, play, slider, reload: get("radar-reload"), snapshot, initial, worker: () => worker };
+}
+
+for (const event of ["load", "error"]) {
+  test(`pausing a delayed GDPS frame ignores a late ${event}`, async t => {
+    const { frames, play, snapshot, initial } = await playback(t);
+    play.onclick();
+    const delayed = frames[1];
+    const notify = event === "load" ? delayed.onload : delayed.onerror;
+    play.onclick();
+    notify(); // Simulate an event already queued when the handlers were detached.
+    if (event === "error") delayed.onerror?.();
+    await flush();
+    assert.equal(frames.length, 2); // No CORS retry after cancellation.
+    assert.deepEqual(snapshot(), initial);
+    assert.equal(play["aria-pressed"], "false");
+  });
+}
+
+test("a failed GDPS frame announces the selected hour and lets the user return to the last good image", async t => {
+  const { frames, play, slider, snapshot, initial } = await playback(t);
+  play.onclick();
+  frames[1].onerror(); // Retry without CORS.
+  frames[1].onerror();
+  await flush();
+  const [image, status, , value, label] = snapshot();
+  assert.equal(image, undefined);
+  assert.equal(play["aria-pressed"], "false");
+  assert.equal(value, "1");
+  assert.notEqual(label, initial[4]);
+  assert.ok(status.includes(label));
+  const failed = snapshot();
+  play.onclick();
+  const delayed = frames.at(-1), queuedLoad = delayed.onload;
+  play.onclick();
+  queuedLoad();
+  await flush();
+  assert.equal(delayed.onload, null);
+  assert.equal(delayed.onerror, null);
+  assert.deepEqual(snapshot(), failed);
+  slider.value = "0";
+  slider.oninput();
+  assert.equal(slider["aria-valuetext"], initial[4]);
+  const restored = frames.at(-1);
+  assert.equal(restored.url, frames[0].url);
+  restored.onload();
+  await flush();
+  assert.equal(snapshot()[0], restored);
+  assert.deepEqual(snapshot().slice(1), initial.slice(1));
+});
+
+test("manual selection keeps playback disabled until the latest hour settles", async t => {
+  const { frames, play, slider, snapshot } = await playback(t);
+  slider.value = "1";
+  slider.oninput();
+  assert.equal(play.disabled, true);
+  assert.equal(slider.disabled, false);
+  slider.value = "2";
+  slider.oninput();
+  frames[1].onload();
+  await flush();
+  assert.equal(play.disabled, true);
+  frames[2].onload();
+  await flush();
+  assert.equal(snapshot()[0], frames[2]);
+  assert.equal(play.disabled, false);
+  slider.value = "0";
+  slider.oninput();
+  frames[3].onerror();
+  frames[3].onerror();
+  await flush();
+  assert.equal(play.disabled, false);
+  assert.equal(slider.value, "0");
+});
+
+test("restarting GDPS playback ignores the old request and pausing an estimate restores its source", async t => {
+  const { frames, play, snapshot, initial, worker } = await playback(t);
+  play.onclick();
+  const old = frames[1], queuedLoad = old.onload;
+  play.onclick();
+  play.onclick();
+  assert.equal(frames[2].url, old.url);
+  queuedLoad();
+  await flush();
+  assert.deepEqual(snapshot(), initial);
+  assert.equal(play["aria-pressed"], "true");
+  frames[2].onload();
+  await flush();
+  worker().onmessage({ data: new Uint8ClampedArray(4 * 320 * 202) });
+  assert.match(snapshot()[1], /^Odhad pohybu/);
+  play.onclick();
+  await flush();
+  assert.deepEqual(snapshot(), initial);
+  assert.equal(worker(), null);
+  play.onclick();
+  frames[3].onload();
+  await flush();
+  worker().onmessage({ data: null }); // No match. Resume with the exact next original.
+  await flush();
+  play.onclick();
+  assert.equal(snapshot()[0], frames[3]);
+  assert.equal(snapshot()[3], "1");
+});
+
+test("pause restores a reduced-motion source without overriding a later manual selection", async t => {
+  const { frames, play, slider, snapshot, initial } = await playback(t, true);
+  play.onclick();
+  frames[1].onload();
+  play.onclick(); // The load resolved, but its continuation has not yet run.
+  await flush();
+  assert.deepEqual(snapshot(), initial);
+  play.onclick();
+  slider.value = "2";
+  slider.oninput();
+  frames[2].onload?.();
+  frames[3].onload();
+  await flush();
+  assert.equal(snapshot()[0], frames[3]);
+  assert.equal(slider.value, "2");
+});
+
+test("reloading GDPS restores estimates after a temporary CORS failure", async t => {
+  const { frames, play, slider, reload, snapshot, initial, worker } = await playback(t);
+  play.onclick();
+  assert.equal(frames[1].crossOrigin, "anonymous");
+  frames[1].onerror(); // The retry without CORS succeeds, so canvas access is off.
+  frames[1].onload();
+  await flush();
+  play.onclick();
+  assert.equal(snapshot()[0], frames[1]);
+  assert.equal(snapshot()[3], "1");
+  slider.value = "2";
+  slider.oninput();
+  assert.notEqual(frames.at(-1).crossOrigin, "anonymous"); // Do not repeat a failing CORS request per frame.
+  frames.at(-1).onload();
+  await flush();
+
+  reload.onclick();
+  await flush();
+  const first = frames.at(-1);
+  assert.equal(first.crossOrigin, "anonymous");
+  first.onload();
+  await flush();
+  assert.equal(snapshot()[0], first);
+  assert.deepEqual(snapshot().slice(1), initial.slice(1));
+  assert.equal(play["aria-pressed"], "false");
+  play.onclick();
+  frames.at(-1).onload();
+  await flush();
+  worker().onmessage({ data: new Uint8ClampedArray(4 * 320 * 202) });
+  assert.match(snapshot()[1], /^Odhad pohybu/);
+  play.onclick();
+  await flush();
+  assert.equal(snapshot()[0], first);
+  assert.deepEqual(snapshot().slice(1), initial.slice(1));
+});
+
+function engine(w, h) {
+  return createKernel(new WebAssembly.Instance(module).exports, w, h);
+}
+
+function cell(w, h, cx, cy, radius = 12) {
+  const data = new Uint8ClampedArray(4 * w * h);
+  for (let y = 0; y < h; y++) {
+    for (let x = 0; x < w; x++) {
+      const d = Math.hypot(x - cx, y - cy);
+      if (d > radius) continue;
+      data.set([21, 100, Math.trunc(200 - d), 255], 4 * (y * w + x));
+    }
+  }
+  return data;
+}
+
+test("only consecutive forward GDPS frames support motion", () => {
+  const hour = 3600000, first = Date.UTC(2026, 11, 26, 18);
+  assert.equal(adjacentForecast("model", first, first + hour, false), true);
+  assert.equal(adjacentForecast("model", first, first + hour, true), false);
+  assert.equal(adjacentForecast("obs", first, first + hour, false), false);
+  for (const gap of [-hour, 0, 300000, 2 * hour]) {
+    assert.equal(adjacentForecast("model", first, first + gap, false), false);
+  }
+  assert.equal(adjacentForecast("model", 0, hour, false), false);
+});
+
+test("shared Wasm kernel keeps the endpoints and moves a cell without duplicates", () => {
+  assert.deepEqual(WebAssembly.Module.imports(module), []);
+  const w = 320, h = 202, kernel = engine(w, h);
+  const a = cell(w, h, 60, 96), b = cell(w, h, 120, 96);
+  assert.equal(kernel.render(.5), null);
+  assert.equal(kernel.match(a, b), true);
+  assert.deepEqual(kernel.render(0), a);
+  assert.deepEqual(kernel.render(1), b);
+  for (const t of [.25, .5, .75]) {
+    const data = kernel.render(t);
+    const alpha = x => data[(96 * w + x) * 4 + 3];
+    assert.equal(alpha(60 + 60 * t), 255);
+    assert.equal(alpha(60), 0);
+    assert.equal(alpha(120), 0);
+  }
+  assert.equal(kernel.render(NaN), null);
+  assert.equal(kernel.render(-.1), null);
+});
+
+test("a missing or unreliable pair never reuses a previous estimate", () => {
+  const w = 128, h = 96, kernel = engine(w, h);
+  const a = cell(w, h, 40, 48), b = cell(w, h, 72, 48);
+  for (const first of [b, new Uint8ClampedArray(b.length), a.subarray(4), null]) {
+    assert.equal(kernel.match(a, b), true);
+    assert.equal(kernel.match(first, b), false);
+    assert.equal(kernel.render(.5), null);
+  }
+  assert.throws(() => engine(641, 1), RangeError);
+});
+
+test("three translucent frames match the original Android renderer in RGBA order", () => {
+  const w = 319, h = 201, kernel = engine(w, h);
+  function circle(cx) {
+    const data = new Uint8ClampedArray(4 * w * h);
+    for (let i = 0; i < w * h; i++) {
+      const d = (i % w - cx) ** 2 + (Math.floor(i / w) - 94) ** 2;
+      if (d < 624) data.set([40, 90, 192, 255 - Math.floor(d / 3)], i * 4);
+    }
+    return data;
+  }
+  const first = circle(94), last = circle(135);
+  assert.equal(kernel.match(first, last), true);
+  const hash = createHash("sha256");
+  for (const t of [.25, .5, .75]) hash.update(kernel.render(t));
+  // RadarInterpolation.kt at bd7400b, same fixture as RadarBloodTest.
+  assert.equal(hash.digest("hex"), "9ddc17d3fb88d64b678744b3fc25f7462b1f8ee5beca96afdb808c19d0817d0f");
+});
+
+test("the classic worker resolves its module under the site subpath and reuses the field", async () => {
+  const messages = [], requests = [];
+  const self = {
+    location: new URL("https://example.org/weather/app/radar-worker.js?v=4"),
+    postMessage: (value) => messages.push(value),
+  };
+  const fetch = async url => { requests.push(url.href); return new Response(binary); };
+  const source = await readFile(new URL("./radar-worker.js", import.meta.url), "utf8");
+  runInNewContext(source, { self, fetch, URL, Uint8ClampedArray });
+  const first = cell(320, 202, 60, 96), last = cell(320, 202, 120, 96);
+  await self.onmessage({ data: { first, last, progress: .5 } });
+  await self.onmessage({ data: { progress: 1 } });
+  await self.onmessage({ data: { first, last: first, progress: .5 } });
+  assert.deepEqual(requests, ["https://example.org/weather/app/radar.wasm?v=4"]);
+  assert.equal(messages[0][(96 * 320 + 90) * 4 + 3], 255);
+  assert.deepEqual(messages[1], last);
+  assert.equal(messages[2], null);
+});

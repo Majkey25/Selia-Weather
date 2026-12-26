@@ -130,15 +130,15 @@ jobs:
           done
           test ! -e "$site/app"
           mkdir "$site/app"
-          for asset in index.html style.css app.mjs core.mjs radar.mjs sw.js manifest.webmanifest icon.svg icon.png; do
+          for asset in index.html style.css app.mjs core.mjs radar.mjs radar-animation.mjs radar-worker.js radar.wasm sw.js manifest.webmanifest icon.svg icon.png; do
             test -s "web/$asset"
             install -m 0644 "web/$asset" "$site/app/$asset"
             cmp "web/$asset" "$site/app/$asset"
           done
+          install -m 0644 app/src/main/assets/licenses/BLOOD-MIT.txt "$site/app/BLOOD-MIT.txt"
           # This entry bypasses the v2 worker's cached index on the first visit after upgrade.
           install -m 0644 web/index.html "$site/app/start.html"
           cmp web/index.html "$site/app/start.html"
-          node --test web/core.test.mjs
 
       - uses: actions/upload-pages-artifact@fc324d3547104276b827a68afc52ff2a11cc49c9 # v5.0.0
         with:

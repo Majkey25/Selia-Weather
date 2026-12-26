@@ -1,0 +1,5 @@
+Package {
+    name: "radar"
+    version: "1.0.0"
+    ffi: Ffi { symbols: ["radar_match", "radar_render"] }
+}

@@ -43,6 +43,7 @@ internal class RadarInterpolation private constructor(
     private val from: RadarRaster,
     private val to: RadarRaster,
     val motion: RadarMotionField?,
+    val usesBlood: Boolean = false,
 ) {
     val width get() = from.width
     val height get() = from.height
@@ -55,8 +56,12 @@ internal class RadarInterpolation private constructor(
         val fullSize = outputWidth == width && outputHeight == height
         if (fullSize && t == 0f) { from.pixels.copyInto(out); return }
         if (fullSize && t == 1f) { to.pixels.copyInto(out); return }
-        val sum = Accumulator(width, height)
         val field = motion?.takeIf { t > 0f && t < 1f }
+        if (usesBlood && field != null && RadarBlood.compute(
+                from.pixels, to.pixels, field.dx, field.dy, out, width, height, outputWidth, outputHeight, t,
+            ) == 1
+        ) return
+        val sum = Accumulator(width, height)
         if (field == null && fullSize) {
             for (i in out.indices) {
                 sum.reset(); sum.pixel(from.pixels[i], 1f - t); sum.pixel(to.pixels[i], t)
@@ -129,8 +134,26 @@ internal class RadarInterpolation private constructor(
 
     companion object {
         /** Returns null when the rasters cannot be blended pixel for pixel. */
-        fun create(from: RadarRaster, to: RadarRaster, canContinue: () -> Boolean = { true }): RadarInterpolation? {
+        fun create(
+            from: RadarRaster,
+            to: RadarRaster,
+            useBlood: Boolean = RadarBlood.available,
+            canContinue: () -> Boolean = { true },
+        ): RadarInterpolation? {
             if (from.width != to.width || from.height != to.height) return null
+            if (useBlood && max(from.width, from.height) <= RadarBlood.MAX_EDGE) {
+                if (!canContinue()) return RadarInterpolation(from, to, null)
+                val block = CELL * CELL
+                val columns = ceilDiv(from.width, block)
+                val rows = ceilDiv(from.height, block)
+                val dx = FloatArray(columns * rows)
+                val dy = FloatArray(dx.size)
+                val result = RadarBlood.compute(from.pixels, to.pixels, dx, dy, null, from.width, from.height, 0, 0, 0f)
+                if (!canContinue() || result == 2) return RadarInterpolation(from, to, null)
+                if (result == 1) {
+                    return RadarInterpolation(from, to, RadarMotionField(block, columns, rows, dx, dy), usesBlood = true)
+                }
+            }
             return RadarInterpolation(from, to, estimateRadarMotion(from.width, from.height, from.pixels, to.pixels, canContinue))
         }
     }

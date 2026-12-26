@@ -1,5 +1,10 @@
 # Changelog
 
+## [0.7.51] - 2026-12-26
+
+- Speed up motion estimation and rendering between forecast images on supported ARM64 Android devices. Other devices keep the Kotlin implementation.
+- Show estimated movement between consecutive hourly GDPS frames during web playback. The map labels each estimate. Pausing or selecting a time shows the original forecast image. Observations and reduced-motion playback use the original images.
+
 ## [0.7.49] - 2026-12-26
 
 - Switch between the 24-hour overview, precipitation and wind without losing your place. Compare precipitation amounts and chances, or wind speed and gusts. Tap any hour to open its details.

@@ -1,0 +1,296 @@
+namespace radar
+
+priv const CELL: u64 = 4
+
+priv fn premultiply(p: u32) -> u32 {
+    let a = p >> 24
+    (a << 24) | ((((p >> 16) & 255) * a / 255) << 16) |
+        ((((p >> 8) & 255) * a / 255) << 8) | ((p & 255) * a / 255)
+}
+
+priv fn average(sum: Colour, n: f32) -> Colour {
+    Colour { a: sum.a / n, r: sum.r / n, g: sum.g / n, b: sum.b / n }
+}
+
+priv fn cells(pixels: [u32], source: Shape, grid: Shape) -> Vec<Colour> {
+    let values = Vec.with_capacity<Colour>(area(grid))
+    for y in 0..grid.height {
+        for x in 0..grid.width {
+            let sum = Colour {}
+            let n: f32 = 0.0
+            for row in y * CELL..std.num.min((y + 1) * CELL, source.height) {
+                for col in x * CELL..std.num.min((x + 1) * CELL, source.width) {
+                    let p = pixels[row * source.width + col]
+                    sum.a += (p >> 24).to_f32() / 255.0
+                    sum.r += ((p >> 16) & 255).to_f32() / 255.0
+                    sum.g += ((p >> 8) & 255).to_f32() / 255.0
+                    sum.b += (p & 255).to_f32() / 255.0
+                    n += 1.0
+                }
+            }
+            values.push(average(sum, n))
+        }
+    }
+    values
+}
+
+priv fn half(values: [Colour], grid: Shape) -> Vec<Colour> {
+    let next = shrink(grid, 2)
+    let out = Vec.with_capacity<Colour>(area(next))
+    for y in 0..next.height {
+        for x in 0..next.width {
+            let sum = Colour {}
+            let n: f32 = 0.0
+            for row in y * 2..std.num.min(y * 2 + 2, grid.height) {
+                for col in x * 2..std.num.min(x * 2 + 2, grid.width) {
+                    let c = values[row * grid.width + col]
+                    sum.a += c.a
+                    sum.r += c.r
+                    sum.g += c.g
+                    sum.b += c.b
+                    n += 1.0
+                }
+            }
+            out.push(average(sum, n))
+        }
+    }
+    out
+}
+
+@inline priv fn cell_at(v: [Colour], s: Shape, x: i32, y: i32) -> Colour {
+    if x < 0 || y < 0 || x >= s.width.to_i32() || y >= s.height.to_i32() { return Colour {} }
+    v[y.to_u64() * s.width + x.to_u64()]
+}
+
+priv fn magnitude(x: f32) -> f32 { if x < 0.0 { -x } else { x } }
+
+// Match a 4x4 block with a one-cell margin, in the same order as the Kotlin reference.
+priv fn cost(a: [Colour], b: [Colour], grid: Shape, x: i32, y: i32, vx: i32, vy: i32,
+             cutoff: f32 = 145.0) -> f32 {
+    let sum: f32 = 0.0
+    for j in 0..6 {
+        let cy = y + j.to_i32() - 1
+        for i in 0..6 {
+            let cx = x + i.to_i32() - 1
+            let p = cell_at(a, grid, cx, cy)
+            let q = cell_at(b, grid, cx + vx, cy + vy)
+            sum += magnitude(p.a - q.a)
+            sum += magnitude(p.r - q.r)
+            sum += magnitude(p.g - q.g)
+            sum += magnitude(p.b - q.b)
+        }
+        if sum >= cutoff { break }
+    }
+    sum
+}
+
+priv fn has_mass(a: [Colour], grid: Shape, x: i32, y: i32) -> bool {
+    let sum: f32 = 0.0
+    for j in 0..6 {
+        for i in 0..6 {
+            sum += cell_at(a, grid, x + i.to_i32() - 1, y + j.to_i32() - 1).a
+            if sum >= 0.5 { return true }
+        }
+    }
+    false
+}
+
+priv fn vertex(before: f32, middle: f32, after: f32) -> f32 {
+    let curvature = before - 2.0 * middle + after
+    if curvature <= 0.0 { return 0.0 }
+    std.num.clamp((before - after) / (2.0 * curvature), -0.5, 0.5)
+}
+
+priv fn refine(a: [Colour], b: [Colour], grid: Shape, x: i32, y: i32,
+               cx: i32, cy: i32, radius: i32, cell: u64) -> Point {
+    let predicted = cost(a, b, grid, x, y, cx, cy)
+    let best = cost(a, b, grid, x, y, 0, 0)
+    let bx: i32 = 0
+    let by: i32 = 0
+    let side = (radius * 2 + 1).to_u64()
+    for j in 0..side {
+        for i in 0..side {
+            let vx = cx + i.to_i32() - radius
+            let vy = cy + j.to_i32() - radius
+            let e = if vx == cx && vy == cy { predicted } else { cost(a, b, grid, x, y, vx, vy, best) }
+            if e < best {
+                best = e
+                bx = vx
+                by = vy
+            }
+        }
+    }
+    if best >= predicted - std.num.max(0.03 * predicted, 0.02) {
+        bx = cx
+        by = cy
+        best = predicted
+    }
+    let scale = cell.to_f32()
+    let v = Point { x: bx.to_f32() * scale, y: by.to_f32() * scale }
+    if cell == CELL && best > 0.0 {
+        v.x += scale * vertex(cost(a, b, grid, x, y, bx - 1, by), best, cost(a, b, grid, x, y, bx + 1, by))
+        v.y += scale * vertex(cost(a, b, grid, x, y, bx, by - 1), best, cost(a, b, grid, x, y, bx, by + 1))
+    }
+    v
+}
+
+priv fn insert(mut values: [f32], n: u64, value: f32) {
+    let i = n
+    while i > 0 && value < values[i - 1] {
+        values[i] = values[i - 1]
+        i -= 1
+    }
+    values[i] = value
+}
+
+// Ring 0 uses the component medians. Remaining blocks take the mean of the
+// preceding rings, without propagating a new value twice in a single pass.
+priv fn smooth(v: [Point], shape: Shape, mut ring: [u32]) -> Vec<Point> {
+    let out = Vec.filled<Point>(v.len(), Point {})
+    let xs = Vec.filled<f32>(9, 0.0)
+    let ys = Vec.filled<f32>(9, 0.0)
+    let step: u32 = 0
+    let pending = v.len()
+    while pending > 0 {
+        let before = pending
+        for i in 0..v.len() {
+            if step == 0 {
+                out[i] = v[i]
+                if ring[i] != 0 { continue }
+            } else if ring[i] < step { continue }
+            let x = i % shape.width
+            let y = i / shape.width
+            let sum = Point {}
+            let n: u64 = 0
+            for row in std.num.max(1, y) - 1..std.num.min(shape.height, y + 2) {
+                for col in std.num.max(1, x) - 1..std.num.min(shape.width, x + 2) {
+                    let j = row * shape.width + col
+                    if step == 0 && ring[j] == 0 {
+                        insert(mut xs, n, v[j].x)
+                        insert(mut ys, n, v[j].y)
+                        n += 1
+                    } else if ring[j] < step {
+                        sum.x += out[j].x
+                        sum.y += out[j].y
+                        n += 1
+                    }
+                }
+            }
+            if n == 0 { continue }
+            out[i] = if step == 0 {
+                Point { x: xs[n / 2], y: ys[n / 2] }
+            } else {
+                Point { x: sum.x / n.to_f32(), y: sum.y / n.to_f32() }
+            }
+            ring[i] = step
+            pending -= 1
+        }
+        if before == pending { break }
+        step += 1
+    }
+    out
+}
+
+priv fn motion(a: [Colour], b: [Colour], source: Shape, cell: u64) -> Vec<Point> {
+    let grid = shrink(source, cell)
+    let block = cell * CELL
+    let shape = shrink(source, block)
+    let short = std.num.min(source.width, source.height)
+    let coarse = if short / (block * 2) >= 2 {
+        motion(half(a, grid), half(b, grid), source, cell * 2)
+    } else { Vec.new<Point>() }
+    let radius = if coarse.is_empty() {
+        -floor_pixel(-0.35 * short.to_f32() / cell.to_f32())
+    } else { 2 }
+    let v = Vec.with_capacity<Point>(area(shape))
+    let rings = Vec.filled<u32>(area(shape), std.u32.MAX)
+    let any = false
+    for i in 0..area(shape) {
+        let x = i % shape.width
+        let y = i / shape.width
+        let prediction = if coarse.is_empty() { Point {} } else {
+            sample(coarse, shrink(shape, 2), (block * 2).to_f32(),
+                   (x.to_f32() + 0.5) * block.to_f32() - 0.5, (y.to_f32() + 0.5) * block.to_f32() - 0.5)
+        }
+        let cx = nearest(prediction.x / cell.to_f32())
+        let cy = nearest(prediction.y / cell.to_f32())
+        let x0 = (x * CELL).to_i32()
+        let y0 = (y * CELL).to_i32()
+        if has_mass(a, grid, x0, y0) {
+            rings[i] = 0
+            any = true
+            v.push(refine(a, b, grid, x0, y0, cx, cy, radius, cell))
+        } else {
+            v.push(Point { x: cx.to_f32() * cell.to_f32(), y: cy.to_f32() * cell.to_f32() })
+        }
+    }
+    if !any && cell == CELL { return Vec.new<Point>() }
+    smooth(v, shape, mut rings)
+}
+
+priv fn gap(a: u32, b: u32) -> u64 {
+    if a >= b { (a - b).to_u64() } else { (b - a).to_u64() }
+}
+
+priv fn difference(a: u32, b: u32) -> u64 {
+    gap(a >> 24, b >> 24) + gap((a >> 16) & 255, (b >> 16) & 255) +
+        gap((a >> 8) & 255, (b >> 8) & 255) + gap(a & 255, b & 255)
+}
+
+// Score on full-resolution pixels. Count new content that cannot be explained
+// by motion against the match, as well as old content that went missing.
+priv fn aligned(a: [u32], b: [u32], shape: Shape, v: [Point]) -> bool {
+    let grid = shrink(shape, BLOCK)
+    let still: u64 = 0
+    let moved: u64 = 0
+    let mass: u64 = 0
+    for y in 0..shape.height {
+        for x in 0..shape.width {
+            let i = y * shape.width + x
+            let p = a[i]
+            let q = b[i]
+            if p == 0 && q == 0 { continue }
+            still += difference(p, q)
+            mass += (p >> 24).to_u64() + (q >> 24).to_u64()
+            let d = sample(v, grid, BLOCK.to_f32(), x.to_f32(), y.to_f32())
+            if p != 0 {
+                let tx = nearest(x.to_f32() + d.x)
+                let ty = nearest(y.to_f32() + d.y)
+                moved += difference(p, at(b, shape, tx, ty))
+            } else {
+                let sx = nearest(x.to_f32() - d.x)
+                let sy = nearest(y.to_f32() - d.y)
+                if at(a, shape, sx, sy) == 0 { moved += difference(q, 0) }
+            }
+        }
+    }
+    still.to_f32() > 0.02 * mass.to_f32() && moved.to_f32() <= 0.8 * still.to_f32()
+}
+
+// 0 = refused/invalid, 1 = usable vectors, 2 = no reliable motion.
+@export("radar_match")
+pub fn estimate(from: [u32], to: [u32], mut dx: [f32], mut dy: [f32], w: u32, h: u32) -> i32 {
+    if !valid(w, h) { return 0 }
+    let shape = Shape { width: w.to_u64(), height: h.to_u64() }
+    let grid = shrink(shape, CELL)
+    let count = area(shrink(shape, BLOCK))
+    if from.len() != area(shape) || to.len() != area(shape) || dx.len() != count || dy.len() != count { return 0 }
+    let a = Vec.with_capacity<u32>(from.len())
+    let b = Vec.with_capacity<u32>(to.len())
+    let changed = false
+    for i in 0..from.len() {
+        let p = premultiply(from[i])
+        let q = premultiply(to[i])
+        if p != q { changed = true }
+        a.push(p)
+        b.push(q)
+    }
+    if !changed { return 2 }
+    let v = motion(cells(a, shape, grid), cells(b, shape, grid), shape, CELL)
+    if v.is_empty() || !aligned(a, b, shape, v) { return 2 }
+    for i in 0..count {
+        dx[i] = v[i].x
+        dy[i] = v[i].y
+    }
+    1
+}

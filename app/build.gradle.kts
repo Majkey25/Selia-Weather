@@ -31,6 +31,7 @@ gradle.taskGraph.whenReady {
 }
 
 android {
+    ndkVersion = "28.2.13676358"
     namespace = "cz.majkey.pocasicesko"
     compileSdk = 37
 
@@ -38,8 +39,8 @@ android {
         applicationId = "com.majkeylab.weatheraladin"
         minSdk = 29
         targetSdk = 36
-        versionCode = 96
-        versionName = "0.7.50"
+        versionCode = 97
+        versionName = "0.7.51"
 
         manifestPlaceholders["adMobAppId"] = adMobAppId ?: testAdMobAppId
         buildConfigField("boolean", "MONETIZATION_CONFIGURED", "false")
@@ -123,6 +124,20 @@ kotlin {
 configurations.matching { it.name == "releaseRuntimeClasspath" }.configureEach {
     exclude(group = "androidx.graphics", module = "graphics-path")
 }
+
+val bloodJni = layout.buildDirectory.dir("generated/blood/jniLibs")
+val ndkHome = androidComponents.sdkComponents.ndkDirectory
+val buildBlood = tasks.register<Exec>("buildBlood") {
+    val script = rootProject.file("tools/build-blood.py")
+    val python = if (System.getProperty("os.name").startsWith("Windows")) "python" else "python3"
+    inputs.file(script)
+    inputs.files(rootProject.fileTree("blood") { include("*.blood", "*.c", "*.h") })
+    inputs.property("ndkVersion", android.ndkVersion)
+    outputs.dir(bloodJni)
+    commandLine(python, script, "radar", ndkHome.get(), bloodJni.get())
+}
+android.sourceSets.getByName("main").jniLibs.directories.add(bloodJni.get().asFile.absolutePath)
+tasks.named("preBuild") { dependsOn(buildBlood) }
 
 dependencies {
     implementation("com.google.android.play:age-signals:0.0.6")

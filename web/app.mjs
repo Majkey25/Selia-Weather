@@ -223,6 +223,12 @@ for (const p of presets) {
   $("presets").append(b);
 }
 function select(p,snapshot=null) {
+  // Reselecting a saved city is a refresh. Keep its forecast if the network is unavailable.
+  if(!snapshot && record && samePlace(record.place,p) && record.place.name===p.name && record.place.country===p.country){
+    picker(false);
+    window.scrollTo({top:0});
+    return load();
+  }
   request?.abort();
   request = null;
   place = p;

@@ -1,5 +1,11 @@
 # Changelog
 
+## [0.7.52] - 2026-12-26
+
+- Turn on Lightning to follow the latest satellite detections on the radar. Android shows recent areas as bolts and the preceding five minutes as orange dots. The Czech web app shows the latest interval.
+- Read the observation time separately from the rain radar. Old measurements expire, and moving the timeline hides the layer.
+- Open the independent Blitzortung.org live map from the radar.
+
 ## [0.7.51] - 2026-12-26
 
 - Speed up motion estimation and rendering between forecast images on supported ARM64 Android devices. Other devices keep the Kotlin implementation.

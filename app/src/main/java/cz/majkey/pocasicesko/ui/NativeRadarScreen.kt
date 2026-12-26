@@ -25,7 +25,6 @@ import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
-import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
@@ -99,6 +98,7 @@ internal fun NativeRadarScreen(
     val zone = remember(timezone) { runCatching { ZoneId.of(timezone ?: "UTC") }.getOrDefault(ZoneId.of("UTC")) }
     var mode by rememberSaveable { mutableStateOf(NativeRadarMode.FORECAST) }
     var range by rememberSaveable { mutableStateOf(RadarForecastRange.SIX_HOURS) }
+    var lightning by rememberSaveable { mutableStateOf(false) }
     var showClouds by rememberSaveable { mutableStateOf(false) }
     val defaultSpeeds = remember { (RadarForecastRange.entries.dropLast(1).map { it.defaultSpeed } +
         10 + RadarForecastRange.NOWCAST.defaultSpeed).toIntArray() }
@@ -120,6 +120,7 @@ internal fun NativeRadarScreen(
         mutableStateOf(radarForecastBounds(viewport))
     }
     var viewportMeasured by remember(location.latitude, location.longitude) { mutableStateOf(false) }
+    var uncoveredViewport by remember(location.latitude, location.longitude) { mutableStateOf<NativeRadarBounds?>(null) }
     var czechViewport by remember(location.latitude, location.longitude) { mutableStateOf<NativeRadarBounds?>(null) }
     val czechRadar = czechViewport != null
     val effectiveRange = if (range == RadarForecastRange.NOWCAST && (!czechRadar || showClouds)) {
@@ -237,10 +238,11 @@ internal fun NativeRadarScreen(
                     viewport = it
                     forecastBounds = radarForecastBounds(it, forecastBounds)
                     // The playback controls obscure the padded area. Let the local product fill the open map.
+                    val bounds = projection.getVisibleRegion(false).latLngBounds
+                    uncoveredViewport = radarViewportBounds(bounds.latitudeSouth, bounds.longitudeWest,
+                        bounds.latitudeNorth, bounds.longitudeEast)
                     czechViewport = if (it.east - it.west <= chmiRadarCoverage.east - chmiRadarCoverage.west) {
-                        val bounds = projection.getVisibleRegion(false).latLngBounds
-                        radarViewportBounds(bounds.latitudeSouth, bounds.longitudeWest, bounds.latitudeNorth, bounds.longitudeEast)
-                            ?.takeIf(chmiRadarCoverage::contains)
+                        uncoveredViewport?.takeIf(chmiRadarCoverage::contains)
                     } else null
                     viewportMeasured = true
                 }
@@ -271,7 +273,7 @@ internal fun NativeRadarScreen(
             (source != NativeRadarSource.EUROPE || NativeRadarData.sourceFor(viewport) == NativeRadarSource.EUROPE)
     }
     val displayedCoversView = displayedFrame?.let { coversView(it.source, displayedBounds) } == true
-    LaunchedEffect(displayedFrame, displayedCoversView, failed, mode, forecastSource, ready, renderer) {
+    LaunchedEffect(displayedFrame, displayedCoversView, failed, mode, forecastSource, ready, renderer, lightning, snapshot?.frames?.lastOrNull()) {
         val source = displayedFrame?.source ?: return@LaunchedEffect
         val sameProduct = when {
             mode == NativeRadarMode.OBSERVED -> source.isObserved
@@ -279,7 +281,8 @@ internal fun NativeRadarScreen(
             forecastSource.isCloudLayer -> source.isCloudLayer
             else -> source.accumulationHours > 0
         }
-        if (failed && (!sameProduct || !displayedCoversView)) {
+        if (failed && (!sameProduct || !displayedCoversView ||
+                lightning && displayedFrame != snapshot?.frames?.lastOrNull())) {
             renderer.clearFrame()
             displayedFrame = null
             displayedBounds = null
@@ -546,7 +549,44 @@ internal fun NativeRadarScreen(
                 Icon(Icons.Rounded.Cloud, stringResource(R.string.native_radar_clouds))
             }
         }
+        val boltLabel = stringResource(R.string.lightning)
+        Surface(checked = lightning, onCheckedChange = { enabled ->
+            lightning = enabled
+            if (enabled) {
+                // A failed jump to the latest observation must not leave the scrubbed hour under live lightning.
+                if (visibleFrame != null && (mode != NativeRadarMode.OBSERVED || visibleFrame != frames.lastOrNull())) {
+                    renderer.clearFrame()
+                    displayedFrame = null
+                    displayedBounds = null
+                }
+                playing = false
+                selectedTime = null
+                if (mode != NativeRadarMode.OBSERVED) {
+                    mode = NativeRadarMode.OBSERVED
+                    loadNewRadarSource()
+                }
+            }
+        }, modifier = Modifier.align(Alignment.TopStart).padding(top = topInsetDp.dp, start = 8.dp)
+            .testTag("radar-lightning").widthIn(max = (maxWidth - 80.dp).coerceAtLeast(48.dp)),
+            shape = MaterialTheme.shapes.extraLarge,
+            color = if (lightning) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.surface,
+            border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant)) {
+            Row(Modifier.heightIn(min = 48.dp).padding(horizontal = 12.dp),
+                horizontalArrangement = Arrangement.spacedBy(4.dp), verticalAlignment = Alignment.CenterVertically) {
+                Icon(Icons.Rounded.Bolt, null)
+                Text(boltLabel, style = MaterialTheme.typography.labelLarge)
+            }
+        }
         RadarPlaybackPanel(
+            lightning = if (!lightning) null else ({
+                key(renderer) {
+                    val availability = lightningAvailability(ready && viewportMeasured, mode, playing,
+                        visibleFrame, selectedTime, failed)
+                    LightningReadout(provider, viewport, uncoveredViewport ?: viewport, zone,
+                        active = visible && availability == LightningAvailability.READY,
+                        blocked = availability == LightningAvailability.UNAVAILABLE, style = { renderer.map?.style })
+                }
+            }),
             mode = mode,
             range = effectiveRange,
             speed = speed,
@@ -561,15 +601,18 @@ internal fun NativeRadarScreen(
             loading = loading || frameLoading,
             failed = failed,
             onPlayPause = {
+                lightning = false
                 if (!playing) skippedFrames = false
                 playing = !playing
             },
             onSeek = {
+                lightning = false
                 playing = false
                 selectedTime = frames[it].validTime.epochSecond
             },
             onMode = { choice ->
                 if (choice != mode) {
+                    lightning = false
                     mode = choice
                     playing = false
                     selectedTime = null
@@ -611,23 +654,30 @@ internal fun NativeRadarScreen(
         )
     }
     if (showDetails) WeatherSheet(onDismissRequest = { showDetails = false }, sheetState = rememberModalBottomSheetState()) {
-        val links = LocalUriHandler.current
+        val openLink = radarLinkOpener()
         Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(24.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp)) {
             Text(stringResource(R.string.native_radar_key), style = MaterialTheme.typography.headlineSmall)
+            if (lightning) {
+                Text(stringResource(R.string.lightning), style = MaterialTheme.typography.titleSmall)
+                Text(stringResource(R.string.lightning_note))
+                TextButton(onClick = {
+                    openLink("https://view.eumetsat.int/productviewer/productDetails/mtg_fd%3Ali_afa")
+                }) { Text("© EUMETSAT · Meteosat LI") }
+            }
             Text(visibleSource?.providerName.orEmpty(), style = MaterialTheme.typography.titleSmall)
             Text(stringResource(radarLayerNote(mode, showClouds, visibleSource)))
             if (visibleSource?.let(::radarScale) != null) Text(stringResource(R.string.native_radar_light_rain_note))
             if (visibleSource?.isChmi == true) {
                 Row {
                     TextButton(onClick = {
-                        links.openUri(if (visibleSource == NativeRadarSource.CHMI_ALADIN_CLOUDS)
+                        openLink(if (visibleSource == NativeRadarSource.CHMI_ALADIN_CLOUDS)
                             "https://www.chmi.cz/web/chmi.cz/predpoved-pocasi/aladin/oblacnost"
                         else if (visibleSource == NativeRadarSource.CHMI_ALADIN)
                             "https://www.chmi.cz/web/chmi.cz/predpoved-pocasi/aladin/srazky"
                         else "https://produkty.chmi.cz/radar/")
                     }) { Text(visibleSource.modelName) }
-                    TextButton(onClick = { links.openUri("https://creativecommons.org/licenses/by/4.0/") }) {
+                    TextButton(onClick = { openLink("https://creativecommons.org/licenses/by/4.0/") }) {
                         Text("CC BY 4.0")
                     }
                 }

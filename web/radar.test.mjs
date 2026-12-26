@@ -63,7 +63,7 @@ async function playback(t, reduced = false) {
   };
   for (const [key, value] of Object.entries(globals)) {
     const saved = Object.getOwnPropertyDescriptor(globalThis, key);
-    Object.defineProperty(globalThis, key, { configurable: true, value });
+    Object.defineProperty(globalThis, key, { configurable: true, writable: true, value });
     t.after(() => saved ? Object.defineProperty(globalThis, key, saved) : delete globalThis[key]);
   }
   setupRadar(null);
@@ -78,7 +78,7 @@ async function playback(t, reduced = false) {
   const initial = snapshot();
   assert.equal(initial[0], frames[0]);
   assert.match(initial[1], /^Předpověď/);
-  return { frames, play, slider, reload: get("radar-reload"), snapshot, initial, worker: () => worker };
+  return { frames, play, slider, reload: get("radar-reload"), snapshot, initial, get, worker: () => worker };
 }
 
 for (const event of ["load", "error"]) {
@@ -327,4 +327,188 @@ test("the classic worker resolves its module under the site subpath and reuses t
   assert.equal(messages[0][(96 * 320 + 90) * 4 + 3], 255);
   assert.deepEqual(messages[1], last);
   assert.equal(messages[2], null);
+});
+
+import { lightningFresh, lightningStart, setupLightning } from "./lightning.mjs";
+
+function lightningCatalog(start, cadence = "PT5M") {
+  const stamp = new Date(start).toISOString();
+  const attrs = { name:"time", units:"ISO8601", default:stamp };
+  const time = { textContent:stamp+"/"+stamp+"/"+cadence, getAttribute:key=>attrs[key] };
+  const layer = name => ({
+    children:[{ localName:"Name", textContent:name }],
+    querySelector:selector=>selector === 'Dimension[name="time"]' ? time : null,
+  });
+  return { querySelectorAll:()=>[layer("clouds"), layer("li_afa")] };
+}
+
+test("lightning covers a completed five-minute interval and expires after 20 minutes", () => {
+  const start = Date.UTC(2026, 11, 26, 18, 5);
+  assert.equal(lightningStart(lightningCatalog(start)), start);
+  assert.throws(() => lightningStart(lightningCatalog(start + 1000)));
+  assert.throws(() => lightningStart(lightningCatalog(start, "PT10M")));
+  assert.equal(lightningFresh(start, start + 299999), false);
+  assert.equal(lightningFresh(start, start + 300000), true);
+  assert.equal(lightningFresh(start, start + 1499999), true);
+  assert.equal(lightningFresh(start, start + 1500000), false);
+});
+
+test("live rain catches up without blanking and lightning never retries an opaque image", async t => {
+  const { get, snapshot, slider } = await playback(t);
+  const now = Math.floor(Date.now()/300000)*300000 + 90000;
+  let clock = now;
+  t.mock.method(Date, "now", () => clock);
+  const timers = [];
+  const schedule = globalThis.setTimeout;
+  t.mock.method(globalThis, "setTimeout", (fn, delay, ...args) =>
+    delay === 120000 ? (timers.push(fn), undefined) : schedule(fn, delay, ...args));
+  globalThis.DOMParser = class {
+    parseFromString() { return lightningCatalog(now - 690000); }
+  };
+  const rain = [], flashes = [];
+  globalThis.Image = class extends Image {
+    set src(url) {
+      this.url = url;
+      if (url.includes("layers=li_afa")) flashes.push(this);
+      else if (url.includes("pacz2gmaps3")) {
+        this.naturalWidth = 680;
+        this.naturalHeight = 460;
+        rain.push(this);
+      }
+    }
+  };
+  get("lightning").onclick();
+  rain[0].onload();
+  await flush();
+  assert.equal(snapshot()[0], rain[0]);
+  flashes[0].onerror();
+  await flush();
+  assert.equal(flashes.length, 1);
+  assert.equal(flashes[0].crossOrigin, "anonymous");
+
+  clock += 300000;
+  timers.shift()();
+  await flush();
+  assert.equal(snapshot()[0], rain[0]);
+  rain[1].onload();
+  flashes[1].onerror();
+  await flush();
+  assert.equal(snapshot()[0], rain[1]);
+  assert.notEqual(rain[0].url, rain[1].url);
+
+  clock += 300000;
+  timers.shift()();
+  await flush();
+  slider.value = "11";
+  slider.oninput();
+  assert.equal(rain[2].onload, null);
+  rain[3].onload();
+  await flush();
+  assert.equal(snapshot()[0], rain[3]);
+  assert.equal(get("lightning-info").hidden, true);
+});
+
+test("lightning rejects unreadable images, recovers, and cancels late responses", async t => {
+  const start = Math.floor(Date.now() / 300000) * 300000 - 600000;
+  const elements = new Map();
+  const get = id => {
+    if (!elements.has(id)) elements.set(id, { setAttribute(key,v) { this[key]=v; } });
+    return elements.get(id);
+  };
+  let published = start, refresh;
+  const schedule = globalThis.setTimeout;
+  t.mock.method(globalThis, "setTimeout", (fn, delay, ...args) =>
+    delay === 120000 ? (refresh = fn, undefined) : schedule(fn, delay, ...args));
+  const globals = {
+    document:{getElementById:get, addEventListener() {}}, Path2D:class {},
+    navigator:{onLine:true}, addEventListener() {},
+    DOMParser:class { parseFromString() { return lightningCatalog(published); } },
+    fetch:async () => ({ok:true, text:async () => "<catalog/>"}),
+  };
+  for (const [key, value] of Object.entries(globals)) {
+    const saved = Object.getOwnPropertyDescriptor(globalThis,key);
+    Object.defineProperty(globalThis,key,{configurable:true,value});
+    t.after(() => saved ? Object.defineProperty(globalThis,key,saved) : delete globalThis[key]);
+  }
+  let finish, signal, url, latest = 0;
+  const picture = (src, width, height, cors, token) => {
+    assert.equal(cors, "required");
+    url = src;
+    signal = token;
+    return new Promise(resolve => { finish = resolve; });
+  };
+  let rainSignal;
+  const stop = setupLightning("1,2,3,4", String, picture, () => latest++, token => { rainSignal = token; });
+  t.after(stop);
+  assert.equal(latest, 0);
+  get("lightning").onclick();
+  await flush();
+  assert.equal(latest, 1);
+  assert.ok(url.endsWith("&time=" + new Date(start).toISOString()));
+  let draws = 0;
+  let fallback;
+  get("flashes").after = image => { fallback = image; };
+  get("flashes").getContext = () => ({
+    fillRect() {}, clearRect() {}, drawImage() { draws++; },
+    getImageData: (x,y,w) => ({ data:w===2 ? [18,52,86,255,0,0,0,0] : new Uint8ClampedArray(598 * 378 * 4) }),
+  });
+  finish({crossOrigin:null});
+  await flush();
+  assert.equal(draws, 0);
+  assert.match(get("lightning-status").textContent, /nepodařilo/);
+  stop();
+  get("lightning").onclick();
+  await flush();
+  finish({crossOrigin:"anonymous"});
+  await flush();
+  assert.equal(draws, 1);
+  assert.match(get("lightning-status").textContent, /EUMETSAT/);
+  const measured = get("lightning-status").textContent;
+  for (published of [start-300000, start-1800000, start+900000]) {
+    const lastImage = finish;
+    await refresh();
+    assert.equal(finish, lastImage);
+    assert.equal(get("lightning-status").textContent, measured);
+  }
+  published = start;
+  stop();
+  get("lightning").onclick();
+  await flush();
+  get("flashes").getContext = () => ({
+    fillRect() {}, clearRect() {}, drawImage() {},
+    getImageData: () => ({data:[18,52,86,255,0,0,0,0]}),
+  });
+  finish({crossOrigin:"anonymous", remove() { fallback = null; }});
+  await flush();
+  assert.equal(fallback.className, "lightning-raster");
+  assert.match(get("lightning-status").textContent, /Družicový/);
+  stop();
+  assert.equal(fallback, null);
+  const hits = [];
+  const pixels = new Uint8ClampedArray(598 * 378 * 4);
+  for (const [x,y] of [[11,11],[13,13],[597,377]]) pixels[(y*598+x)*4+3]=255;
+  get("flashes").getContext = () => ({
+    fillRect() {}, clearRect() {}, drawImage() {}, save() {}, restore() {}, stroke() {}, fill() {},
+    translate(x,y) { hits.push([x,y]); },
+    getImageData: (x,y,w) => ({data:w===2 ? [18,52,86,255,0,0,0,0] : pixels}),
+  });
+  get("lightning").onclick();
+  await flush();
+  finish({crossOrigin:"anonymous"});
+  await flush();
+  assert.deepEqual(hits, [[13,13],[597,377]]);
+  assert.equal(get("flashes").hidden, false);
+  assert.match(get("lightning-status").textContent, /Oblasti/);
+  stop();
+  get("lightning").onclick();
+  await flush();
+  stop();
+  assert.equal(signal.aborted, true);
+  assert.equal(rainSignal.aborted, true);
+  finish({crossOrigin:"anonymous"});
+  await flush();
+  assert.equal(draws, 1);
+  assert.equal(get("flashes").hidden, true);
+  assert.equal(get("lightning-status").textContent, "");
+  assert.equal(get("lightning")["aria-pressed"], "false");
 });

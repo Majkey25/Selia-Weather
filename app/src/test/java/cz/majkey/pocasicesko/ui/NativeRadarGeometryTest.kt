@@ -1,6 +1,9 @@
 package cz.majkey.pocasicesko.ui
 
 import cz.majkey.pocasicesko.data.NativeRadarBounds
+import cz.majkey.pocasicesko.data.NativeRadarFrame
+import cz.majkey.pocasicesko.data.NativeRadarMode
+import java.time.Instant
 import cz.majkey.pocasicesko.data.NativeRadarSource
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotEquals
@@ -9,6 +12,30 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class NativeRadarGeometryTest {
+    @Test fun lightningFollowsLiveSelectionAcrossRainRefreshesAndFailures() {
+        val frame = NativeRadarFrame(Instant.parse("2026-12-26T18:25:00Z"), null, NativeRadarSource.CHMI_OBSERVED)
+        fun status(shown: NativeRadarFrame?, selectedTime: Long?, failed: Boolean) =
+            lightningAvailability(true, NativeRadarMode.OBSERVED, false, shown, selectedTime, failed)
+        assertEquals(LightningAvailability.READY, status(frame, null, false))
+        assertEquals(LightningAvailability.READY, status(frame, null, true))
+        assertEquals(LightningAvailability.READY, status(null, null, true))
+        assertEquals(LightningAvailability.WAITING, status(frame, frame.validTime.epochSecond, false))
+        val forecast = NativeRadarFrame(frame.validTime, frame.validTime.minusSeconds(21600), NativeRadarSource.GDPS)
+        assertEquals(LightningAvailability.WAITING, status(forecast, null, false))
+        assertEquals(LightningAvailability.UNAVAILABLE, status(forecast, null, true))
+    }
+
+    @Test fun aClippedLightningCellCountsVisiblePixelsEvenWhenItsBoltIsOutside() {
+        val bounds = NativeRadarBounds(48.0, 12.0, 52.0, 16.0)
+        val strip = bounds.copy(east = 12.04)
+        val lit = java.util.BitSet()
+        lit.set(12 * 768 + 12)
+        assertEquals(false, visibleLightning(lit, bounds, strip))
+        lit.set(12 * 768 + 3)
+        assertTrue(visibleLightning(lit, bounds, strip))
+        assertEquals(false, visibleLightning(lit, bounds, strip.copy(north = 49.0)))
+    }
+
     @Test fun unwrappedCameraSpansTheDateLineAndNeverDropsAWorldCopy() {
         val pacific = NativeRadarBounds(-25.0, 170.0, 25.0, 200.0)
         assertEquals(pacific, radarViewportBounds(-25.0, -190.0, 25.0, -160.0))

@@ -1,8 +1,8 @@
-import {setupRadar} from "./radar.mjs?v=4";
+import {setupRadar} from "./radar.mjs?v=5";
 import {
   HOME, validPlace, samePlace, canRefreshPlace, modelFor, makeURL, validateData, metric, sky, hourRows,
   providerName, cacheAge, glyph, hoursForDay, formatters, rainWindow, savedCity, readSnapshot
-} from "./core.mjs?v=4.1";
+} from "./core.mjs?v=5.1";
 
 const $ = id => document.getElementById(id);
 const radar = setupRadar(null);

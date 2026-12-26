@@ -1,7 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="native_radar_forecast">Předpověď</string>
-    <string name="native_radar_observed">Minulost</string>
+    <string name="native_radar_observed">Měření</string>
     <string name="native_radar_recenter">Zpět na vybrané místo</string>
     <string name="native_radar_play">Přehrát animaci radaru</string>
     <string name="native_radar_pause">Pozastavit animaci radaru</string>

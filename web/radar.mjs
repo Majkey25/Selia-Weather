@@ -16,11 +16,18 @@ export const capabilitiesURL=wms+"?"+qs({service:"WMS",version:"1.3.0",request:"
 export const wmsLegend=wms+"?"+qs({service:"WMS",version:"1.1.1",request:"GetLegendGraphic",format:"image/png",layer,style});
 export function modelImage(t,run){const {south,west,north,east}=geoBounds,R=6378137;return wms+"?"+qs({service:"WMS",request:"GetMap",version:"1.3.0",layers:layer,styles:style,format:"image/png",transparent:"true",crs:"EPSG:3857",width:"598",height:"378",time:iso(t),dim_reference_time:iso(run),bbox:[R*west*Math.PI/180,R*merc(south),R*east*Math.PI/180,R*merc(north)].join(","),interpolation:"true"});}
 function modelTimeline(xml,now){const doc=new DOMParser().parseFromString(xml,"application/xml");if(doc.querySelector("parsererror"))throw Error("XML");const group=[...doc.getElementsByTagNameNS("*","Layer")].find(l=>[...l.children].some(n=>n.localName==="Name"&&n.textContent.trim()===layer));if(!group)throw Error("Layer");const dim=k=>[...group.children].find(n=>n.localName==="Dimension"&&n.getAttribute("name")===k);const run=Date.parse(dim("reference_time")?.getAttribute("default")||""),times=modelTimes(dim("time")?.textContent??"",run,now);if(!times.length)throw Error("No fresh model");return {run,times};}
-function picture(url,width,height,cors=false) {
+function picture(url,width,height,cors=false,signal) {
   return new Promise((resolve,reject)=>{
     const im=new Image(), timeout=setTimeout(failed,width===680?7500:22000);
-    function cleanup(){clearTimeout(timeout);im.onload=null;im.onerror=null}
+    function cleanup(){
+      clearTimeout(timeout);
+      signal?.removeEventListener("abort",cancel);
+      im.onload=null;
+      im.onerror=null;
+    }
     function failed(){cleanup();reject(Error("Raster unavailable"))}
+    function cancel(){failed();im.removeAttribute("src")}
+    signal?.addEventListener("abort",cancel,{once:true});
     im.onload=()=>{
       if(im.naturalWidth!==width || im.naturalHeight!==height) return failed();
       cleanup();
@@ -29,7 +36,7 @@ function picture(url,width,height,cors=false) {
     // A provider can allow image display without exposing pixels to canvas.
     // Retry only on an image load error, not a timeout or incorrect dimensions.
     im.onerror=()=>{
-      if (!im.crossOrigin) return failed();
+      if (signal?.aborted || !im.crossOrigin) return failed();
       im.removeAttribute("crossorigin");
       im.src=url;
     };
@@ -47,8 +54,28 @@ export function setupRadar(initialPlace) {
  const str=t=>fmt.format(new Date(t)); const timeOf=t=>new Intl.DateTimeFormat("cs-CZ",{hour:"2-digit",minute:"2-digit",timeZone:"Europe/Prague"}).format(new Date(t));
  const controls=(enable)=>{play.disabled=!enable||times.length<2;range.disabled=!enable||times.length<2;};
  const transition=forecastAnimation();
- let canvasAllowed=true;
- const stop=()=>{playing=false;transition.stop();clearTimeout(playTimer);play.textContent="Přehrát";play.setAttribute("aria-pressed","false")};
+ let canvasAllowed=true, playbackSource=null;
+ function stop() {
+   playing=false;
+   if (playbackSource) {
+     ++frameSerial;
+     playbackSource.controller.abort();
+     playbackSource=null;
+   }
+   transition.stop();
+   clearTimeout(playTimer);
+   play.textContent="Přehrát";
+   play.setAttribute("aria-pressed","false");
+ }
+ function pause() {
+   const source=playbackSource;
+   stop();
+   if (source && box.firstElementChild!==source.image) {
+     index=source.index;
+     range.value=String(index);
+     display(source.image,source.time);
+   }
+ }
  const current=(id)=>id===serial&&onScreen;
  function updatePin(p){selected=p;const pin=$("radar-pin");if(!p){pin.setAttribute("visibility","hidden");pin.removeAttribute("transform");return}const [x,y]=point(p);const ok=Number.isFinite(x)&&x>=0&&x<598&&y>=0&&y<378;pin.setAttribute("visibility",ok?"visible":"hidden");if(ok)pin.setAttribute("transform","translate("+x.toFixed(1)+","+y.toFixed(1)+")");}
  function legend(){if(legendMode===mode)return;legendMode=mode;scale.replaceChildren();const im=new Image();im.alt=mode==="obs"?"Stupnice radarové odrazivosti dBZ a orientační intenzity srážek":"Stupnice modelového hodinového úhrnu v mm";im.loading="lazy";im.referrerPolicy="no-referrer";im.src=mode==="obs"?radarLegend:wmsLegend;scale.append(im);
@@ -61,6 +88,9 @@ export function setupRadar(initialPlace) {
    const reduced=typeof matchMedia!=="function" || matchMedia("(prefers-reduced-motion: reduce)").matches;
    const useMotion=mode==="model" && canvasAllowed && !reduced && typeof Worker!=="undefined" && typeof WebAssembly!=="undefined";
    const previous=box.firstElementChild, start=lastSuccess;
+   // Keep the last original available through both network loading and interpolation.
+   playbackSource=playing && mode==="model" && previous && start
+     ? {image:previous,time:start,index,controller:new AbortController()} : null;
    const animate=playing && useMotion && previous?.crossOrigin==="anonymous" &&
      adjacentForecast(mode,start,t,reduced);
    if (!animate) {
@@ -73,7 +103,7 @@ export function setupRadar(initialPlace) {
    }
    try {
      const url=mode==="obs" ? observedURL(t) : modelImage(t,run);
-     const im=await picture(url,mode==="obs"?680:598,mode==="obs"?460:378,useMotion);
+     const im=await picture(url,mode==="obs"?680:598,mode==="obs"?460:378,useMotion,playbackSource?.controller.signal);
      if (!current(id) || f!==frameSerial) return false;
      if (useMotion && im.crossOrigin!=="anonymous") canvasAllowed=false;
      const ready=performance.now();
@@ -86,6 +116,7 @@ export function setupRadar(initialPlace) {
        });
        if (!current(id) || f!==frameSerial) return false;
      }
+     playbackSource=null;
      index=i;
      range.value=String(i);
      display(im,t);
@@ -113,14 +144,14 @@ export function setupRadar(initialPlace) {
  $("radar-open").onclick=()=>{onScreen=!onScreen;panel.hidden=!onScreen;$("radar-open").setAttribute("aria-expanded",String(onScreen));$("radar-open").textContent=onScreen?"Skrýt mapu":"Otevřít radar";if(onScreen)reload();else {serial++;frameSerial++;abort?.abort();stop();box.replaceChildren();lastSuccess=0}};
  $("radar-reload").onclick=reload;$("observed").onclick=()=>flip("obs");$("predicted").onclick=()=>flip("model");range.oninput=()=>{stop();show(+range.value)};
  play.onclick=()=>{
-   if (playing) return stop();
+   if (playing) return pause();
    if (!times.length || pending) return;
    playing=true;
    play.textContent="Pozastavit";
    play.setAttribute("aria-pressed","true");
    advance();
  };
- addEventListener("offline",()=>{if(onScreen)reload()});addEventListener("online",()=>{if(onScreen)reload()});document.addEventListener("visibilitychange",()=>{if(document.hidden)stop();else if(onScreen&&(mode==="obs"&&times.length&&Date.now()-times[times.length-1]>20*60000||mode==="model"&&times.length&&times[times.length-1]<Date.now()))reload()});
+ addEventListener("offline",()=>{if(onScreen)reload()});addEventListener("online",()=>{if(onScreen)reload()});document.addEventListener("visibilitychange",()=>{if(document.hidden)pause();else if(onScreen&&(mode==="obs"&&times.length&&Date.now()-times[times.length-1]>20*60000||mode==="model"&&times.length&&times[times.length-1]<Date.now()))reload()});
  setInterval(()=>{if(!onScreen||document.hidden||pending||!times.length)return;if(mode==="obs"&&Date.now()-times[times.length-1]>20*60000||mode==="model"&&times[times.length-1]<Date.now())reload()},60000);
  updatePin(selected);return {updatePin};
 }

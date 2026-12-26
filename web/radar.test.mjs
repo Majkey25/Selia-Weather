@@ -4,11 +4,144 @@ import { createHash } from "node:crypto";
 import { readFile } from "node:fs/promises";
 import { createRequire } from "node:module";
 import { runInNewContext } from "node:vm";
+import { setImmediate as flush } from "node:timers/promises";
 import { adjacentForecast } from "./radar-animation.mjs";
+import { setupRadar } from "./radar.mjs";
 
 const { createKernel } = createRequire(import.meta.url)("./radar-worker.js");
 const binary = await readFile(new URL("./radar.wasm", import.meta.url));
 const module = new WebAssembly.Module(binary);
+
+// Keep the real playback and transition controllers. Supply delayed image events
+// and a controllable worker instead of waiting for a network or a frame timer.
+async function playback(t, reduced = false) {
+  const elements = new Map(), frames = [], motion = Object.assign(new EventTarget(), { matches: reduced });
+  let worker;
+  class Element {
+    setAttribute(name, value) { this[name] = value; }
+    removeAttribute(name) { if (name === "crossorigin") this.crossOrigin = null; }
+    replaceChildren(first) { this.firstElementChild = first; }
+    append() {}
+    getContext() {
+      return { clearRect() {}, drawImage() {}, putImageData() {},
+        getImageData: () => ({ data: new Uint8ClampedArray(4 * 320 * 202) }) };
+    }
+  }
+  const get = id => {
+    if (!elements.has(id)) elements.set(id, new Element());
+    return elements.get(id);
+  };
+  const hour = 3600000, run = Math.floor(Date.now() / hour) * hour;
+  const iso = i => new Date(run + i * hour).toISOString();
+  const children = [
+    { localName: "Name", textContent: "GDPS_15km_Precip-Accum1h" },
+    { localName: "Dimension", getAttribute: key => key === "name" ? "reference_time" : iso(0) },
+    { localName: "Dimension", getAttribute: () => "time", textContent: [2, 3, 4].map(iso).join(",") },
+  ];
+  const globals = {
+    document: { getElementById: get, createElement: () => new Element(), addEventListener() {} },
+    navigator: { onLine: true }, addEventListener() {}, setInterval() {}, matchMedia: () => motion,
+    fetch: async () => ({ ok: true, text: async () => "" }),
+    DOMParser: class {
+      parseFromString() { return { querySelector: () => null, getElementsByTagNameNS: () => [{ children }] }; }
+    },
+    Image: class extends Element {
+      naturalWidth = 598;
+      naturalHeight = 378;
+      set src(url) {
+        this.url = url;
+        if (url.includes("GetMap")) frames.push(this);
+        else queueMicrotask(() => this.onload?.());
+      }
+    },
+    ImageData: class {},
+    Worker: class {
+      constructor() { worker = this; }
+      postMessage() {}
+      terminate() { worker = null; }
+    },
+  };
+  for (const [key, value] of Object.entries(globals)) {
+    const saved = Object.getOwnPropertyDescriptor(globalThis, key);
+    Object.defineProperty(globalThis, key, { configurable: true, value });
+    t.after(() => saved ? Object.defineProperty(globalThis, key, saved) : delete globalThis[key]);
+  }
+  setupRadar(null);
+  get("radar-open").onclick();
+  get("predicted").onclick();
+  await flush();
+  frames[0].onload();
+  await flush();
+  const play = get("radar-play"), slider = get("radar-time");
+  const snapshot = () => [get("radar-image").firstElementChild, get("radar-status").textContent,
+    get("radar-info").textContent, slider.value, slider["aria-valuetext"]];
+  const initial = snapshot();
+  assert.equal(initial[0], frames[0]);
+  assert.match(initial[1], /^Předpověď/);
+  return { frames, play, slider, snapshot, initial, worker: () => worker };
+}
+
+for (const event of ["load", "error"]) {
+  test(`pausing a delayed GDPS frame ignores a late ${event}`, async t => {
+    const { frames, play, snapshot, initial } = await playback(t);
+    play.onclick();
+    const delayed = frames[1];
+    const notify = event === "load" ? delayed.onload : delayed.onerror;
+    play.onclick();
+    notify(); // Simulate an event already queued when the handlers were detached.
+    if (event === "error") delayed.onerror?.();
+    await flush();
+    assert.equal(frames.length, 2); // No CORS retry after cancellation.
+    assert.deepEqual(snapshot(), initial);
+    assert.equal(play["aria-pressed"], "false");
+  });
+}
+
+test("restarting GDPS playback ignores the old request and pausing an estimate restores its source", async t => {
+  const { frames, play, snapshot, initial, worker } = await playback(t);
+  play.onclick();
+  const old = frames[1], queuedLoad = old.onload;
+  play.onclick();
+  play.onclick();
+  assert.equal(frames[2].url, old.url);
+  queuedLoad();
+  await flush();
+  assert.deepEqual(snapshot(), initial);
+  assert.equal(play["aria-pressed"], "true");
+  frames[2].onload();
+  await flush();
+  worker().onmessage({ data: new Uint8ClampedArray(4 * 320 * 202) });
+  assert.match(snapshot()[1], /^Odhad pohybu/);
+  play.onclick();
+  await flush();
+  assert.deepEqual(snapshot(), initial);
+  assert.equal(worker(), null);
+  play.onclick();
+  frames[3].onload();
+  await flush();
+  worker().onmessage({ data: null }); // No match. Resume with the exact next original.
+  await flush();
+  play.onclick();
+  assert.equal(snapshot()[0], frames[3]);
+  assert.equal(snapshot()[3], "1");
+});
+
+test("pause restores a reduced-motion source without overriding a later manual selection", async t => {
+  const { frames, play, slider, snapshot, initial } = await playback(t, true);
+  play.onclick();
+  frames[1].onload();
+  play.onclick(); // The load resolved, but its continuation has not yet run.
+  await flush();
+  assert.deepEqual(snapshot(), initial);
+  play.onclick();
+  slider.value = "2";
+  slider.oninput();
+  frames[2].onload?.();
+  frames[3].onload();
+  await flush();
+  assert.equal(snapshot()[0], frames[3]);
+  assert.equal(slider.value, "2");
+});
 
 function engine(w, h) {
   return createKernel(new WebAssembly.Instance(module).exports, w, h);

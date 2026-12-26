@@ -125,7 +125,10 @@ class NativeRadarTest {
         assertFalse(requested.get())
         compose.onNodeWithTag("radar-lightning").performClick()
         compose.waitUntil(20_000) { hasLabel(context.getString(R.string.lightning_areas)) }
-        compose.waitUntil(7_000) { hasLabel("●") }
+        val priorLabel = context.getString(R.string.lightning_previous)
+        compose.waitUntil(7_000) {
+            compose.onAllNodesWithContentDescription(priorLabel, substring = true).fetchSemanticsNodes().isNotEmpty()
+        }
         compose.onNodeWithTag("radar-lightning").assertIsOn()
         compose.onNodeWithTag("radar-timeline").performSemanticsAction(SemanticsActions.SetProgress) { it(0f) }
         compose.onNodeWithTag("lightning-status").assertDoesNotExist()

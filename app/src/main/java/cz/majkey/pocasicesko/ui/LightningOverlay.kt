@@ -25,7 +25,6 @@ import java.time.Instant
 import java.time.ZoneId
 import java.time.format.DateTimeFormatter
 import java.util.Locale
-import cz.majkey.pocasicesko.BuildConfig
 import kotlin.math.atan
 import kotlin.math.sinh
 import kotlinx.coroutines.*
@@ -121,12 +120,33 @@ private fun Style.clearLightning() {
     removeImage(BOLTS)
 }
 
+internal enum class LightningAvailability { READY, WAITING, UNAVAILABLE }
+
+internal fun lightningAvailability(
+    ready: Boolean,
+    mode: NativeRadarMode,
+    playing: Boolean,
+    shown: NativeRadarFrame?,
+    latest: NativeRadarFrame?,
+    failed: Boolean,
+): LightningAvailability = when {
+    ready && !playing && mode == NativeRadarMode.OBSERVED &&
+        (shown == null || shown.source.isObserved && shown == latest) -> LightningAvailability.READY
+    failed -> LightningAvailability.UNAVAILABLE
+    else -> LightningAvailability.WAITING
+}
+
+private fun NativeRadarBounds.includes(mark: Point) =
+    mark.latitude() in south..north && mark.longitude() in west..east
+
 @Composable
 internal fun LightningReadout(
     provider: NativeRadarData,
     viewport: NativeRadarBounds,
+    visibleArea: NativeRadarBounds,
     zone: ZoneId,
     active: Boolean,
+    blocked: Boolean,
     style: () -> Style?,
 ) {
     val bounds = lightningBounds(viewport)
@@ -160,7 +180,6 @@ internal fun LightningReadout(
                             load(previous)
                         } catch (error: Exception) {
                             if (error is CancellationException) throw error
-                            if (BuildConfig.DEBUG) android.util.Log.w("Lightning", "Earlier frame unavailable", error)
                             null
                         }
                     } else {
@@ -207,22 +226,30 @@ internal fun LightningReadout(
     val links = LocalUriHandler.current
     Row(Modifier.fillMaxWidth().heightIn(min = 56.dp).testTag("lightning-status"), verticalAlignment = Alignment.CenterVertically) {
         Icon(Icons.Rounded.Bolt, null, tint = MaterialTheme.colorScheme.primary)
-        Column(Modifier.weight(1f).semantics(mergeDescendants = true) {}) {
+        Column(Modifier.weight(1f).semantics(mergeDescendants = true) { liveRegion = LiveRegionMode.Polite }) {
             val label = when {
                 bounds == null -> R.string.lightning_outside
+                blocked -> R.string.lightning_failed
                 problem != 0 -> problem
                 image == null -> R.string.lightning_loading
-                image.marks.isEmpty() -> R.string.lightning_empty
+                image.marks.none(visibleArea::includes) -> R.string.lightning_empty
                 else -> R.string.lightning_areas
             }
             Text(stringResource(label), style = MaterialTheme.typography.labelLarge)
-            if (image != null) {
-                val format = remember(zone) { DateTimeFormatter.ofPattern("HH:mm", Locale.ROOT).withZone(zone) }
-                Text("${format.format(image.window.start)}–${format.format(image.window.end)} · © EUMETSAT",
-                    style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                if (trail != null) Text("●  ${format.format(trail.window.start)}–${format.format(trail.window.end)}",
-                    style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            // Reserve both times while loading. Changing the map padding can change the requested grid box.
+            val format = remember(zone) { DateTimeFormatter.ofPattern("HH:mm", Locale.ROOT).withZone(zone) }
+            val priorLabel = stringResource(R.string.lightning_previous)
+            val text = buildString {
+                if (image != null) append("${format.format(image.window.start)}–${format.format(image.window.end)} · © EUMETSAT")
+                if (trail != null && trail.marks.any(visibleArea::includes)) {
+                    append("\n●  ${format.format(trail.window.start)}–${format.format(trail.window.end)}")
+                }
             }
+            Text(text, minLines = 2, style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = if ("●" in text) Modifier.clearAndSetSemantics {
+                    contentDescription = text.replace("●", priorLabel)
+                } else Modifier)
         }
         val openMap = stringResource(R.string.lightning_live_a11y)
         TextButton(onClick = { links.openUri(liveLightningMap(viewport)) },

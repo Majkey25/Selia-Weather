@@ -316,7 +316,7 @@ test("lightning covers a completed five-minute interval and expires after 15 min
   assert.equal(lightningFresh(start, start + 1200000), false);
 });
 
-test("disabling lightning cancels the observation and a late raster cannot replace the map", async t => {
+test("lightning rejects unreadable images, recovers, and cancels late responses", async t => {
   const start = Math.floor(Date.now() / 300000) * 300000 - 600000;
   const elements = new Map();
   const get = id => {
@@ -324,7 +324,7 @@ test("disabling lightning cancels the observation and a late raster cannot repla
     return elements.get(id);
   };
   const globals = {
-    document:{getElementById:get, addEventListener() {}},
+    document:{getElementById:get, addEventListener() {}}, Path2D:class {},
     navigator:{onLine:true}, addEventListener() {},
     DOMParser:class { parseFromString() { return lightningCatalog(start); } },
     fetch:async () => ({ok:true, text:async () => "<catalog/>"}),
@@ -347,10 +347,30 @@ test("disabling lightning cancels the observation and a late raster cannot repla
   await flush();
   assert.equal(latest, 1);
   assert.ok(url.endsWith("&time=" + new Date(start).toISOString()));
+  let draws = 0;
+  get("flashes").getContext = () => ({
+    clearRect() {}, drawImage() { draws++; },
+    getImageData: () => ({ data:new Uint8ClampedArray(598 * 378 * 4) }),
+  });
+  finish({crossOrigin:null});
+  await flush();
+  assert.equal(draws, 0);
+  assert.match(get("lightning-status").textContent, /nepodařilo/);
+  stop();
+  get("lightning").onclick();
+  await flush();
+  finish({crossOrigin:"anonymous"});
+  await flush();
+  assert.equal(draws, 1);
+  assert.match(get("lightning-status").textContent, /EUMETSAT/);
+  stop();
+  get("lightning").onclick();
+  await flush();
   stop();
   assert.equal(signal.aborted, true);
-  finish({});
+  finish({crossOrigin:"anonymous"});
   await flush();
+  assert.equal(draws, 1);
   assert.equal(get("flashes").hidden, true);
   assert.equal(get("lightning-status").textContent, "");
   assert.equal(get("lightning")["aria-pressed"], "false");

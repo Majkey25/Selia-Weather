@@ -88,6 +88,9 @@ export function setupLightning(box, timeOf, picture, showLatest) {
       const bitmap = await picture(url, width, height, true, ctl.signal);
       if (ctl.signal.aborted) throw Error("Cancelled");
       if (!lightningFresh(start, Date.now())) { clear("Chybí čerstvé měření blesků."); return; }
+      // The precipitation renderer can fall back to opaque images. Drawing one here
+      // would permanently prevent pixel reads, even on a later successful refresh.
+      if (bitmap.crossOrigin !== "anonymous") throw Error("Lightning pixels unavailable");
       const detected = paint(canvas, bitmap);
       current = start;
       canvas.hidden = !detected;

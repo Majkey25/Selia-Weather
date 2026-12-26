@@ -1,6 +1,9 @@
 package cz.majkey.pocasicesko.ui
 
 import cz.majkey.pocasicesko.data.NativeRadarBounds
+import cz.majkey.pocasicesko.data.NativeRadarFrame
+import cz.majkey.pocasicesko.data.NativeRadarMode
+import java.time.Instant
 import cz.majkey.pocasicesko.data.NativeRadarSource
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotEquals
@@ -9,6 +12,19 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class NativeRadarGeometryTest {
+    @Test fun failedRadarRefreshWithOldImageDoesNotLeaveLightningLoading() {
+        val frame = NativeRadarFrame(Instant.parse("2026-12-26T18:25:00Z"), null, NativeRadarSource.CHMI_OBSERVED)
+        fun status(shown: NativeRadarFrame?, latest: NativeRadarFrame?, failed: Boolean) =
+            lightningAvailability(true, NativeRadarMode.OBSERVED, false, shown, latest, failed)
+        assertEquals(LightningAvailability.READY, status(frame, frame, false))
+        val next = frame.copy(validTime = frame.validTime.plusSeconds(300))
+        assertEquals(LightningAvailability.WAITING, status(frame, next, false))
+        assertEquals(LightningAvailability.UNAVAILABLE, status(frame, next, true))
+        assertEquals(LightningAvailability.UNAVAILABLE, status(frame, null, true))
+        assertEquals(LightningAvailability.READY, status(null, null, true))
+        assertEquals(LightningAvailability.READY, status(next, next, false))
+    }
+
     @Test fun unwrappedCameraSpansTheDateLineAndNeverDropsAWorldCopy() {
         val pacific = NativeRadarBounds(-25.0, 170.0, 25.0, 200.0)
         assertEquals(pacific, radarViewportBounds(-25.0, -190.0, 25.0, -160.0))

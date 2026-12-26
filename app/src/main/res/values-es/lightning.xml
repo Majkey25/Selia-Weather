@@ -7,6 +7,7 @@
     <string name="lightning_failed">Rayos no disponibles</string>
     <string name="lightning_stale">Datos de rayos desactualizados</string>
     <string name="lightning_outside">Acerca el mapa a Europa o África</string>
+    <string name="lightning_previous">Intervalo anterior</string>
     <string name="lightning_live">En vivo</string>
     <string name="lightning_live_a11y">Abrir los rayos en vivo en Blitzortung.org en el navegador</string>
     <string name="lightning_note">Los símbolos indican las zonas donde el satélite detectó destellos durante los cinco minutos indicados. Los puntos muestran los cinco minutos anteriores. No muestran el número de rayos ni dónde tocaron tierra. Los datos llegan con retraso y pueden omitir descargas. La capa se actualiza en la última imagen del radar. En vivo abre el mapa independiente de Blitzortung.org.</string>

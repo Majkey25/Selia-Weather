@@ -121,6 +121,7 @@ internal fun NativeRadarScreen(
         mutableStateOf(radarForecastBounds(viewport))
     }
     var viewportMeasured by remember(location.latitude, location.longitude) { mutableStateOf(false) }
+    var uncoveredViewport by remember(location.latitude, location.longitude) { mutableStateOf<NativeRadarBounds?>(null) }
     var czechViewport by remember(location.latitude, location.longitude) { mutableStateOf<NativeRadarBounds?>(null) }
     val czechRadar = czechViewport != null
     val effectiveRange = if (range == RadarForecastRange.NOWCAST && (!czechRadar || showClouds)) {
@@ -238,10 +239,11 @@ internal fun NativeRadarScreen(
                     viewport = it
                     forecastBounds = radarForecastBounds(it, forecastBounds)
                     // The playback controls obscure the padded area. Let the local product fill the open map.
+                    val bounds = projection.getVisibleRegion(false).latLngBounds
+                    uncoveredViewport = radarViewportBounds(bounds.latitudeSouth, bounds.longitudeWest,
+                        bounds.latitudeNorth, bounds.longitudeEast)
                     czechViewport = if (it.east - it.west <= chmiRadarCoverage.east - chmiRadarCoverage.west) {
-                        val bounds = projection.getVisibleRegion(false).latLngBounds
-                        radarViewportBounds(bounds.latitudeSouth, bounds.longitudeWest, bounds.latitudeNorth, bounds.longitudeEast)
-                            ?.takeIf(chmiRadarCoverage::contains)
+                        uncoveredViewport?.takeIf(chmiRadarCoverage::contains)
                     } else null
                     viewportMeasured = true
                 }
@@ -572,10 +574,11 @@ internal fun NativeRadarScreen(
         RadarPlaybackPanel(
             lightning = if (!lightning) null else ({
                 key(renderer) {
-                    LightningReadout(provider, viewport, zone,
-                        active = visible && ready && viewportMeasured && !playing &&
-                            mode == NativeRadarMode.OBSERVED && (visibleFrame == null || visibleFrame == frames.lastOrNull()),
-                        style = { renderer.map?.style })
+                    val availability = lightningAvailability(ready && viewportMeasured, mode, playing,
+                        visibleFrame, frames.lastOrNull(), failed)
+                    LightningReadout(provider, viewport, uncoveredViewport ?: viewport, zone,
+                        active = visible && availability == LightningAvailability.READY,
+                        blocked = availability == LightningAvailability.UNAVAILABLE, style = { renderer.map?.style })
                 }
             }),
             mode = mode,

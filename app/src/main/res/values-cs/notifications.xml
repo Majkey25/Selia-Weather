@@ -1,13 +1,13 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="notification_background_consent_title">Upozornění na počasí na pozadí</string>
-    <string name="notification_background_disclosure">Povolit aplikaci Selia Weather odesílání uložených souřadnic službám Open-Meteo, AviationWeather a ČÚZK/NWS pro upozornění a ranní přehledy i při zavřené aplikaci? Novou polohu zařízení nezjišťuje. Volbu můžete změnit v Oznámeních. Nastavení upozornění zůstane uložené. Přidané widgety se aktualizují samostatně.</string>
+    <string name="notification_background_disclosure">Povolit aplikaci RainReel odesílání uložených souřadnic službám Open-Meteo, AviationWeather a ČÚZK/NWS pro upozornění a ranní přehledy i při zavřené aplikaci? Novou polohu zařízení nezjišťuje. Volbu můžete změnit v Oznámeních. Nastavení upozornění zůstane uložené. Přidané widgety se aktualizují samostatně.</string>
     <string name="notification_background_allow">Povolit</string>
     <string name="notification_background_decline">Teď ne</string>
     <string name="notification_channel_blocked">Vypnuto v nastavení Androidu</string>
     <string name="notifications">Oznámení</string>
     <string name="notification_settings_summary">Upozornění pro poslední vybrané místo. Android může doručení zpozdit.</string>
-    <string name="notification_permission_summary">Android blokuje oznámení. Po povolení může Selia Weather odesílat uložené souřadnice službám Open-Meteo, AviationWeather a ČÚZK/NWS pro počasí a výstrahy i při zavřené aplikaci. Novou polohu zařízení nezjišťuje. Vaše nastavení upozornění je uložené.</string>
+    <string name="notification_permission_summary">Android blokuje oznámení. Po povolení může RainReel odesílat uložené souřadnice službám Open-Meteo, AviationWeather a ČÚZK/NWS pro počasí a výstrahy i při zavřené aplikaci. Novou polohu zařízení nezjišťuje. Vaše nastavení upozornění je uložené.</string>
     <string name="notification_enable">Povolit oznámení</string>
     <string name="notification_channel_settings">Nastavení Androidu pro %1$s</string>
     <string name="notification_rain">Déšť a deštník</string>

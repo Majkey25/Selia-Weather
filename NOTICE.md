@@ -105,7 +105,7 @@ attribution recorded in `research/static-source-registry.json`.
 
 ## commons-suncalc 3.11
 
-Selia Weather uses `org.shredzone.commons:commons-suncalc:3.11` for offline Sun and Moon
+RainReel uses `org.shredzone.commons:commons-suncalc:3.11` for offline Sun and Moon
 calculations.
 
 - Copyright 2017 Richard "Shred" Körber and contributors.

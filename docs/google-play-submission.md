@@ -1,7 +1,7 @@
 # Google Play submission reference
 
-- Store name: `Selia Weather: Weather Radar`
-- Launcher name: `Weather`
+- Store name: `RainReel: Weather Radar`
+- Launcher name: `RainReel`
 - Package: `com.majkeylab.weatheraladin`
 - Default language: English (`en-US`)
 - Category: Weather
@@ -45,4 +45,4 @@ The location disclosure covers Open-Meteo forecasts, NASA POWER archives, Aviati
 
 ## Assets
 
-`en-US` owns the default icon, feature graphic, and six phone screenshots. `cs-CZ` has its own Czech feature graphic and six phone screenshots. The `de-DE`, `es-ES`, and `fr-FR` listings omit image directories and inherit the default English assets. The fresh 2026-09-24 poster order, capture provenance, and verification are recorded in [the store artwork manifest](store/2026-09-24/manifest.md).
+`en-US` owns the default icon, feature graphic, and six phone screenshots. `cs-CZ` has its own Czech feature graphic and six phone screenshots. The `de-DE`, `es-ES`, and `fr-FR` listings omit image directories and inherit the default English assets. The [RainReel artwork manifest](store/2026-12-26/manifest.json) lists the new posters and feature graphics. They use the [original Android captures](store/captures/2026-11-02/) from version 0.7.26.

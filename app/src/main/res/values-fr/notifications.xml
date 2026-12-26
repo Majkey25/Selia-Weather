@@ -1,13 +1,13 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="notification_background_consent_title">Alertes météo en arrière-plan</string>
-    <string name="notification_background_disclosure">Autoriser Selia Weather à envoyer les coordonnées enregistrées à Open-Meteo, AviationWeather et ČÚZK/NWS pour les alertes et bulletins matinaux quand l’application est fermée ? Aucune nouvelle position n’est relevée. Ce choix est modifiable dans Notifications. Vos réglages sont conservés. Les widgets ajoutés se mettent à jour séparément.</string>
+    <string name="notification_background_disclosure">Autoriser RainReel à envoyer les coordonnées enregistrées à Open-Meteo, AviationWeather et ČÚZK/NWS pour les alertes et bulletins matinaux quand l’application est fermée ? Aucune nouvelle position n’est relevée. Ce choix est modifiable dans Notifications. Vos réglages sont conservés. Les widgets ajoutés se mettent à jour séparément.</string>
     <string name="notification_background_allow">Autoriser</string>
     <string name="notification_background_decline">Pas maintenant</string>
     <string name="notification_channel_blocked">Désactivé dans les paramètres Android</string>
     <string name="notifications">Notifications</string>
     <string name="notification_settings_summary">Alertes pour le dernier lieu sélectionné. Android peut retarder leur réception.</string>
-    <string name="notification_permission_summary">Android bloque les notifications. Les autoriser permet à Selia Weather d’envoyer les coordonnées enregistrées à Open-Meteo, AviationWeather et ČÚZK/NWS pour la météo et les alertes quand l’application est fermée. Aucune nouvelle position n’est relevée. Vos préférences sont enregistrées.</string>
+    <string name="notification_permission_summary">Android bloque les notifications. Les autoriser permet à RainReel d’envoyer les coordonnées enregistrées à Open-Meteo, AviationWeather et ČÚZK/NWS pour la météo et les alertes quand l’application est fermée. Aucune nouvelle position n’est relevée. Vos préférences sont enregistrées.</string>
     <string name="notification_enable">Activer les notifications</string>
     <string name="notification_channel_settings">Paramètres Android pour %1$s</string>
     <string name="notification_rain">Pluie et parapluie</string>

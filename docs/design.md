@@ -2,7 +2,7 @@
 
 ## Purpose
 
-Selia Weather answers a practical question worldwide: what will the weather do at this exact place today and over the next days? The app keeps the first screen focused on current conditions, the 24-hour outlook, and the 14-day forecast. Search, favourites, current location, exact coordinates, maps, and the widget remain one action away.
+RainReel answers a practical question worldwide: what will the weather do at this exact place today and over the next days? The app keeps the first screen focused on current conditions, the 24-hour outlook, and the 14-day forecast. Search, favourites, current location, exact coordinates, maps, and the widget remain one action away.
 
 ## Data
 
@@ -14,7 +14,7 @@ Selia Weather answers a practical question worldwide: what will the weather do a
 - Nearby ČHMÚ automatic stations correct only current Czech conditions when observations are fresh.
 - The app stores the last successful forecast locally for offline display and widgets.
 
-Selia Weather identifies these providers but is not affiliated with them.
+RainReel identifies these providers but is not affiliated with them.
 
 ## Information structure
 

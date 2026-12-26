@@ -1,7 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources xmlns:tools="http://schemas.android.com/tools">
-    <string name="app_name">Weather</string>
-    <string name="product_name" translatable="false">Selia Weather</string>
+    <string name="app_name">RainReel</string>
+    <string name="product_name" translatable="false">RainReel</string>
     <string name="widget_description">Time and weather for the selected location</string>
     <string name="weather_icon">Weather icon</string>
     <string name="widget_placeholder_city">Open the app</string>
@@ -123,7 +123,7 @@
     <string name="wind_value">%1$s km/h</string>
     <string name="locations">Locations</string>
     <string name="use_my_location">Use my location</string>
-    <string name="location_purpose">Selia Weather sends selected coordinates to Open-Meteo, AviationWeather and ČÚZK/NWS for weather and warnings, and to Android Geocoder to name your place. Widgets and enabled alerts can reuse saved coordinates with the app closed. Your movement is not tracked.</string>
+    <string name="location_purpose">RainReel sends selected coordinates to Open-Meteo, AviationWeather and ČÚZK/NWS for weather and warnings, and to Android Geocoder to name your place. Widgets and enabled alerts can reuse saved coordinates with the app closed. Your movement is not tracked.</string>
     <string name="choose_point_on_map">Choose point on map</string>
     <string name="pinned_location_purpose">Save an exact point such as a field.</string>
     <string name="pinned_location_title">Exact point</string>

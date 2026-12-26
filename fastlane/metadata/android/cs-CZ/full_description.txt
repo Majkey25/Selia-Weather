@@ -1,4 +1,4 @@
-Selia Weather spojuje předpověď pro celý svět, radar, vlastní widget a pětiletý archiv počasí. Bez účtu, reklam a nákupu Premium.
+RainReel spojuje předpověď pro celý svět, radar, vlastní widget a pětiletý archiv počasí. Bez účtu, reklam a nákupu Premium.
 
 Zeptejte se AI na historii počasí. Procházejte denní odhady NASA POWER, vyberte období a spočítejte úhrn srážek s údajem o pokrytí daty. Po potvrzení můžete sdílet celý pětiletý CSV archiv a svou otázku do kompatibilní nainstalované AI aplikace. Podpora souboru závisí na příjemci, případně lze CSV nahrát ručně. Archiv obsahuje modelové a satelitní odhady pro oblast, nikoli měření čidla přímo ve vybraném bodě.
 

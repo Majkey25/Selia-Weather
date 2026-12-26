@@ -1,13 +1,13 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="notification_background_consent_title">Wetterhinweise im Hintergrund</string>
-    <string name="notification_background_disclosure">Darf Selia Weather gespeicherte Koordinaten bei geschlossener App für Wetterhinweise und Morgenberichte an Open-Meteo, AviationWeather und ČÚZK/NWS senden? Es wird kein neuer Gerätestandort gelesen. Die Auswahl ist unter Benachrichtigungen änderbar. Ihre Hinweiseinstellungen bleiben erhalten. Hinzugefügte Widgets werden separat aktualisiert.</string>
+    <string name="notification_background_disclosure">Darf RainReel gespeicherte Koordinaten bei geschlossener App für Wetterhinweise und Morgenberichte an Open-Meteo, AviationWeather und ČÚZK/NWS senden? Es wird kein neuer Gerätestandort gelesen. Die Auswahl ist unter Benachrichtigungen änderbar. Ihre Hinweiseinstellungen bleiben erhalten. Hinzugefügte Widgets werden separat aktualisiert.</string>
     <string name="notification_background_allow">Erlauben</string>
     <string name="notification_background_decline">Jetzt nicht</string>
     <string name="notification_channel_blocked">In den Android-Einstellungen deaktiviert</string>
     <string name="notifications">Benachrichtigungen</string>
     <string name="notification_settings_summary">Hinweise für den zuletzt gewählten Ort. Android kann die Zustellung verzögern.</string>
-    <string name="notification_permission_summary">Android blockiert Benachrichtigungen. Nach der Freigabe kann Selia Weather gespeicherte Koordinaten bei geschlossener App für Wetter und Warnungen an Open-Meteo, AviationWeather und ČÚZK/NWS senden. Kein neuer Gerätestandort wird gelesen. Ihre Einstellungen bleiben gespeichert.</string>
+    <string name="notification_permission_summary">Android blockiert Benachrichtigungen. Nach der Freigabe kann RainReel gespeicherte Koordinaten bei geschlossener App für Wetter und Warnungen an Open-Meteo, AviationWeather und ČÚZK/NWS senden. Kein neuer Gerätestandort wird gelesen. Ihre Einstellungen bleiben gespeichert.</string>
     <string name="notification_enable">Benachrichtigungen erlauben</string>
     <string name="notification_channel_settings">Android-Einstellungen für %1$s</string>
     <string name="notification_rain">Regen und Regenschirm</string>

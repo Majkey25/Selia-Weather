@@ -2,7 +2,7 @@
 
 ## Current result
 
-Selia Weather selects a calibration region from the requested coordinates and country. Regions
+RainReel selects a calibration region from the requested coordinates and country. Regions
 cover Czechia, Europe, North America, South America, Africa, south/central Asia, east Asia,
 northern Asia, Oceania, and global fallback. The selector does not discard independent global
 model families.

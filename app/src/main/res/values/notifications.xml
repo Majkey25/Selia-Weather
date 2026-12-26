@@ -1,13 +1,13 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="notification_background_consent_title">Background weather alerts</string>
-    <string name="notification_background_disclosure">Allow Selia Weather to send saved coordinates to Open-Meteo, AviationWeather and ČÚZK/NWS for weather alerts and morning briefings while the app is closed? It does not read a new device location. You can change this in Notifications. Your saved alert choices are kept. Widgets you add refresh separately.</string>
+    <string name="notification_background_disclosure">Allow RainReel to send saved coordinates to Open-Meteo, AviationWeather and ČÚZK/NWS for weather alerts and morning briefings while the app is closed? It does not read a new device location. You can change this in Notifications. Your saved alert choices are kept. Widgets you add refresh separately.</string>
     <string name="notification_background_allow">Allow</string>
     <string name="notification_background_decline">Not now</string>
     <string name="notifications">Notifications</string>
     <string name="notification_settings_summary">Alerts for the last selected place. Android may delay delivery.</string>
     <string name="notification_channel_blocked">Disabled in Android settings</string>
-    <string name="notification_permission_summary">Android notifications are blocked. Enabling them lets Selia Weather send saved coordinates to Open-Meteo, AviationWeather and ČÚZK/NWS for weather and warnings with the app closed. No new device location is read. Your alert preferences are saved.</string>
+    <string name="notification_permission_summary">Android notifications are blocked. Enabling them lets RainReel send saved coordinates to Open-Meteo, AviationWeather and ČÚZK/NWS for weather and warnings with the app closed. No new device location is read. Your alert preferences are saved.</string>
     <string name="notification_enable">Enable notifications</string>
     <string name="notification_channel_settings">Android settings for %1$s</string>
     <string name="notification_rain">Rain and umbrella</string>

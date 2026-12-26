@@ -23,7 +23,7 @@ public final class RenderStoreScreenshots {
     private static final Color SECONDARY = new Color(0x5F6560);
     private static final Path CAPTURES = Path.of("docs/store/captures/2026-11-02");
     private static final Path OUTPUT = Path.of("fastlane/metadata/android");
-    private static final Path REVIEW = Path.of("docs/store/2026-11-02");
+    private static final Path REVIEW = Path.of("docs/store/2026-12-26");
     private static final Slide[] SLIDES = {
         new Slide("01-weather.png", "Your weather.\nAt a glance.",
             "The forecast, feels-like temperature and the days ahead.",
@@ -105,7 +105,7 @@ public final class RenderStoreScreenshots {
         graphics.drawImage(icon, 76, 62, 50, 50, null);
         graphics.setColor(TEXT);
         graphics.setFont(new Font("Segoe UI", Font.BOLD, 26));
-        graphics.drawString("SELIA WEATHER", 144, 97);
+        graphics.drawString("RAINREEL", 144, 97);
         graphics.setFont(new Font("Segoe UI", Font.BOLD, 80));
         String[] title = (locale.equals("cs-CZ") ? slide.csTitle : slide.enTitle).split("\n");
         if (title.length != 2) throw new IllegalArgumentException("Expected a two-line title");
@@ -152,7 +152,7 @@ public final class RenderStoreScreenshots {
             graphics.drawImage(icon, 58, 48, 56, 56, null);
             graphics.setColor(TEXT);
             graphics.setFont(new Font("Segoe UI", Font.BOLD, 30));
-            graphics.drawString("SELIA WEATHER", 130, 87);
+            graphics.drawString("RAINREEL", 130, 87);
             graphics.setFont(new Font("Segoe UI", Font.BOLD, 60));
             drawLine(graphics, locale.equals("cs-CZ") ? "Vaše počasí." : "Your weather.", 58, 222, 530);
             drawLine(graphics, locale.equals("cs-CZ") ? "Váš styl." : "Your way.", 58, 296, 530);
@@ -176,7 +176,7 @@ public final class RenderStoreScreenshots {
             graphics.drawImage(icon, 88, 96, 64, 64, null);
             graphics.setColor(TEXT);
             graphics.setFont(new Font("Segoe UI", Font.BOLD, 32));
-            graphics.drawString("SELIA WEATHER", 174, 140);
+            graphics.drawString("RAINREEL", 174, 140);
             graphics.setFont(new Font("Segoe UI", Font.BOLD, 90));
             drawLine(graphics, locale.equals("cs-CZ") ? "Vaše počasí." : "Your weather.", 88, 330, 660);
             drawLine(graphics, locale.equals("cs-CZ") ? "Váš styl." : "Your way.", 88, 438, 660);

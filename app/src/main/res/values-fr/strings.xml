@@ -1,6 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <string name="app_name">Weather</string>
+    <string name="app_name">RainReel</string>
     <string name="widget_description">Heure et météo pour le lieu sélectionné</string>
     <string name="weather_icon">Icône météo</string>
     <string name="widget_placeholder_city">Ouvrir l’application</string>
@@ -122,7 +122,7 @@
     <string name="wind_value">%1$s km/h</string>
     <string name="locations">Lieux</string>
     <string name="use_my_location">Utiliser ma position</string>
-    <string name="location_purpose">Selia Weather envoie les coordonnées choisies à Open-Meteo, AviationWeather et ČÚZK/NWS pour la météo et les alertes, et à Android Geocoder pour nommer le lieu. Les widgets et avis activés peuvent les réutiliser quand l’application est fermée. Vos déplacements ne sont pas suivis.</string>
+    <string name="location_purpose">RainReel envoie les coordonnées choisies à Open-Meteo, AviationWeather et ČÚZK/NWS pour la météo et les alertes, et à Android Geocoder pour nommer le lieu. Les widgets et avis activés peuvent les réutiliser quand l’application est fermée. Vos déplacements ne sont pas suivis.</string>
     <string name="choose_point_on_map">Choisir un point sur la carte</string>
     <string name="pinned_location_purpose">Enregistrez un point précis, comme un champ.</string>
     <string name="pinned_location_title">Point précis</string>

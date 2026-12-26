@@ -1,4 +1,4 @@
-Selia Weather muestra el tiempo mundial sin cuenta, con radar observado, selección regional de modelos y un widget personalizable. Esta versión no contiene anuncios ni Premium.
+RainReel muestra el tiempo mundial sin cuenta, con radar observado, selección regional de modelos y un widget personalizable. Esta versión no contiene anuncios ni Premium.
 
 Pregunta a la IA sobre el archivo meteorológico. Elige un período entre cinco años de estimaciones diarias NASA POWER y consulta la lluvia total con su cobertura de datos. Tras confirmar, comparte el CSV completo y tu pregunta con una app compatible instalada de ChatGPT, Gemini, Claude o Grok. Se solicita una respuesta en el idioma de la app. La compatibilidad de archivos depende del receptor; también puedes subirlos manualmente. Son estimaciones en una cuadrícula, no mediciones directas del punto elegido.
 
@@ -12,4 +12,4 @@ El mapa de radar nativo ofrece modos separados de previsión y observación, zoo
 
 Crea tu propio widget de inicio. Cada widget puede tener colores, transparencia, degradado o imagen de fondo, tamaño de texto, alineación, etiqueta y campos meteorológicos propios. Si Android no puede leer una imagen elegida, el widget usa el fondo de color configurado y sigue funcionando.
 
-Selia Weather es compatible con Android 10 y versiones posteriores. Por defecto sigue el idioma del sistema. En la app puedes elegir inglés, checo, alemán, español o francés.
+RainReel es compatible con Android 10 y versiones posteriores. Por defecto sigue el idioma del sistema. En la app puedes elegir inglés, checo, alemán, español o francés.

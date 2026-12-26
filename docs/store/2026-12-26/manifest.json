@@ -1,0 +1,110 @@
+{
+  "app": "RainReel",
+  "appVersion": "0.7.53",
+  "renderedOn": "2026-12-26",
+  "captureAppVersion": "0.7.26",
+  "capturedOn": "2026-11-02",
+  "captureDevice": "Huawei YAL-L21 Android 10",
+  "captureDirectory": "docs/store/captures/2026-11-02",
+  "renderer": "tools/RenderStoreScreenshots.java",
+  "widgetUsesDemoWeather": true,
+  "appScreenRetouched": false,
+  "assets": [
+    {
+      "path": "fastlane/metadata/android/en-US/images/phoneScreenshots/01-weather.png",
+      "width": 1080,
+      "height": 1920,
+      "sha256": "08bc3b80f78a23af80eabb494bed156d2a186fab98501584278db60544e84566"
+    },
+    {
+      "path": "fastlane/metadata/android/en-US/images/phoneScreenshots/02-widget.png",
+      "width": 1080,
+      "height": 1920,
+      "sha256": "9cad6526772c45c116cc5e051148abc52c0dd369570b3c48d7f97270b31f6281"
+    },
+    {
+      "path": "fastlane/metadata/android/en-US/images/phoneScreenshots/03-forecast-map.png",
+      "width": 1080,
+      "height": 1920,
+      "sha256": "2ef4a5efde8a2f6ad3602753c3baecebfb678864cb1ea6b84c403a9b8b3d6a46"
+    },
+    {
+      "path": "fastlane/metadata/android/en-US/images/phoneScreenshots/04-hourly.png",
+      "width": 1080,
+      "height": 1920,
+      "sha256": "686918d8841bbee90fb0a283576f8b94865d880f11a09d7c706a236c459d100e"
+    },
+    {
+      "path": "fastlane/metadata/android/en-US/images/phoneScreenshots/05-history.png",
+      "width": 1080,
+      "height": 1920,
+      "sha256": "391ad35aea6a60542bea0da16a7f02c80fec8e434529dd6cadd1cf8b10b77f87"
+    },
+    {
+      "path": "fastlane/metadata/android/en-US/images/phoneScreenshots/06-ask-ai.png",
+      "width": 1080,
+      "height": 1920,
+      "sha256": "ecd7a66753ba56d87532f4cd37f23bfa47917ba734a0ebadd6fb46a347514403"
+    },
+    {
+      "path": "fastlane/metadata/android/en-US/images/featureGraphic.png",
+      "width": 1024,
+      "height": 500,
+      "sha256": "9ab3e6a0e792998bda9a14378923914b9ce71936031562a84785065316c25182"
+    },
+    {
+      "path": "docs/store/2026-12-26/en-US/social-cover.png",
+      "width": 1600,
+      "height": 1200,
+      "sha256": "68682d8211b51b784d4269fc25675f51d17ff4b30c61bbc8f321d9f179645bc6"
+    },
+    {
+      "path": "fastlane/metadata/android/cs-CZ/images/phoneScreenshots/01-weather.png",
+      "width": 1080,
+      "height": 1920,
+      "sha256": "8c7c40d429c48a799834c7d28bfb90ecc8ce1c7d04c0f551450ea6a7ae8354c0"
+    },
+    {
+      "path": "fastlane/metadata/android/cs-CZ/images/phoneScreenshots/02-widget.png",
+      "width": 1080,
+      "height": 1920,
+      "sha256": "5b81bdb2b48b61fc4466f5007a0f0b048ba0a6f8f20f5845c2dec17eedc7e739"
+    },
+    {
+      "path": "fastlane/metadata/android/cs-CZ/images/phoneScreenshots/03-forecast-map.png",
+      "width": 1080,
+      "height": 1920,
+      "sha256": "a1e024456c0a619bafa9f730f6bf90897d8d77cf0eaad67dcc69bdf7caef4f25"
+    },
+    {
+      "path": "fastlane/metadata/android/cs-CZ/images/phoneScreenshots/04-hourly.png",
+      "width": 1080,
+      "height": 1920,
+      "sha256": "a8c97bc646509525a3933cfe52fb4d60adbf34c6d5485ed6ba7eb40bc79d02b1"
+    },
+    {
+      "path": "fastlane/metadata/android/cs-CZ/images/phoneScreenshots/05-history.png",
+      "width": 1080,
+      "height": 1920,
+      "sha256": "e3e8b47780577c0a45866e0f49871b5bd2050e69487c880b7fcc9104bd7568c7"
+    },
+    {
+      "path": "fastlane/metadata/android/cs-CZ/images/phoneScreenshots/06-ask-ai.png",
+      "width": 1080,
+      "height": 1920,
+      "sha256": "79d863b46b8fb963d4c362fd61561d4e4932ac0220ac7405e0f25300fd76edf3"
+    },
+    {
+      "path": "fastlane/metadata/android/cs-CZ/images/featureGraphic.png",
+      "width": 1024,
+      "height": 500,
+      "sha256": "d07974abaa8f6a5df310273221b1f21f254069eba7431e742c308b8525b6d0b4"
+    },
+    {
+      "path": "docs/store/2026-12-26/cs-CZ/social-cover.png",
+      "width": 1600,
+      "height": 1200,
+      "sha256": "282c02eabdd1f6c8957142934c87f1500ec8dfd59f43a19962d8f244046e1c50"
+    }
+  ]
+}

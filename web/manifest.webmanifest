@@ -1,7 +1,7 @@
 {
   "id": "./",
-  "name": "Selia Weather",
-  "short_name": "Selia Weather",
+  "name": "RainReel",
+  "short_name": "RainReel",
   "description": "Místní a světová předpověď, offline přehled a český model ALADIN.",
   "lang": "cs",
   "start_url": "./",

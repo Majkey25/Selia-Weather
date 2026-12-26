@@ -21,13 +21,13 @@ class LauncherIconTest {
                 .single { it.attributes.getNamedItem("name").nodeValue == "app_name" }
                 .textContent
 
-            assertEquals("Weather", label)
+            assertEquals("RainReel", label)
             assertTrue(label.length <= 10)
         }
     }
 
     @Test
-    fun productNameUsesSeliaWeatherIdentity() {
+    fun productNameUsesRainReelIdentity() {
         val strings = File(System.getProperty("user.dir"), "src/main/res/values/strings.xml")
         val document = DocumentBuilderFactory.newInstance().newDocumentBuilder().parse(strings)
         val entries = document.getElementsByTagName("string")
@@ -35,7 +35,7 @@ class LauncherIconTest {
             .map { entries.item(it) }
             .single { it.attributes.getNamedItem("name").nodeValue == "product_name" }
 
-        assertEquals("Selia Weather", productName.textContent)
+        assertEquals("RainReel", productName.textContent)
     }
 
     @Test

@@ -1,8 +1,8 @@
 <p align="center">
-  <img src="fastlane/metadata/android/en-US/images/icon.png" width="96" alt="Selia Weather icon">
+  <img src="fastlane/metadata/android/en-US/images/icon.png" width="96" alt="RainReel icon">
 </p>
 
-<h1 align="center">Selia Weather</h1>
+<h1 align="center">RainReel</h1>
 
 <p align="center">A focused worldwide Android weather app with regional model routing, observed radar, and an adaptive widget.</p>
 
@@ -14,7 +14,7 @@
 </p>
 
 <p align="center">
-  <img src="fastlane/metadata/android/en-US/images/phoneScreenshots/01-weather.png" width="200" alt="Selia Weather forecast and next 24 hours">
+  <img src="fastlane/metadata/android/en-US/images/phoneScreenshots/01-weather.png" width="200" alt="RainReel forecast and next 24 hours">
   &nbsp;&nbsp;
   <img src="fastlane/metadata/android/en-US/images/phoneScreenshots/03-forecast-map.png" width="200" alt="ECCC GDPS precipitation forecast on the native radar map">
   &nbsp;&nbsp;
@@ -84,7 +84,7 @@ The [research workflow](research/README.md) can freeze future forecasts and late
 - [ČHMÚ current station data](https://opendata.chmi.cz/meteorology/climate/now/)
 - [ČHMÚ open weather data](https://opendata.chmi.cz/meteorology/weather/)
 
-The historical data was obtained from the NASA Langley Research Center POWER project funded through the NASA Earth Science Division. CSV exports include the POWER Daily API version and access time. Selia Weather is not an official NASA, ČHMÚ, or Open-Meteo app.
+The historical data was obtained from the NASA Langley Research Center POWER project funded through the NASA Earth Science Division. CSV exports include the POWER Daily API version and access time. RainReel is not an official NASA, ČHMÚ, or Open-Meteo app.
 
 ## Background notifications
 
@@ -94,7 +94,7 @@ On Android 12+, **Background delivery → Allow timely alerts** opens Alarms & r
 
 ## Language and requirements
 
-Selia Weather supports Android 10 and later. It follows the Android system language by default. English is the fallback for unsupported system languages. You can select English, Czech, German, Spanish, or French in the app.
+RainReel supports Android 10 and later. It follows the Android system language by default. English is the fallback for unsupported system languages. You can select English, Czech, German, Spanish, or French in the app.
 
 Settings groups language, units, notifications, official warnings, appearance, widgets, and support into separate menus. Swipe left from Weather to Radar, or right to return. On Radar, swipe the header to go back. Drags on the map pan the map, and fullscreen keeps all gestures in Radar.
 
@@ -144,7 +144,7 @@ The app has no developer account or separate analytics SDK. It keeps the selecte
 
 ## Status
 
-The app uses the product identity Selia Weather and the short launcher label Weather. It keeps the public package `com.majkeylab.weatheraladin`, so existing Play installations update normally. The GitHub Latest link points to stable builds; prereleases remain available for testing. Published calibration remains diagnostic until its source, provenance and holdout checks pass. Google Play uses a separate private upload key and Play App Signing.
+Android shows RainReel under the app icon. The app keeps the public package `com.majkeylab.weatheraladin`, so existing Play installations update normally. The GitHub Latest link points to stable builds; prereleases remain available for testing. Published calibration remains diagnostic until its source, provenance and holdout checks pass. Google Play uses a separate private upload key and Play App Signing.
 
 ## Legal information
 

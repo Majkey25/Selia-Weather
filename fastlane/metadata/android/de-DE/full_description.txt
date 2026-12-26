@@ -1,4 +1,4 @@
-Selia Weather zeigt weltweites Wetter ohne Konto, mit beobachtetem Radar, regionaler Modellauswahl und anpassbarem Widget. Diese Version enthält keine Werbung und kein Premium.
+RainReel zeigt weltweites Wetter ohne Konto, mit beobachtetem Radar, regionaler Modellauswahl und anpassbarem Widget. Diese Version enthält keine Werbung und kein Premium.
 
 Fragen Sie KI zum Wetterarchiv. Wählen Sie einen Zeitraum aus fünf Jahren täglicher NASA-POWER-Schätzungen und sehen Sie Niederschlagssummen mit Datenabdeckung. Nach Bestätigung teilen Sie die vollständige CSV und Ihre Frage mit einer kompatiblen installierten ChatGPT-, Gemini-, Claude- oder Grok-App. Die Antwort wird in der App-Sprache angefordert. Dateiunterstützung hängt vom Empfänger ab; manueller Upload bleibt möglich. Das Archiv enthält Raster-Schätzungen, keine Messung direkt am gewählten Punkt.
 
@@ -12,4 +12,4 @@ Die native Radarkarte bietet getrennte Modi für Vorhersage und Beobachtung, Zoo
 
 Gestalten Sie Ihr eigenes Startbildschirm-Widget. Jedes Widget kann eigene Farben, Transparenz, Verlauf oder Hintergrundbild, Textgröße, Ausrichtung, Beschriftung und sichtbare Wetterdaten verwenden. Wenn Android ein Bild nicht mehr lesen kann, nutzt das Widget seinen Farbhintergrund und funktioniert weiter.
 
-Selia Weather unterstützt Android 10 und neuer. Standardmäßig folgt die App der Systemsprache. In der App können Sie Englisch, Tschechisch, Deutsch, Spanisch oder Französisch wählen.
+RainReel unterstützt Android 10 und neuer. Standardmäßig folgt die App der Systemsprache. In der App können Sie Englisch, Tschechisch, Deutsch, Spanisch oder Französisch wählen.

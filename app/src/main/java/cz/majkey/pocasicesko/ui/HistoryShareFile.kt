@@ -14,8 +14,9 @@ internal fun createHistoryShareFile(cacheDirectory: File, csv: String): File {
     try {
         file.writeText(csv, Charsets.UTF_8)
         val previous = directory.listFiles { candidate ->
-            candidate != file && candidate.isFile &&
-                ((candidate.name.startsWith(HISTORY_SHARE_PREFIX) && candidate.extension == "csv") ||
+            candidate != file && candidate.isFile && candidate.extension == "csv" &&
+                (candidate.name.startsWith(HISTORY_SHARE_PREFIX) ||
+                    candidate.name.startsWith("selia_weather_history_") ||
                     candidate.name == "selia_vetra_history.csv")
         } ?: throw IOException("History exports could not be listed.")
         val cutoff = System.currentTimeMillis() - TimeUnit.DAYS.toMillis(7)
@@ -36,4 +37,4 @@ internal fun createHistoryShareFile(cacheDirectory: File, csv: String): File {
 }
 
 internal const val MAX_HISTORY_SHARE_FILES = 12
-private const val HISTORY_SHARE_PREFIX = "selia_weather_history_"
+private const val HISTORY_SHARE_PREFIX = "rainreel_history_"

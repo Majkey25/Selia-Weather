@@ -339,7 +339,7 @@ $("save").onclick = ()=>{
   const data = {version:1,favorites:saved,forecast:snapshot};
   const link = el("a");
   link.href = URL.createObjectURL(new Blob([JSON.stringify(data)],{type:"application/json"}));
-  link.download = "selia-weather.json";
+  link.download = "rainreel.json";
   link.click();
   setTimeout(()=>URL.revokeObjectURL(link.href),30000);
 };
@@ -362,7 +362,7 @@ $("open").onchange = async ev=>{
     if (id!==selection) return;
     if (data.version!==1) throw Error("Unknown version");
     restore(data);
-  } catch { $("filemsg").textContent="Soubor nelze otevřít. Vyber soubor JSON ze Selia Weather."; }
+  } catch { $("filemsg").textContent="Soubor nelze otevřít. Vyber soubor JSON z aplikace RainReel."; }
 };
 const prefix = "selia.weather.web.v1:";
 $("legacy").onclick = ()=>{

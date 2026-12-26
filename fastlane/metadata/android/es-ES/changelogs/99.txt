@@ -1,0 +1,1 @@
+La aplicación ahora se llama RainReel en la pantalla de inicio. Se conservan tus lugares guardados, ajustes y widgets.

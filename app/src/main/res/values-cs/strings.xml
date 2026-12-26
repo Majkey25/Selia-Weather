@@ -1,6 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <string name="app_name">Weather</string>
+    <string name="app_name">RainReel</string>
     <string name="widget_description">Čas a počasí pro vybranou lokalitu</string>
     <string name="weather_icon">Ikona počasí</string>
     <string name="widget_placeholder_city">Otevřete aplikaci</string>
@@ -122,7 +122,7 @@
     <string name="wind_value">%1$s km/h</string>
     <string name="locations">Místa</string>
     <string name="use_my_location">Použít moji polohu</string>
-    <string name="location_purpose">Selia Weather odesílá vybrané souřadnice službám Open-Meteo, AviationWeather a ČÚZK/NWS pro počasí a výstrahy a službě Android Geocoder pro název místa. Widgety a zapnutá upozornění mohou používat uložené souřadnice i při zavřené aplikaci. Váš pohyb se nesleduje.</string>
+    <string name="location_purpose">RainReel odesílá vybrané souřadnice službám Open-Meteo, AviationWeather a ČÚZK/NWS pro počasí a výstrahy a službě Android Geocoder pro název místa. Widgety a zapnutá upozornění mohou používat uložené souřadnice i při zavřené aplikaci. Váš pohyb se nesleduje.</string>
     <string name="choose_point_on_map">Vybrat bod na mapě</string>
     <string name="pinned_location_purpose">Uložte přesný bod, například vlastní pole.</string>
     <string name="pinned_location_title">Přesný bod</string>

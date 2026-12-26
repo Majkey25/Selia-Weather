@@ -1,5 +1,10 @@
 # Changelog
 
+## [0.7.53] - 2026-12-26
+
+- Selia Weather is now RainReel on Android and the web. The update keeps saved places, settings and widgets.
+- New exports use the RainReel name. You can still open existing web forecast files.
+
 ## [0.7.52] - 2026-12-26
 
 - Turn on Lightning to follow the latest satellite detections on the radar. Android shows recent areas as bolts and the preceding five minutes as orange dots. The Czech web app shows the latest interval.

@@ -1,4 +1,4 @@
-Selia Weather brings together worldwide forecasts, radar, a custom widget and a five-year weather archive. No app account, ads or Premium purchase is required.
+RainReel brings together worldwide forecasts, radar, a custom widget and a five-year weather archive. No app account, ads or Premium purchase is required.
 
 Ask AI about weather history. Browse daily NASA POWER estimates, choose a date range and calculate rainfall totals with data coverage. After confirmation, share the full five-year CSV with your question through a compatible installed ChatGPT, Gemini, Claude or Grok app. The prompt requests an answer in the weather app's language. File support depends on the recipient; a manual-upload fallback is available. The archive contains model and satellite grid estimates, not measurements from a sensor at your selected point.
 
@@ -12,4 +12,4 @@ The native radar map has separate Forecast and Observed modes, with zoom, pan, a
 
 Build your own launcher widget. Each widget can use its own colours, transparency, gradient or custom-image background, text scale, alignment, label, and visible weather fields. If Android can no longer read a selected image, the widget uses its configured colour background and keeps working.
 
-Selia Weather supports Android 10 and later. It follows your system language by default. You can select English, Czech, German, Spanish, or French in the app.
+RainReel supports Android 10 and later. It follows your system language by default. You can select English, Czech, German, Spanish, or French in the app.

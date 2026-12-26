@@ -1,4 +1,4 @@
-# Selia Weather · web
+# RainReel · web
 The [Czech web app](https://majkey25.github.io/Selia-Weather/app/start.html) runs without a backend, key, analytics or package installation. The existing Pages workflow stages only the listed public assets under /app/ beside the [privacy policy](https://majkey25.github.io/Selia-Weather/#web) and the calibration feed. Test the app on HTTPS or localhost. Pages also stages index.html as start.html so the v2 worker will bypass its cached startup page. Keep versioned asset URLs in sync with sw.js. Existing direct /app/ bookmarks may still run v2 once before the browser updates the worker.
 
 ```sh

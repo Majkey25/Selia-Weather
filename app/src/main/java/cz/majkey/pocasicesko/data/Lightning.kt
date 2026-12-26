@@ -15,7 +15,9 @@ private val preciseTime = DateTimeFormatterBuilder().appendInstant(3).toFormatte
 // MTG LI timestamps mark the start of a five-minute accumulation, not individual strike times.
 internal data class LightningWindow(val start: Instant) {
     val end: Instant = start.plusSeconds(300)
-    fun fresh(now: Instant) = now >= end && now < end.plusSeconds(900)
+    // Allow time for publication of the next five-minute window and a polling cycle.
+    val expiresAt: Instant = end.plusSeconds(1200)
+    fun fresh(now: Instant) = now >= end && now < expiresAt
 
     fun url(bounds: NativeRadarBounds): String {
         val box = listOf(radarMercatorX(bounds.west), radarMercatorY(bounds.south),
@@ -42,14 +44,20 @@ internal fun lightningWindow(xml: String): LightningWindow {
 
 // Use coarse, reusable map rectangles. Never send the selected place or exact camera centre.
 // Avoid the satellite limb where the nominal WMS rectangle includes space.
-internal fun lightningBounds(view: NativeRadarBounds): NativeRadarBounds? {
+internal fun lightningBounds(view: NativeRadarBounds, previous: NativeRadarBounds? = null): NativeRadarBounds? {
     if (view.east - view.west > 36 || view.north - view.south > 36) return null
     if (view.south < -70 || view.north > 70 || view.west < -70 || view.east > 70) return null
     val lat = maxOf(-view.south, view.north)
     val lon = maxOf(-view.west, view.east)
     if (cos(Math.toRadians(lat)) * cos(Math.toRadians(lon)) < cos(Math.toRadians(75.0))) return null
-    return NativeRadarBounds(floor(view.south / 2) * 2, floor(view.west / 2) * 2,
+    val box = NativeRadarBounds(floor(view.south / 2) * 2, floor(view.west / 2) * 2,
         ceil(view.north / 2) * 2, ceil(view.east / 2) * 2)
+    // A wrapping status label can move the camera padding across a grid line.
+    // Reuse a covering box, but request finer detail after a substantial zoom.
+    return previous?.takeIf {
+        it.contains(view) && it.north - it.south <= box.north - box.south + 2 &&
+            it.east - it.west <= box.east - box.west + 2
+    } ?: box
 }
 
 // The external map opens only on request, near the viewed region, without a precise location.

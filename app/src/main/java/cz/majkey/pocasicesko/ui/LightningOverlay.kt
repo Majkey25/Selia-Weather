@@ -13,6 +13,8 @@ import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import android.widget.Toast
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
@@ -24,7 +26,10 @@ import cz.majkey.pocasicesko.data.*
 import java.time.Instant
 import java.time.ZoneId
 import java.time.format.DateTimeFormatter
+import java.util.BitSet
 import java.util.Locale
+import kotlin.math.ceil
+import kotlin.math.floor
 import kotlin.math.atan
 import kotlin.math.sinh
 import kotlinx.coroutines.*
@@ -44,7 +49,46 @@ import org.maplibre.geojson.Point
 private const val TRAIL = "lightning-trail"
 private const val AREA = "lightning-area"
 private const val BOLTS = "lightning-bolts"
-private data class LightningImage(val window: LightningWindow, val bitmap: Bitmap, val marks: List<Point>)
+private data class LightningImage(
+    val window: LightningWindow,
+    val bitmap: Bitmap,
+    val marks: List<Point>,
+    val lit: BitSet,
+)
+
+// The symbol for a partial block can be outside the visible map even if the raster is visible.
+internal fun visibleLightning(lit: BitSet, bounds: NativeRadarBounds, view: NativeRadarBounds): Boolean {
+    val size = LIGHTNING_SIZE
+    val north = radarMercatorY(bounds.north)
+    fun x(lon: Double) = (lon - bounds.west) * size / (bounds.east - bounds.west)
+    fun y(lat: Double) = (north - radarMercatorY(lat)) * size / (north - radarMercatorY(bounds.south))
+    val left = floor(x(view.west)).toInt().coerceIn(0, size)
+    val right = ceil(x(view.east)).toInt().coerceIn(0, size)
+    val top = floor(y(view.north)).toInt().coerceIn(0, size)
+    val bottom = ceil(y(view.south)).toInt().coerceIn(0, size)
+    if (left >= right) return false
+    var i = lit.nextSetBit(top * size + left)
+    while (i >= 0 && i < bottom * size) {
+        if (i % size in left until right) return true
+        val row = i / size + if (i % size >= right) 1 else 0
+        i = lit.nextSetBit(row * size + left)
+    }
+    return false
+}
+
+@Composable
+internal fun radarLinkOpener(): (String) -> Unit {
+    val context = LocalContext.current
+    val handler = LocalUriHandler.current
+    return { url ->
+        try {
+            handler.openUri(url)
+        } catch (e: RuntimeException) {
+            if (e !is IllegalArgumentException && e !is SecurityException) throw e
+            Toast.makeText(context, R.string.support_unavailable, Toast.LENGTH_LONG).show()
+        }
+    }
+}
 
 // Keep the original footprint. One symbol per occupied block makes small areas legible.
 // A symbol always sits on a detected pixel. The number of symbols is not a flash count.
@@ -60,6 +104,7 @@ private fun lightningImage(bytes: ByteArray, window: LightningWindow, bounds: Na
     val north = radarMercatorY(bounds.north)
     val height = north - radarMercatorY(bounds.south)
     val radius = radarMercatorX(180.0) / Math.PI
+    val lit = BitSet(size * size)
     val marks = mutableListOf<Point>()
     val block = 24
     for (top in 0 until size step block) for (left in 0 until size step block) {
@@ -68,6 +113,7 @@ private fun lightningImage(bytes: ByteArray, window: LightningWindow, bounds: Na
         var py = 0
         for (y in top until top + block) for (x in left until left + block) {
             if (pixels[y * size + x] ushr 24 == 0) continue
+            lit.set(y * size + x)
             val dx = x - left - block / 2
             val dy = y - top - block / 2
             val score = dx * dx + dy * dy
@@ -78,7 +124,7 @@ private fun lightningImage(bytes: ByteArray, window: LightningWindow, bounds: Na
         val lat = Math.toDegrees(atan(sinh((north - height * (py + 0.5) / size) / radius)))
         marks += Point.fromLngLat(lon, lat)
     }
-    return LightningImage(window, bitmap, marks)
+    return LightningImage(window, bitmap, marks, lit)
 }
 
 private fun boltIcon(): Bitmap = createBitmap(48, 56).also { bitmap ->
@@ -127,11 +173,11 @@ internal fun lightningAvailability(
     mode: NativeRadarMode,
     playing: Boolean,
     shown: NativeRadarFrame?,
-    latest: NativeRadarFrame?,
+    selectedTime: Long?,
     failed: Boolean,
 ): LightningAvailability = when {
     ready && !playing && mode == NativeRadarMode.OBSERVED &&
-        (shown == null || shown.source.isObserved && shown == latest) -> LightningAvailability.READY
+        selectedTime == null && (shown == null || shown.source.isObserved) -> LightningAvailability.READY
     failed -> LightningAvailability.UNAVAILABLE
     else -> LightningAvailability.WAITING
 }
@@ -149,7 +195,9 @@ internal fun LightningReadout(
     blocked: Boolean,
     style: () -> Style?,
 ) {
-    val bounds = lightningBounds(viewport)
+    var previousBounds by remember { mutableStateOf<NativeRadarBounds?>(null) }
+    val bounds = lightningBounds(viewport, previousBounds)
+    SideEffect { previousBounds = bounds }
     var frame by remember(bounds, active, provider) { mutableStateOf<LightningImage?>(null) }
     var prior by remember(bounds, active, provider) { mutableStateOf<LightningImage?>(null) }
     var problem by remember(bounds, active, provider) { mutableIntStateOf(0) }
@@ -189,8 +237,8 @@ internal fun LightningReadout(
                 }
             } catch (error: Exception) {
                 if (error is CancellationException) throw error
-                frame = null
-                problem = R.string.lightning_failed
+                // Keep a still-valid observation with its timestamp until the independent expiry.
+                if (frame == null) problem = R.string.lightning_failed
             }
             delay(120_000L)
         }
@@ -199,7 +247,7 @@ internal fun LightningReadout(
     // Expire the overlay even if the next request stalls.
     LaunchedEffect(image) {
         if (image == null) return@LaunchedEffect
-        delay((image.window.end.plusSeconds(900).toEpochMilli() - System.currentTimeMillis()).coerceAtLeast(0))
+        delay((image.window.expiresAt.toEpochMilli() - System.currentTimeMillis()).coerceAtLeast(0))
         if (frame === image) { frame = null; problem = R.string.lightning_stale }
     }
     DisposableEffect(image) {
@@ -223,7 +271,10 @@ internal fun LightningReadout(
             }
         }
     }
-    val links = LocalUriHandler.current
+    val openLink = radarLinkOpener()
+    val detected = remember(image, bounds, visibleArea) {
+        image != null && bounds != null && visibleLightning(image.lit, bounds, visibleArea)
+    }
     Row(Modifier.fillMaxWidth().heightIn(min = 56.dp).testTag("lightning-status"), verticalAlignment = Alignment.CenterVertically) {
         Icon(Icons.Rounded.Bolt, null, tint = MaterialTheme.colorScheme.primary)
         Column(Modifier.weight(1f).semantics(mergeDescendants = true) { liveRegion = LiveRegionMode.Polite }) {
@@ -232,7 +283,7 @@ internal fun LightningReadout(
                 blocked -> R.string.lightning_failed
                 problem != 0 -> problem
                 image == null -> R.string.lightning_loading
-                image.marks.none(visibleArea::includes) -> R.string.lightning_empty
+                !detected -> R.string.lightning_empty
                 else -> R.string.lightning_areas
             }
             Text(stringResource(label), style = MaterialTheme.typography.labelLarge)
@@ -252,7 +303,7 @@ internal fun LightningReadout(
                 } else Modifier)
         }
         val openMap = stringResource(R.string.lightning_live_a11y)
-        TextButton(onClick = { links.openUri(liveLightningMap(viewport)) },
+        TextButton(onClick = { openLink(liveLightningMap(viewport)) },
             modifier = Modifier.semantics { contentDescription = openMap }) {
             Text(stringResource(R.string.lightning_live))
             Spacer(Modifier.width(4.dp))

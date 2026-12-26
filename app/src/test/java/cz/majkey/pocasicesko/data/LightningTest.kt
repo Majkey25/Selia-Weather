@@ -23,8 +23,8 @@ class LightningTest {
         assertEquals(now.minusSeconds(300), window.end)
         assertFalse(window.fresh(start.plusSeconds(299)))
         assertTrue(window.fresh(window.end))
-        assertTrue(window.fresh(window.end.plusSeconds(899)))
-        assertFalse(window.fresh(window.end.plusSeconds(900)))
+        assertTrue(window.fresh(window.end.plusSeconds(1199)))
+        assertFalse(window.fresh(window.end.plusSeconds(1200)))
         val url = window.url(chmiRadarCoverage)
         assertTrue(url.endsWith("&time=2026-12-26T18:05:00.000Z"))
         assertTrue(url.contains("&layers=li_afa&styles=mtg_li_afa&"))
@@ -38,6 +38,14 @@ class LightningTest {
             xml.replace("18:05:", "18:06:"),
             "<!DOCTYPE test>" + xml,
         )) assertTrue(runCatching { lightningWindow(invalid) }.isFailure)
+    }
+
+    @Test fun paddingCrossingAGridLineDoesNotAlternateRequests() {
+        val view = NativeRadarBounds(49.0, 13.42, 51.99, 15.92)
+        val larger = lightningBounds(view.copy(north = 52.01))!!
+        assertEquals(larger, lightningBounds(view, larger))
+        assertEquals(56.0, lightningBounds(view.copy(north = 54.01), larger)!!.north, 0.0)
+        assertEquals(52.0, lightningBounds(view.copy(south = 50.1), larger)!!.north, 0.0)
     }
 
     @Test fun onlyCoarseBoxesInsideFootprint() {

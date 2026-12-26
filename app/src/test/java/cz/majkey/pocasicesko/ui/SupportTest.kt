@@ -30,6 +30,8 @@ class SupportTest {
     fun playLegalLinksStayOnThePaymentFreeLegalPage() {
         val root = File(requireNotNull(System.getProperty("user.dir"))).parentFile
         val page = File(root, "docs/play.html").readText()
+        assertTrue(page.contains("EUMETSAT"))
+        assertTrue(page.contains("Blitzortung.org"))
         val anchors = setOf("privacy", "terms", "refunds", "cookies")
         assertTrue(anchors.all { page.contains("id=\"$it\"") })
         assertTrue(page.contains("id=\"data-sources\""))

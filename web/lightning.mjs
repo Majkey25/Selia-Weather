@@ -18,13 +18,33 @@ export function lightningStart(doc) {
   return start;
 }
 
-export const lightningFresh = (start, now) => now >= start + step && now < start + 4 * step;
+const expiryTime = start => start + step + 20 * 60000;
+export const lightningFresh = (start, now) => now >= start + step && now < expiryTime(start);
 
 function paint(canvas, bitmap) {
   const ctx = canvas.getContext("2d");
-  ctx.clearRect(0, 0, width, height);
+  if (!ctx || typeof Path2D === "undefined") return null;
+  // Some privacy modes block pixel reads, and some engines silently skip drawImage.
+  // A copy must replace the probe even when the source is completely transparent.
+  ctx.fillStyle = "#123456";
+  ctx.fillRect(0, 0, 1, 1);
+  ctx.clearRect(1, 0, 1, 1);
+  try {
+    const probe = ctx.getImageData(0, 0, 2, 1).data;
+    if (probe[3] !== 255 || probe[7] !== 0) return null;
+  } catch {
+    return null;
+  }
+  ctx.globalCompositeOperation = "copy";
   ctx.drawImage(bitmap, 0, 0);
-  const pixels = ctx.getImageData(0, 0, width, height).data;
+  ctx.globalCompositeOperation = "source-over";
+  let pixels;
+  try {
+    pixels = ctx.getImageData(0, 0, width, height).data;
+  } catch {
+    return null;
+  }
+  if (pixels[0] === 18 && pixels[1] === 52 && pixels[2] === 86 && pixels[3] === 255) return null;
   const bolt = new Path2D("M2 -9 L-6 1 H-1 L-3 9 L6 -2 H1 Z");
   ctx.lineWidth = 2.7;
   ctx.lineJoin = "round";
@@ -52,15 +72,17 @@ function paint(canvas, bitmap) {
   return found;
 }
 
-export function setupLightning(box, timeOf, picture, showLatest) {
+export function setupLightning(box, timeOf, picture, showLatest, refreshRain) {
   const button = document.getElementById("lightning");
   const canvas = document.getElementById("flashes");
   const panel = document.getElementById("lightning-info");
   const status = document.getElementById("lightning-status");
-  let enabled = false, current = null, refresh, expiry, request;
+  let enabled = false, current = null, refresh, expiry, request, raster;
 
   function clear(message) {
     current = null;
+    raster?.remove();
+    raster = null;
     clearTimeout(expiry);
     canvas.hidden = true;
     status.textContent = message;
@@ -71,6 +93,7 @@ export function setupLightning(box, timeOf, picture, showLatest) {
     if (!navigator.onLine) { clear("Blesky nejsou dostupné offline."); return; }
     const ctl = new AbortController();
     request = ctl;
+    refreshRain?.(ctl.signal);
     const timeout = setTimeout(() => ctl.abort(), 18000);
     const options = {signal:ctl.signal, credentials:"omit", cache:"no-store", referrerPolicy:"no-referrer"};
     try {
@@ -85,7 +108,7 @@ export function setupLightning(box, timeOf, picture, showLatest) {
       const url = service + "&request=GetMap&layers=li_afa&styles=mtg_li_afa&format=image/png" +
         "&transparent=true&crs=EPSG:3857&width=598&height=378&bbox=" + box +
         "&time=" + new Date(start).toISOString();
-      const bitmap = await picture(url, width, height, true, ctl.signal);
+      const bitmap = await picture(url, width, height, "required", ctl.signal);
       if (ctl.signal.aborted) throw Error("Cancelled");
       if (!lightningFresh(start, Date.now())) { clear("Chybí čerstvé měření blesků."); return; }
       // The precipitation renderer can fall back to opaque images. Drawing one here
@@ -93,13 +116,22 @@ export function setupLightning(box, timeOf, picture, showLatest) {
       if (bitmap.crossOrigin !== "anonymous") throw Error("Lightning pixels unavailable");
       const detected = paint(canvas, bitmap);
       current = start;
+      raster?.remove();
+      raster = null;
       canvas.hidden = !detected;
-      status.textContent = (detected ? "Oblasti s blesky" : "Bez zachycených blesků") +
+      if (detected === null) {
+        raster = bitmap;
+        raster.className = "lightning-raster";
+        canvas.after(raster);
+      }
+      const label = detected === null ? "Družicový snímek blesků" :
+        detected ? "Oblasti s blesky" : "Bez zachycených blesků";
+      status.textContent = label +
         " · " + timeOf(start) + "–" + timeOf(start + step) + " · © EUMETSAT";
       clearTimeout(expiry);
-      expiry = setTimeout(() => clear("Chybí čerstvé měření blesků."), start + 4 * step - Date.now());
+      expiry = setTimeout(() => clear("Chybí čerstvé měření blesků."), expiryTime(start) - Date.now());
     } catch {
-      if (request === ctl) clear("Blesky se nepodařilo načíst. Zkusíme to znovu.");
+      if (request === ctl && current === null) clear("Blesky se nepodařilo načíst. Zkusíme to znovu.");
     } finally {
       clearTimeout(timeout);
       if (request === ctl) refresh = setTimeout(load, 120000);

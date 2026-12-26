@@ -10,6 +10,6 @@ echo "22bc7b4896607dfc0d69dab91db54416b94367b81646e77d12054f682866ec9a  $archive
 tar -xzf "$archive" -C "$dir"
 "$dir/blood" --version
 echo "$dir" >> "$GITHUB_PATH"
-if [[ ${1:-} != --web && ! -d "$ANDROID_HOME/ndk/28.2.13676358" ]]; then
+if [[ ! -d "$ANDROID_HOME/ndk/28.2.13676358" ]]; then
   "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "ndk;28.2.13676358"
 fi

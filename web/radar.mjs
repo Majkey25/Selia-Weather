@@ -149,7 +149,7 @@ export function setupRadar(initialPlace) {
  }catch{if(!current(id))return;box.replaceChildren();status.textContent=mode==="obs"?"Čerstvý radar není dostupný (limit 20 minut). Absence snímku neznamená sucho.":"Časová osa modelu není dostupná. Nezobrazujeme odhadnuté snímky.";clearBusy()}}
  function flip(next){if(mode===next)return;mode=next;reload()}
  $("radar-open").onclick=()=>{onScreen=!onScreen;panel.hidden=!onScreen;$("radar-open").setAttribute("aria-expanded",String(onScreen));$("radar-open").textContent=onScreen?"Skrýt mapu":"Otevřít radar";if(onScreen)reload();else {serial++;frameSerial++;abort?.abort();stop();box.replaceChildren();lastSuccess=0}};
- $("radar-reload").onclick=reload;$("observed").onclick=()=>flip("obs");$("predicted").onclick=()=>flip("model");range.oninput=()=>{stop();show(+range.value)};
+ $("radar-reload").onclick=()=>{canvasAllowed=true;reload()};$("observed").onclick=()=>flip("obs");$("predicted").onclick=()=>flip("model");range.oninput=()=>{stop();show(+range.value)};
  play.onclick=()=>{
    if (playing) return pause();
    if (play.disabled || !times.length || pending) return;

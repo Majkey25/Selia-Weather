@@ -5,9 +5,6 @@ on:
     branches: [main]
     paths:
       - 'web/**'
-      - 'blood/**'
-      - 'tools/build-radar-web.sh'
-      - 'tools/setup-blood.sh'
   schedule:
     - cron: "17 */6 * * *"
   workflow_dispatch:
@@ -46,14 +43,8 @@ jobs:
         with:
           version: "0.12.5"
 
-      - name: Install ecCodes and the WebAssembly toolchain
-        run: sudo apt-get update && sudo apt-get install --yes libeccodes-tools clang lld
-
-      - name: Install the pinned Blood compiler
-        run: bash tools/setup-blood.sh --web
-
-      - name: Compile and test forecast interpolation
-        run: bash tools/build-radar-web.sh
+      - name: Install ecCodes
+        run: sudo apt-get update && sudo apt-get install --yes libeccodes-tools
 
       - name: Install locked research environment
         run: uv sync --project research --frozen

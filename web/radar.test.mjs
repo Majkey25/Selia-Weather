@@ -78,7 +78,7 @@ async function playback(t, reduced = false) {
   const initial = snapshot();
   assert.equal(initial[0], frames[0]);
   assert.match(initial[1], /^Předpověď/);
-  return { frames, play, slider, snapshot, initial, worker: () => worker };
+  return { frames, play, slider, reload: get("radar-reload"), snapshot, initial, worker: () => worker };
 }
 
 for (const event of ["load", "error"]) {
@@ -197,6 +197,42 @@ test("pause restores a reduced-motion source without overriding a later manual s
   await flush();
   assert.equal(snapshot()[0], frames[3]);
   assert.equal(slider.value, "2");
+});
+
+test("reloading GDPS restores estimates after a temporary CORS failure", async t => {
+  const { frames, play, slider, reload, snapshot, initial, worker } = await playback(t);
+  play.onclick();
+  assert.equal(frames[1].crossOrigin, "anonymous");
+  frames[1].onerror(); // The retry without CORS succeeds, so canvas access is off.
+  frames[1].onload();
+  await flush();
+  play.onclick();
+  assert.equal(snapshot()[0], frames[1]);
+  assert.equal(snapshot()[3], "1");
+  slider.value = "2";
+  slider.oninput();
+  assert.notEqual(frames.at(-1).crossOrigin, "anonymous"); // Do not repeat a failing CORS request per frame.
+  frames.at(-1).onload();
+  await flush();
+
+  reload.onclick();
+  await flush();
+  const first = frames.at(-1);
+  assert.equal(first.crossOrigin, "anonymous");
+  first.onload();
+  await flush();
+  assert.equal(snapshot()[0], first);
+  assert.deepEqual(snapshot().slice(1), initial.slice(1));
+  assert.equal(play["aria-pressed"], "false");
+  play.onclick();
+  frames.at(-1).onload();
+  await flush();
+  worker().onmessage({ data: new Uint8ClampedArray(4 * 320 * 202) });
+  assert.match(snapshot()[1], /^Odhad pohybu/);
+  play.onclick();
+  await flush();
+  assert.equal(snapshot()[0], first);
+  assert.deepEqual(snapshot().slice(1), initial.slice(1));
 });
 
 function engine(w, h) {

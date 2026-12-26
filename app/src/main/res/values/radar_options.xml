@@ -1,0 +1,17 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="radar_options">Radar settings</string>
+    <string name="radar_options_close">Close settings</string>
+    <string name="radar_opacity">Rain and cloud opacity</string>
+    <string name="radar_history">Show the previous 5 minutes of lightning</string>
+    <string name="radar_smooth">Smooth playback between frames</string>
+    <string name="radar_start_observed">Open radar on observations</string>
+    <string name="radar_haptics">Touch feedback</string>
+    <string name="radar_reset">Reset radar settings</string>
+    <string name="radar_back_latest">Return to the latest observation</string>
+    <string name="radar_ago">%1$d min ago</string>
+    <string name="radar_area_distance">%1$s · ≈ %2$d km %3$s</string>
+    <string name="radar_area_local">Near %1$s</string>
+    <string name="radar_area_note">Distance and direction refer to a visible flash area relative to the selected place. The satellite cannot pinpoint a ground strike.</string>
+    <string name="radar_directions">N NE E SE S SW W NW</string>
+</resources>

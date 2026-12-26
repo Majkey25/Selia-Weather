@@ -1,0 +1,17 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="radar_options">Réglages du radar</string>
+    <string name="radar_options_close">Fermer les réglages</string>
+    <string name="radar_opacity">Opacité des pluies et des nuages</string>
+    <string name="radar_history">Afficher les éclairs des 5 minutes précédentes</string>
+    <string name="radar_smooth">Transitions fluides entre les images</string>
+    <string name="radar_start_observed">Ouvrir le radar sur les observations</string>
+    <string name="radar_haptics">Retour haptique</string>
+    <string name="radar_reset">Réinitialiser les réglages du radar</string>
+    <string name="radar_back_latest">Revenir à la dernière observation</string>
+    <string name="radar_ago">il y a %1$d min</string>
+    <string name="radar_area_distance">%1$s · ≈ %2$d km %3$s</string>
+    <string name="radar_area_local">Près de %1$s</string>
+    <string name="radar_area_note">La distance et la direction situent une zone d’éclairs visible par rapport au lieu choisi. Le satellite ne localise pas le point d’impact.</string>
+    <string name="radar_directions">N NE E SE S SO O NO</string>
+</resources>

@@ -116,8 +116,8 @@ internal const val RADAR_LAYER_OPACITY = 0.8f
  * Opacity of the outgoing layer under an incoming layer at [top] opacity, so overlapping radar keeps
  * [RADAR_LAYER_OPACITY] instead of dimming halfway through a crossfade.
  */
-internal fun radarCrossfadeUnderOpacity(top: Float): Float =
-    ((RADAR_LAYER_OPACITY - top) / (1f - top)).coerceIn(0f, RADAR_LAYER_OPACITY)
+internal fun radarCrossfadeUnderOpacity(top: Float, target: Float = RADAR_LAYER_OPACITY): Float =
+    if (top >= target) 0f else ((target - top) / (1f - top)).coerceIn(0f, target)
 
 /** Adjacent frames of one forecast product and run, close enough in time for a display-only blend. */
 internal fun radarNearbyForecast(from: NativeRadarFrame, to: NativeRadarFrame): Boolean =

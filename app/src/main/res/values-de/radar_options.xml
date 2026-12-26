@@ -1,0 +1,17 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="radar_options">Radareinstellungen</string>
+    <string name="radar_options_close">Einstellungen schließen</string>
+    <string name="radar_opacity">Deckkraft von Regen und Wolken</string>
+    <string name="radar_history">Blitze der vorigen 5 Minuten zeigen</string>
+    <string name="radar_smooth">Weiche Übergänge zwischen Bildern</string>
+    <string name="radar_start_observed">Radar mit Messungen öffnen</string>
+    <string name="radar_haptics">Haptisches Feedback</string>
+    <string name="radar_reset">Radar zurücksetzen</string>
+    <string name="radar_back_latest">Zur neuesten Messung</string>
+    <string name="radar_ago">vor %1$d Min.</string>
+    <string name="radar_area_distance">%1$s · ≈ %2$d km %3$s</string>
+    <string name="radar_area_local">Nahe %1$s</string>
+    <string name="radar_area_note">Entfernung und Richtung beziehen sich auf einen sichtbaren Blitzbereich vom gewählten Ort aus. Der Satellit bestimmt keinen genauen Einschlagpunkt.</string>
+    <string name="radar_directions">N NO O SO S SW W NW</string>
+</resources>

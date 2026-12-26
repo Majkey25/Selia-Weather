@@ -1,0 +1,17 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="radar_options">Nastavení radaru</string>
+    <string name="radar_options_close">Zavřít nastavení</string>
+    <string name="radar_opacity">Krytí srážek a oblačnosti</string>
+    <string name="radar_history">Ukázat i blesky z předchozích 5 minut</string>
+    <string name="radar_smooth">Plynulé přechody mezi snímky</string>
+    <string name="radar_start_observed">Otevírat radar na měřeních</string>
+    <string name="radar_haptics">Vibrace při ovládání</string>
+    <string name="radar_reset">Obnovit výchozí nastavení radaru</string>
+    <string name="radar_back_latest">Zpět na poslední měření</string>
+    <string name="radar_ago">před %1$d min</string>
+    <string name="radar_area_distance">%1$s · ≈ %2$d km %3$s</string>
+    <string name="radar_area_local">V okolí místa %1$s</string>
+    <string name="radar_area_note">Vzdálenost a směr jsou přibližné a vztahují se k oblasti záblesků na mapě vůči vybranému místu. Družice neurčí přesné místo úderu.</string>
+    <string name="radar_directions">S SV V JV J JZ Z SZ</string>
+</resources>

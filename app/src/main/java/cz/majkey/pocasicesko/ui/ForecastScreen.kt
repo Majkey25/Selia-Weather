@@ -4,11 +4,11 @@ import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -23,6 +23,8 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyRow
+import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.pager.HorizontalPager
@@ -33,6 +35,8 @@ import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowRight
 import androidx.compose.material.icons.automirrored.rounded.ShowChart
 import androidx.compose.material.icons.rounded.AcUnit
 import androidx.compose.material.icons.rounded.Air
+import androidx.compose.material.icons.rounded.ArrowDownward
+import androidx.compose.material.icons.rounded.ArrowUpward
 import androidx.compose.material.icons.rounded.Compress
 import androidx.compose.material.icons.rounded.ExpandLess
 import androidx.compose.material.icons.rounded.ExpandMore
@@ -62,7 +66,6 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.saveable.rememberSaveable
-import androidx.compose.foundation.rememberScrollState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -418,22 +421,19 @@ internal fun WeatherHero(snapshot: WeatherSnapshot, units: WeatherUnitFormatter,
         modifier = Modifier.fillMaxWidth(),
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {
-        WeatherIcon(
-            kind = condition.kind,
-            conditionKey = condition.key,
-            weatherCode = condition.weatherCode,
-            isDay = snapshot.current.isDay,
-            contentDescription = null,
-            modifier = Modifier.size(56.dp),
-        )
         BoxWithConstraints(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
             val temperature = units.temperature(snapshot.current.temperature)
-            val style = MaterialTheme.typography.displayLarge.copy(fontSize = 96.sp,
-                lineHeight = 104.sp, fontWeight = FontWeight.SemiBold, letterSpacing = (-3).sp)
+            val style = MaterialTheme.typography.displayLarge.copy(fontSize = 88.sp,
+                lineHeight = 96.sp, fontWeight = FontWeight.SemiBold, letterSpacing = (-3).sp)
             val measuredWidth = rememberTextMeasurer().measure(temperature, style, softWrap = false).size.width
             val scale = (with(LocalDensity.current) { maxWidth.toPx() } / measuredWidth.coerceAtLeast(1)).coerceAtMost(1f)
-            Text(temperature, style = style.copy(fontSize = style.fontSize * scale, lineHeight = style.lineHeight * scale),
-                maxLines = 1)
+            FlowRow(horizontalArrangement = Arrangement.spacedBy(16.dp, Alignment.CenterHorizontally),
+                itemVerticalAlignment = Alignment.CenterVertically) {
+                WeatherIcon(kind = condition.kind, conditionKey = condition.key, weatherCode = condition.weatherCode,
+                    isDay = snapshot.current.isDay, contentDescription = null, modifier = Modifier.size(72.dp))
+                Text(temperature, style = style.copy(fontSize = style.fontSize * scale, lineHeight = style.lineHeight * scale),
+                    maxLines = 1)
+            }
         }
         Text(conditionLabel, fontSize = 18.sp, fontWeight = FontWeight.Normal, textAlign = TextAlign.Center)
         if (!isCurrentForecastHour(snapshot.current.time, localNow)) {
@@ -441,15 +441,28 @@ internal fun WeatherHero(snapshot: WeatherSnapshot, units: WeatherUnitFormatter,
                 modifier = Modifier.fillMaxWidth(), color = MaterialTheme.colorScheme.onSurfaceVariant,
                 textAlign = TextAlign.Center)
         }
-        Text(
-            text = (today?.let { "${units.temperature(it.temperatureMin)} / ${units.temperature(it.temperatureMax)}" }
-                ?: stringResource(R.string.unavailable)) + "  ·  " +
-                stringResource(R.string.feels_like_temperature, units.temperature(snapshot.current.feelsLike)),
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
-            fontSize = 14.sp,
-            textAlign = TextAlign.Center,
-            modifier = Modifier.padding(top = 4.dp),
-        )
+        FlowRow(
+            modifier = Modifier.fillMaxWidth().padding(top = 6.dp),
+            horizontalArrangement = Arrangement.spacedBy(14.dp, Alignment.CenterHorizontally),
+            itemVerticalAlignment = Alignment.CenterVertically,
+        ) {
+            val muted = MaterialTheme.colorScheme.onSurfaceVariant
+            if (today != null) {
+                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(3.dp)) {
+                    Icon(Icons.Rounded.ArrowDownward, stringResource(R.string.history_temperature_minimum),
+                        Modifier.size(16.dp), tint = muted)
+                    Text(units.temperature(today.temperatureMin), color = muted, fontSize = 14.sp)
+                    Spacer(Modifier.width(4.dp))
+                    Icon(Icons.Rounded.ArrowUpward, stringResource(R.string.history_temperature_maximum),
+                        Modifier.size(16.dp), tint = muted)
+                    Text(units.temperature(today.temperatureMax), color = muted, fontSize = 14.sp)
+                }
+            } else {
+                Text(stringResource(R.string.unavailable), color = muted, fontSize = 14.sp)
+            }
+            Text(stringResource(R.string.feels_like_temperature, units.temperature(snapshot.current.feelsLike)),
+                color = muted, fontSize = 14.sp, textAlign = TextAlign.Center)
+        }
     }
 }
 
@@ -487,7 +500,9 @@ private fun PrecipitationWindow(
     val start = LocalDateTime.parse(first.time).minusHours(1)
     val end = LocalDateTime.parse(window.last().time)
     val condition = conditionFor(first.weatherCode)
-    val interval = "${formatDay(start.toLocalDate().toString(), locale)} ${start.toLocalTime()}–${end.toLocalTime()}"
+    val startDay = formatDay(start.toLocalDate().toString(), locale)
+    val endDay = if (start.toLocalDate() != end.toLocalDate()) formatDay(end.toLocalDate().toString(), locale) + " " else ""
+    val interval = "$startDay ${start.toLocalTime()}–$endDay${end.toLocalTime()}"
     val amount = if (condition.kind == WeatherKind.SNOW) {
         // Missing snowfall cannot be replaced with millimetres of water.
         val snow = window.mapNotNull { it.snowfall?.takeIf { cm -> cm.isFinite() && cm >= 0 } }
@@ -560,176 +575,137 @@ internal fun HourlyGraphPanel(
         hourlyForecastRows(hours, precipitationByStart, localNow, System.currentTimeMillis() - snapshot.updatedAtEpochMillis,
             snapshot.current, snapshot.calculation?.currentSkyModelId, snapshot.utcOffsetSeconds)
     }
-    val scrollState = rememberScrollState()
-    val itemWidth = maxOf(68.dp, 56.dp * LocalDensity.current.fontScale)
+    var view by rememberSaveable { mutableStateOf(HourlyView.OVERVIEW) }
     Column {
         SectionTitle(stringResource(R.string.next_hours, HOURLY_OUTLOOK_COUNT))
-        val window = remember(hours, precipitationByStart, currentHour) {
+        val window = remember(hours, precipitationByStart, currentHour, localNow != null) {
             localNow?.let { nextPrecipitationWindow(hours, precipitationByStart, it) }.orEmpty()
         }
         if (window.isNotEmpty()) PrecipitationWindow(window, units, locale) { time ->
             rows.firstOrNull { it.hour.time.take(16) == time }?.let { onHourClick(it.key) }
-        }
-        else Spacer(Modifier.height(12.dp))
+        } else Spacer(Modifier.height(12.dp))
         if (hours.isEmpty()) {
             Text(stringResource(R.string.unavailable), color = MaterialTheme.colorScheme.onSurfaceVariant)
         } else {
+            val chart = remember(rows) { hourlyChart(rows) }
+            val itemWidth = maxOf(72.dp, 72.dp * LocalDensity.current.fontScale)
+            val hasSnow = remember(rows) { rows.any { (it.precipitationHour?.snowfall ?: 0.0) > 0.0 } }
             WeatherPanel {
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .horizontalScroll(scrollState),
-                ) {
-                    Box(
-                        modifier = Modifier
-                            .width(itemWidth * hours.size)
-                            .padding(vertical = 12.dp),
-                    ) {
-                        Column(Modifier.clearAndSetSemantics { }) {
-                            Row {
-                                rows.forEach { row ->
-                                    Text(
-                                        text = if (row.isCurrent) {
-                                            stringResource(R.string.now)
-                                        } else {
-                                            row.hour.time.substringAfter('T').take(5)
-                                        },
-                                        modifier = Modifier.width(itemWidth),
-                                        color = if (row.isCurrent) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
-                                        fontSize = 12.sp,
-                                        textAlign = TextAlign.Center,
-                                    )
-                                }
-                            }
-                            Spacer(Modifier.height(9.dp))
-                            Row {
-                                rows.forEach { row ->
-                                    val condition = row.condition
-                                    Box(Modifier.width(itemWidth), contentAlignment = Alignment.Center) {
-                                        WeatherIcon(
-                                            kind = condition.kind,
-                                            conditionKey = condition.key,
-                                            weatherCode = condition.weatherCode,
-                                            isDay = row.iconIsDay,
-                                            contentDescription = null,
-                                            modifier = Modifier.size(25.dp),
-                                        )
+                Column {
+                    HourlyViewSelector(view) { view = it }
+                    HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+                    if (view == HourlyView.WIND) WindKey()
+                    LazyRow(Modifier.fillMaxWidth()) {
+                        itemsIndexed(rows) { index, row ->
+                            val hour = row.hour
+                            val time = if (row.isCurrent) stringResource(R.string.now) else hour.time.substringAfter('T').take(5)
+                            val date = hour.time.take(10)
+                            val newDay = index > 0 && rows[index - 1].hour.time.take(10) != date
+                            val dayName = remember(date, locale) { formatDay(date, locale) }
+                            val description = hourDescription(row, units, locale, "$dayName, $time")
+                            val colors = MaterialTheme.colorScheme
+                            Column(
+                                modifier = Modifier.width(itemWidth)
+                                    .background(if (row.isCurrent) colors.primary.copy(alpha = 0.10f) else Color.Transparent)
+                                    .clickable { onHourClick(row.key) }
+                                    .clearAndSetSemantics { contentDescription = description }
+                                    .padding(vertical = 10.dp),
+                                horizontalAlignment = Alignment.CenterHorizontally,
+                            ) {
+                                Text(if (newDay) "$dayName $time" else time,
+                                    color = if (row.isCurrent || newDay) colors.primary else colors.onSurfaceVariant,
+                                    fontSize = if (newDay) 10.sp else 12.sp, lineHeight = 18.sp, fontWeight = FontWeight.Medium,
+                                    textAlign = TextAlign.Center)
+                                Spacer(Modifier.height(6.dp))
+                                WeatherIcon(row.condition.kind, row.iconIsDay, null, Modifier.size(28.dp),
+                                    row.condition.key, row.condition.weatherCode)
+                                Spacer(Modifier.height(4.dp))
+                                HourlyMeteogram(chart, index, view, Modifier.fillMaxWidth().height(52.dp))
+                                when (view) {
+                                    HourlyView.OVERVIEW -> {
+                                        Text(units.temperature(hour.temperature), fontSize = 17.sp,
+                                            lineHeight = 24.sp, fontWeight = FontWeight.SemiBold)
+                                        HourPrecipitationColumn(row.precipitationHour, units, Modifier.fillMaxWidth())
+                                        HourWind(hour, units, emphasized = false)
+                                    }
+                                    HourlyView.PRECIPITATION -> {
+                                        val interval = row.precipitationHour
+                                        Text(interval?.let { units.precipitation(it.precipitation) } ?: "—",
+                                            fontSize = 13.sp, fontWeight = FontWeight.SemiBold, lineHeight = 22.sp)
+                                        Text(interval?.precipitationProbability?.let { "$it %" } ?: "—",
+                                            fontSize = 13.sp, color = colors.secondary, lineHeight = 20.sp)
+                                        if (hasSnow) Box(Modifier.heightIn(min = with(LocalDensity.current) { 16.sp.toDp() })) {
+                                            SnowAmount(interval, units)
+                                        }
+                                    }
+                                    HourlyView.WIND -> {
+                                        HourWind(hour, units, emphasized = true)
+                                        Text(row.precipitationHour?.windGusts?.let(units::windSpeed) ?: "—",
+                                            color = colors.secondary, fontSize = 12.sp, lineHeight = 20.sp)
                                     }
                                 }
-                            }
-                            Spacer(Modifier.height(5.dp))
-                            HourlyMeteogram(
-                                hours = hours,
-                                precipitationHours = rows.map { it.precipitationHour },
-                                columnWidth = itemWidth,
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .height(56.dp),
-                            )
-                            Row {
-                                hours.forEach { hour ->
-                                    Text(
-                                        text = units.temperature(hour.temperature),
-                                        modifier = Modifier.width(itemWidth),
-                                        fontSize = 16.sp,
-                                        fontWeight = FontWeight.Medium,
-                                        textAlign = TextAlign.Center,
-                                    )
-                                }
-                            }
-                            Spacer(Modifier.height(5.dp))
-                            Row {
-                                rows.forEach { row ->
-                                    HourPrecipitationColumn(row.precipitationHour, units, Modifier.width(itemWidth))
-                                }
-                            }
-                            Row {
-                                hours.forEach { hour ->
-                                    Row(
-                                        modifier = Modifier.width(itemWidth),
-                                        horizontalArrangement = Arrangement.Center,
-                                        verticalAlignment = Alignment.CenterVertically,
-                                    ) {
-                                        Icon(
-                                            imageVector = Icons.Rounded.Navigation,
-                                            contentDescription = null,
-                                            modifier = Modifier
-                                                .size(12.dp)
-                                                .graphicsLayer { rotationZ = windArrowRotation(hour.windDirection) },
-                                            tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                                        )
-                                        Spacer(Modifier.width(2.dp))
-                                        Text(
-                                            text = units.windSpeed(hour.windSpeed),
-                                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                            fontSize = 10.sp,
-                                            maxLines = 1,
-                                        )
-                                    }
-                                }
-                            }
-                            Row {
-                                rows.forEach { row ->
-                                    Box(Modifier.width(itemWidth), contentAlignment = Alignment.Center) {
-                                        ConfidenceRating(row.confidence.level, text = "")
-                                    }
-                                }
-                            }
-                        }
-                        Row(Modifier.matchParentSize()) {
-                            rows.forEach { row ->
-                                val hour = row.hour
-                                val time = if (row.isCurrent) {
-                                    stringResource(R.string.now)
-                                } else {
-                                    hour.time.substringAfter('T').take(5)
-                                }
-                                val precipitationHour = row.precipitationHour
-                                val interval = hourlyStartingPrecipitationInterval(hour.time, locale)
-                                val snowLabel = forecastSnowfallLabel(precipitationHour?.snowfall, units)
-                                val precipitationLabel = "${stringResource(R.string.precipitation)} " +
-                                    (precipitationHour?.let {
-                                        val chance = it.precipitationProbability?.let { chance -> "$chance%" }
-                                            ?: "${stringResource(R.string.precipitation_probability)} ${stringResource(R.string.unavailable)}"
-                                        "$chance, ${units.precipitation(it.precipitation)}"
-                                    }
-                                        ?: stringResource(R.string.unavailable)) +
-                                    (snowLabel?.let { ", $it" } ?: "") +
-                                    (interval?.let { ", " + stringResource(R.string.precipitation_interval, it) } ?: "")
-                                val windLabel = "${stringResource(R.string.wind)} ${units.windSpeed(hour.windSpeed)}, " +
-                                    stringResource(windDirectionResource(hour.windDirection))
-                                val confidenceText = stringResource(R.string.confidence_label, stringResource(row.confidence.level.labelResource()))
-                                val description = hourlyAccessibilityDescription(
-                                    time = time,
-                                    condition = stringResource(row.condition.labelResource()),
-                                    temperature = units.temperature(hour.temperature) + ", " +
-                                        stringResource(R.string.feels_like_temperature,
-                                            hour.apparentTemperature?.takeIf(Double::isFinite)?.let(units::temperature)
-                                                ?: stringResource(R.string.unavailable)),
-                                    precipitationLabel = precipitationLabel,
-                                    windLabel = windLabel,
-                                ) + ", " + confidenceText
-                                Box(
-                                    modifier = Modifier
-                                        .width(itemWidth)
-                                        .fillMaxHeight()
-                                        .clickable { onHourClick(row.key) }
-                                        .semantics { contentDescription = description },
-                                )
+                                Spacer(Modifier.height(4.dp))
+                                ConfidenceRating(row.confidence.level, text = "")
                             }
                         }
                     }
                 }
             }
-            Text(stringResource(R.string.confidence_hour_hint), fontSize = 11.sp,
+            Text(stringResource(R.string.confidence_hour_hint), fontSize = 12.sp,
                 color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(top = 8.dp))
         }
     }
 }
 
 @Composable
+private fun HourWind(hour: HourlyWeather, units: WeatherUnitFormatter, emphasized: Boolean) {
+    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(2.dp)) {
+        Icon(Icons.Rounded.Navigation, null, Modifier.size(14.dp)
+            .graphicsLayer { rotationZ = windArrowRotation(hour.windDirection) },
+            tint = MaterialTheme.colorScheme.primary)
+        Text(units.windSpeed(hour.windSpeed), fontSize = if (emphasized) 12.sp else 11.sp,
+            fontWeight = if (emphasized) FontWeight.SemiBold else FontWeight.Normal,
+            lineHeight = 20.sp, color = MaterialTheme.colorScheme.onSurface)
+    }
+}
+
+@Composable
+private fun hourDescription(
+    row: ForecastHourRow,
+    units: WeatherUnitFormatter,
+    locale: java.util.Locale,
+    time: String,
+): String {
+    val hour = row.hour
+    val precipitationHour = row.precipitationHour
+    val interval = remember(hour.time, locale) { hourlyStartingPrecipitationInterval(hour.time, locale) }
+    val snowLabel = forecastSnowfallLabel(precipitationHour?.snowfall, units)
+    val unavailable = stringResource(R.string.unavailable)
+    val precipitationLabel = (precipitationHour?.let {
+        val chance = it.precipitationProbability?.let { value -> "$value%" } ?: unavailable
+        "${stringResource(R.string.precipitation_probability)} $chance, ${units.precipitation(it.precipitation)}"
+    } ?: "${stringResource(R.string.precipitation)} $unavailable") +
+        (snowLabel?.let { ", $it" } ?: "") +
+        (interval?.let { ", " + stringResource(R.string.precipitation_interval, it) } ?: "")
+    val windLabel = "${stringResource(R.string.wind)} ${units.windSpeed(hour.windSpeed)}, " +
+        stringResource(windDirectionResource(hour.windDirection)) + ", " + stringResource(R.string.wind_gusts) + " " +
+        (precipitationHour?.windGusts?.let(units::windSpeed) ?: unavailable)
+    val confidenceText = stringResource(R.string.confidence_label, stringResource(row.confidence.level.labelResource()))
+    return hourlyAccessibilityDescription(
+        time = time,
+        condition = stringResource(row.condition.labelResource()),
+        temperature = units.temperature(hour.temperature) + ", " +
+            stringResource(R.string.feels_like_temperature,
+                hour.apparentTemperature?.takeIf(Double::isFinite)?.let(units::temperature)
+                    ?: stringResource(R.string.unavailable)),
+        precipitationLabel = precipitationLabel,
+        windLabel = windLabel,
+    ) + ", " + confidenceText
+}
+
+@Composable
 internal fun HourPrecipitationColumn(precipitationHour: HourlyWeather?, units: WeatherUnitFormatter, modifier: Modifier = Modifier) {
-    Column(modifier.heightIn(min = 42.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+    Column(modifier.heightIn(min = with(LocalDensity.current) { 44.sp.toDp() }), horizontalAlignment = Alignment.CenterHorizontally) {
         Text(
             text = precipitationHour?.precipitationProbability?.let { "$it %" } ?: "—",
             color = MaterialTheme.colorScheme.secondary, fontSize = 11.sp, lineHeight = 15.sp, textAlign = TextAlign.Center,
@@ -741,13 +717,18 @@ internal fun HourPrecipitationColumn(precipitationHour: HourlyWeather?, units: W
                 textAlign = TextAlign.Center,
             )
         }
-        units.positiveSnowfall(precipitationHour?.snowfall)?.let { amount ->
-            Row(horizontalArrangement = Arrangement.spacedBy(2.dp), verticalAlignment = Alignment.CenterVertically) {
-                Icon(Icons.Rounded.AcUnit, contentDescription = null, modifier = Modifier.size(12.dp),
-                    tint = MaterialTheme.colorScheme.secondary)
-                Text(amount, color = MaterialTheme.colorScheme.secondary, fontSize = 10.sp, lineHeight = 14.sp,
-                    textAlign = TextAlign.Center)
-            }
+        SnowAmount(precipitationHour, units)
+    }
+}
+
+@Composable
+private fun SnowAmount(precipitationHour: HourlyWeather?, units: WeatherUnitFormatter) {
+    units.positiveSnowfall(precipitationHour?.snowfall)?.let { amount ->
+        Row(horizontalArrangement = Arrangement.spacedBy(2.dp), verticalAlignment = Alignment.CenterVertically) {
+            Icon(Icons.Rounded.AcUnit, contentDescription = null, modifier = Modifier.size(12.dp),
+                tint = MaterialTheme.colorScheme.secondary)
+            Text(amount, color = MaterialTheme.colorScheme.secondary, fontSize = 10.sp, lineHeight = 14.sp,
+                textAlign = TextAlign.Center)
         }
     }
 }

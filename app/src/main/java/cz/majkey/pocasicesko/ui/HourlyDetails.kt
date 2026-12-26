@@ -135,7 +135,7 @@ internal fun availableHourMetricKinds(hour: HourlyWeather, precipitationHour: Ho
     if (hour.snowDepthWaterEquivalent != null) add(HourMetricKind.SNOW_WATER)
     add(HourMetricKind.HUMIDITY)
     add(HourMetricKind.WIND)
-    if (hour.windGusts != null) add(HourMetricKind.WIND_GUSTS)
+    if (precipitationHour?.windGusts != null) add(HourMetricKind.WIND_GUSTS)
     add(HourMetricKind.PRESSURE)
     if (hour.surfacePressure != null) add(HourMetricKind.SURFACE_PRESSURE)
     if (hour.cloudCover != null) add(HourMetricKind.CLOUD_COVER)
@@ -197,7 +197,7 @@ internal fun hourlyHighlight(hour: HourlyWeather, precipitationHour: HourlyWeath
         (precipitationHour.rain ?: 0.0) + (precipitationHour.showers ?: 0.0) > 0.0 -> HourlyHighlight.RAIN
         else -> HourlyHighlight.PRECIPITATION
     }
-    (hour.windGusts ?: hour.windSpeed) >= 40.0 || hour.windSpeed >= 30.0 -> HourlyHighlight.WIND
+    (precipitationHour?.windGusts ?: hour.windSpeed) >= 40.0 || hour.windSpeed >= 30.0 -> HourlyHighlight.WIND
     hour.visibilityMeters?.let { it < 1_000.0 } == true -> HourlyHighlight.VISIBILITY
     hour.apparentTemperature?.let { it <= 0.0 || it >= 30.0 || kotlin.math.abs(it - hour.temperature) >= 5.0 } == true ->
         HourlyHighlight.FEELS_LIKE
@@ -277,7 +277,7 @@ internal fun ExpandedHourDetails(
             )
             HourMetricKind.WIND_GUSTS -> HourMetric(
                 R.string.wind_gusts,
-                hour.windGusts?.let(units::windSpeed) ?: stringResource(R.string.unavailable),
+                precipitationHour?.windGusts?.let(units::windSpeed) ?: stringResource(R.string.unavailable),
             )
             HourMetricKind.PRESSURE -> HourMetric(
                 R.string.pressure,
@@ -487,7 +487,7 @@ internal fun hourlyWeatherSummary(
         }
         HourlyHighlight.WIND -> {
             val wind = text(R.string.hourly_wind_summary, units.windSpeed(hour.windSpeed))
-            hour.windGusts?.let {
+            precipitationHour?.windGusts?.let {
                 wind + " " + text(R.string.hourly_gusts_summary, units.windSpeed(it))
             } ?: wind
         }

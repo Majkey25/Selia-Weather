@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.7.49] - 2026-12-26
+
+- Switch between the 24-hour overview, precipitation and wind without losing your place. Compare precipitation amounts and chances, or wind speed and gusts. Tap any hour to open its details.
+- Find the current hour and the change of day more easily. Arrows mark today’s low and high beside the feels-like temperature.
+- Show peak gusts in the hour they cover. The chart, details and alerts now use the start of that hour. Sustained wind stays at its forecast time.
+- Draw only the hourly columns in and near the viewport. The chart keeps the same scale while you scroll.
+
 ## [0.7.48] - 2026-12-23
 
 - See rain clearly on the radar. Light rain is now bright blue instead of near-black purple, roads no longer cover it, and ČHMÚ and GDPS maps show a color scale with rain amounts. The dark map has lighter land, borders and place names.

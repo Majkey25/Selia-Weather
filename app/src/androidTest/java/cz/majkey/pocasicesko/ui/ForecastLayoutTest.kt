@@ -26,7 +26,9 @@ import androidx.compose.ui.test.click
 import androidx.compose.ui.test.isDialog
 import androidx.compose.ui.test.hasClickAction
 import androidx.compose.ui.test.hasText
+import androidx.compose.ui.test.hasScrollToIndexAction
 import androidx.compose.ui.test.hasScrollToNodeAction
+import androidx.compose.ui.test.performScrollToIndex
 import androidx.compose.ui.test.performScrollToNode
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.swipeLeft
@@ -523,6 +525,35 @@ class ForecastLayoutTest {
         compose.onNodeWithText(label, substring = true).assertIsDisplayed()
         compose.onNodeWithText(units.snowfall(1.2)).assertDoesNotExist()
         compose.onNodeWithText(units.precipitation(0.8)).assertDoesNotExist()
+    }
+
+    @Test
+    fun switchingHourlyViewsPreservesTheIntervalAndOpensTheSameHour() {
+        val forecast = snapshot(listOf(hour(10).copy(windGusts = 95.0),
+            hour(11).copy(precipitation = 2.4, precipitationProbability = null, windGusts = 42.0)) +
+            (12..23).map(::hour))
+        var selected: String? = null
+        compose.setContent {
+            WeatherTheme {
+                Box(Modifier.width(320.dp)) {
+                    HourlyGraphPanel(forecast, units, LocalDateTime.parse("2026-09-12T10:45")) { selected = it }
+                }
+            }
+        }
+        val current = compose.onNodeWithContentDescription(context.getString(R.string.now), substring = true)
+        compose.onNodeWithText(context.getString(R.string.precipitation)).performClick()
+        current.assertIsDisplayed().performClick()
+        assertEquals(hour(10).time, selected)
+        compose.onNodeWithText(context.getString(R.string.wind)).performClick()
+        val speech = current.fetchSemanticsNode().config[SemanticsProperties.ContentDescription].joinToString()
+        assertTrue(speech.contains("42 km/h"))
+        assertFalse(speech.contains("95 km/h"))
+        compose.onNode(hasScrollToIndexAction()).performScrollToIndex(8)
+        val evening = compose.onNodeWithContentDescription(", 18:00,", substring = true)
+        evening.assertIsDisplayed()
+        compose.onNodeWithText(context.getString(R.string.hourly_overview)).performClick()
+        evening.assertIsDisplayed().performClick()
+        assertEquals(hour(18).time, selected)
     }
 
     @Test

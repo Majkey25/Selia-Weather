@@ -1,3 +1,4 @@
+import {adjacentForecast, forecastAnimation} from "./radar-animation.mjs?v=4";
 // Data provenance, clock and projection helpers. All timestamps are UTC milliseconds.
 export const geoBounds = Object.freeze({south:48.047,west:11.267,north:51.458,east:19.624});
 export const radarRoot="https://opendata.chmi.cz/meteorology/weather/radar/composite/pseudocappi2km/png/";
@@ -15,21 +16,95 @@ export const capabilitiesURL=wms+"?"+qs({service:"WMS",version:"1.3.0",request:"
 export const wmsLegend=wms+"?"+qs({service:"WMS",version:"1.1.1",request:"GetLegendGraphic",format:"image/png",layer,style});
 export function modelImage(t,run){const {south,west,north,east}=geoBounds,R=6378137;return wms+"?"+qs({service:"WMS",request:"GetMap",version:"1.3.0",layers:layer,styles:style,format:"image/png",transparent:"true",crs:"EPSG:3857",width:"598",height:"378",time:iso(t),dim_reference_time:iso(run),bbox:[R*west*Math.PI/180,R*merc(south),R*east*Math.PI/180,R*merc(north)].join(","),interpolation:"true"});}
 function modelTimeline(xml,now){const doc=new DOMParser().parseFromString(xml,"application/xml");if(doc.querySelector("parsererror"))throw Error("XML");const group=[...doc.getElementsByTagNameNS("*","Layer")].find(l=>[...l.children].some(n=>n.localName==="Name"&&n.textContent.trim()===layer));if(!group)throw Error("Layer");const dim=k=>[...group.children].find(n=>n.localName==="Dimension"&&n.getAttribute("name")===k);const run=Date.parse(dim("reference_time")?.getAttribute("default")||""),times=modelTimes(dim("time")?.textContent??"",run,now);if(!times.length)throw Error("No fresh model");return {run,times};}
-function picture(url,width,height){return new Promise((resolve,reject)=>{const im=new Image(),timeout=setTimeout(failed,width===680?7500:22000);function cleanup(){clearTimeout(timeout);im.onload=null;im.onerror=null}function failed(){cleanup();reject(Error("Raster unavailable"))}im.onload=()=>{if(im.naturalWidth!==width||im.naturalHeight!==height){failed();return}cleanup();resolve(im)};im.onerror=failed;im.alt="";im.decoding="async";im.referrerPolicy="no-referrer";im.src=url;});}
+function picture(url,width,height,cors=false) {
+  return new Promise((resolve,reject)=>{
+    const im=new Image(), timeout=setTimeout(failed,width===680?7500:22000);
+    function cleanup(){clearTimeout(timeout);im.onload=null;im.onerror=null}
+    function failed(){cleanup();reject(Error("Raster unavailable"))}
+    im.onload=()=>{
+      if(im.naturalWidth!==width || im.naturalHeight!==height) return failed();
+      cleanup();
+      resolve(im);
+    };
+    // A provider can allow image display without exposing pixels to canvas.
+    // Retry only on an image load error, not a timeout or incorrect dimensions.
+    im.onerror=()=>{
+      if (!im.crossOrigin) return failed();
+      im.removeAttribute("crossorigin");
+      im.src=url;
+    };
+    im.alt="";
+    im.decoding="async";
+    im.referrerPolicy="no-referrer";
+    if(cors) im.crossOrigin="anonymous";
+    im.src=url;
+  });
+}
 export function setupRadar(initialPlace) {
  const $=id=>document.getElementById(id),panel=$("radar-content"),box=$("radar-image"),status=$("radar-status"),range=$("radar-time"),play=$("radar-play"),scale=$("radar-scale");
  let mode="obs",serial=0,frameSerial=0,times=[],run=0,index=0,playing=false,playTimer=0,lastSuccess=0,onScreen=false,selected=initialPlace,abort=null,pending=false,legendMode="";
  const fmt=new Intl.DateTimeFormat("cs-CZ",{day:"numeric",month:"numeric",hour:"2-digit",minute:"2-digit",timeZone:"Europe/Prague"});
  const str=t=>fmt.format(new Date(t)); const timeOf=t=>new Intl.DateTimeFormat("cs-CZ",{hour:"2-digit",minute:"2-digit",timeZone:"Europe/Prague"}).format(new Date(t));
  const controls=(enable)=>{play.disabled=!enable||times.length<2;range.disabled=!enable||times.length<2;};
- const stop=()=>{playing=false;clearTimeout(playTimer);play.textContent="Přehrát";play.setAttribute("aria-pressed","false")};
+ const transition=forecastAnimation();
+ let canvasAllowed=true;
+ const stop=()=>{playing=false;transition.stop();clearTimeout(playTimer);play.textContent="Přehrát";play.setAttribute("aria-pressed","false")};
  const current=(id)=>id===serial&&onScreen;
  function updatePin(p){selected=p;const pin=$("radar-pin");if(!p){pin.setAttribute("visibility","hidden");pin.removeAttribute("transform");return}const [x,y]=point(p);const ok=Number.isFinite(x)&&x>=0&&x<598&&y>=0&&y<378;pin.setAttribute("visibility",ok?"visible":"hidden");if(ok)pin.setAttribute("transform","translate("+x.toFixed(1)+","+y.toFixed(1)+")");}
  function legend(){if(legendMode===mode)return;legendMode=mode;scale.replaceChildren();const im=new Image();im.alt=mode==="obs"?"Stupnice radarové odrazivosti dBZ a orientační intenzity srážek":"Stupnice modelového hodinového úhrnu v mm";im.loading="lazy";im.referrerPolicy="no-referrer";im.src=mode==="obs"?radarLegend:wmsLegend;scale.append(im);
  const a=document.createElement("a");a.href=mode==="obs"?"https://opendata.chmi.cz/meteorology/weather/radar/":"https://eccc-msc.github.io/open-data/msc-data/nwp_gdps/readme_gdps-geomet_en/";a.textContent=mode==="obs"?"ČHMÚ • radarová měření (CC BY 4.0)":"Environment and Climate Change Canada • MSC GeoMet";const p=$("radar-source");p.replaceChildren(a);if(mode==="model"){p.append(" · ");const lic=document.createElement("a");lic.href="https://eccc-msc.github.io/open-data/licence/readme_en/";lic.textContent="Data Server End-use Licence";p.append(lic)}}
  function display(im,t){im.className=mode==="obs"?"observed-raster":"forecast-raster";box.replaceChildren(im);lastSuccess=t;status.textContent=mode==="obs"?"Měření • "+str(t):"Předpověď • "+timeOf(t-hour)+"–"+str(t);range.setAttribute("aria-valuetext",str(t));$("radar-info").textContent=mode==="obs"?"Odrazivost ve výšce 2 km. Nejde o měření u země ani o předpověď.":"Hodinový úhrn v mm. Model GDPS, výpočet "+str(run)+". Nejedná se o pozorovaný déšť.";updatePin(selected);}
  function clearBusy(){pending=false;controls(times.length>0)}
- async function show(i){if(!onScreen||!times.length)return false;const id=serial,f=++frameSerial,t=times[i];index=i;range.value=String(i);box.replaceChildren();lastSuccess=0;status.textContent="Načítám snímek "+str(t)+"…";try{const im=await picture(mode==="obs"?observedURL(t):modelImage(t,run),mode==="obs"?680:598,mode==="obs"?460:378);if(!current(id)||f!==frameSerial)return false;display(im,t);return true}catch{if(current(id)&&f===frameSerial){stop();status.textContent="Pro "+str(t)+" se snímek nepodařilo načíst. Zkus jiný čas nebo Obnovit."}return false}}
+ async function show(i) {
+   if (!onScreen || !times.length) return false;
+   const id=serial, f=++frameSerial, t=times[i];
+   const reduced=typeof matchMedia!=="function" || matchMedia("(prefers-reduced-motion: reduce)").matches;
+   const useMotion=mode==="model" && canvasAllowed && !reduced && typeof Worker!=="undefined" && typeof WebAssembly!=="undefined";
+   const previous=box.firstElementChild, start=lastSuccess;
+   const animate=playing && useMotion && previous?.crossOrigin==="anonymous" &&
+     adjacentForecast(mode,start,t,reduced);
+   if (!animate) {
+     index=i;
+     range.value=String(i);
+     box.replaceChildren();
+     lastSuccess=0;
+     $("radar-info").textContent="";
+     status.textContent="Načítám snímek "+str(t)+"…";
+   }
+   try {
+     const url=mode==="obs" ? observedURL(t) : modelImage(t,run);
+     const im=await picture(url,mode==="obs"?680:598,mode==="obs"?460:378,useMotion);
+     if (!current(id) || f!==frameSerial) return false;
+     if (useMotion && im.crossOrigin!=="anonymous") canvasAllowed=false;
+     const ready=performance.now();
+     if (animate && playing && im.crossOrigin==="anonymous") {
+       await transition.between(previous,im,canvas=>{
+         if (box.firstElementChild===canvas) return;
+         box.replaceChildren(canvas);
+         status.textContent="Odhad pohybu • "+timeOf(start)+"–"+timeOf(t);
+         $("radar-info").textContent="Mezisnímek předpovědi GDPS znázorňuje pohyb, neurčuje množství deště.";
+       });
+       if (!current(id) || f!==frameSerial) return false;
+     }
+     index=i;
+     range.value=String(i);
+     display(im,t);
+     if (playing) playTimer=setTimeout(advance,Math.max(0,900-(performance.now()-ready)));
+     return true;
+   } catch {
+     if (current(id) && f===frameSerial) {
+       stop();
+       box.replaceChildren();
+       lastSuccess=0;
+       $("radar-info").textContent="";
+       status.textContent="Pro "+str(t)+" se snímek nepodařilo načíst. Zkus jiný čas nebo Obnovit.";
+     }
+     return false;
+   }
+ }
+ function advance() {
+   if (playing) show((index+1)%times.length);
+ }
  async function reload(){stop();const id=++serial;frameSerial++;abort?.abort();abort=new AbortController();const ctl=abort;times=[];box.replaceChildren();lastSuccess=0;pending=true;range.min=range.max=range.value="0";controls(false);$("observed").setAttribute("aria-pressed",mode==="obs");$("predicted").setAttribute("aria-pressed",mode==="model");
  $("radar-info").textContent="";if(!navigator.onLine){status.textContent="Offline. Aktuální mapa srážek není k dispozici.";pending=false;return}legend();status.textContent=mode==="obs"?"Hledám nejnovější ověřený snímek ČHMÚ…":"Načítám časovou osu modelu GDPS…";
  const now=Date.now();try{if(mode==="obs"){for(const t of observedCandidates(now)){if(!current(id))return;try{const im=await picture(observedURL(t),680,460);if(!current(id))return;if(Date.now()-t>20*60000)break;times=Array.from({length:13},(_,i)=>t-(12-i)*step);range.max="12";range.value="12";index=12;display(im,t);clearBusy();return}catch{}}throw Error("No observed data")}const timer=setTimeout(()=>ctl.abort(),22000);let xml;try{const response=await fetch(capabilitiesURL,{signal:ctl.signal,credentials:"omit",cache:"no-store",referrerPolicy:"no-referrer"});if(!response.ok)throw Error("WMS");xml=await response.text();if(xml.length>250000)throw Error("Invalid metadata")}finally{clearTimeout(timer)}if(!current(id))return;const m=modelTimeline(xml,now);run=m.run;times=m.times;range.max=String(times.length-1);await show(0);if(current(id))clearBusy();
@@ -37,7 +112,14 @@ export function setupRadar(initialPlace) {
  function flip(next){if(mode===next)return;mode=next;reload()}
  $("radar-open").onclick=()=>{onScreen=!onScreen;panel.hidden=!onScreen;$("radar-open").setAttribute("aria-expanded",String(onScreen));$("radar-open").textContent=onScreen?"Skrýt mapu":"Otevřít radar";if(onScreen)reload();else {serial++;frameSerial++;abort?.abort();stop();box.replaceChildren();lastSuccess=0}};
  $("radar-reload").onclick=reload;$("observed").onclick=()=>flip("obs");$("predicted").onclick=()=>flip("model");range.oninput=()=>{stop();show(+range.value)};
- play.onclick=()=>{if(playing){stop();return}if(!times.length||pending)return;playing=true;play.textContent="Pozastavit";play.setAttribute("aria-pressed","true");const loop=async()=>{if(!playing)return;const ok=await show((index+1)%times.length);if(ok&&playing)playTimer=setTimeout(loop,900)};loop()};
+ play.onclick=()=>{
+   if (playing) return stop();
+   if (!times.length || pending) return;
+   playing=true;
+   play.textContent="Pozastavit";
+   play.setAttribute("aria-pressed","true");
+   advance();
+ };
  addEventListener("offline",()=>{if(onScreen)reload()});addEventListener("online",()=>{if(onScreen)reload()});document.addEventListener("visibilitychange",()=>{if(document.hidden)stop();else if(onScreen&&(mode==="obs"&&times.length&&Date.now()-times[times.length-1]>20*60000||mode==="model"&&times.length&&times[times.length-1]<Date.now()))reload()});
  setInterval(()=>{if(!onScreen||document.hidden||pending||!times.length)return;if(mode==="obs"&&Date.now()-times[times.length-1]>20*60000||mode==="model"&&times[times.length-1]<Date.now())reload()},60000);
  updatePin(selected);return {updatePin};

@@ -1,0 +1,32 @@
+namespace radar
+
+test "coordinate rounding matches Kotlin ties towards positive infinity" {
+    assert nearest(-1.5) == -1
+    assert nearest(-1.5001) == -2
+    assert nearest(1.5) == 2
+    assert nearest(0.49999997) == 0
+}
+
+test "a zero length slice and a malformed field are refused" {
+    let a: Vec<u32> = []
+    let b: Vec<u32> = [0]
+    let x = Vec.filled<f32>(1, 0.0)
+    let y = Vec.filled<f32>(1, 0.0)
+    assert estimate(a, b, mut x, mut y, 1, 1) == 0
+    assert estimate(b, b, mut x, mut y, 1, 1) == 2
+    let out = Vec.filled<u32>(1, 0)
+    x[0] = 1025.0
+    assert render(b, b, x, y, mut out, 1, 1, 1, 1, 0.5) == 0
+}
+
+test "the transparent tile shortcut includes pixels reached by displacement" {
+    let s = Shape { width: 48, height: 16 }
+    let grid = shrink(s, BLOCK)
+    let a = Vec.filled<u32>(area(s), 0)
+    let b = Vec.filled<u32>(area(s), 0)
+    a[0] = 0xff0000ff
+    b[32] = 0xff0000ff
+    let v = Vec.filled<Point>(area(grid), Point { x: 32.0 })
+    let mask = clear_tiles(a, b, s, grid, v, 0.5)
+    assert !mask[1]
+}

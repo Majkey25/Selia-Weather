@@ -1,0 +1,105 @@
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import { createHash } from "node:crypto";
+import { readFile } from "node:fs/promises";
+import { createRequire } from "node:module";
+import { runInNewContext } from "node:vm";
+import { adjacentForecast } from "./radar-animation.mjs";
+
+const { createKernel } = createRequire(import.meta.url)("./radar-worker.js");
+const binary = await readFile(new URL("./radar.wasm", import.meta.url));
+const module = new WebAssembly.Module(binary);
+
+function engine(w, h) {
+  return createKernel(new WebAssembly.Instance(module).exports, w, h);
+}
+
+function cell(w, h, cx, cy, radius = 12) {
+  const data = new Uint8ClampedArray(4 * w * h);
+  for (let y = 0; y < h; y++) {
+    for (let x = 0; x < w; x++) {
+      const d = Math.hypot(x - cx, y - cy);
+      if (d > radius) continue;
+      data.set([21, 100, Math.trunc(200 - d), 255], 4 * (y * w + x));
+    }
+  }
+  return data;
+}
+
+test("only consecutive forward GDPS frames support motion", () => {
+  const hour = 3600000, first = Date.UTC(2026, 11, 26, 18);
+  assert.equal(adjacentForecast("model", first, first + hour, false), true);
+  assert.equal(adjacentForecast("model", first, first + hour, true), false);
+  assert.equal(adjacentForecast("obs", first, first + hour, false), false);
+  for (const gap of [-hour, 0, 300000, 2 * hour]) {
+    assert.equal(adjacentForecast("model", first, first + gap, false), false);
+  }
+  assert.equal(adjacentForecast("model", 0, hour, false), false);
+});
+
+test("shared Wasm kernel keeps the endpoints and moves a cell without duplicates", () => {
+  assert.deepEqual(WebAssembly.Module.imports(module), []);
+  const w = 320, h = 202, kernel = engine(w, h);
+  const a = cell(w, h, 60, 96), b = cell(w, h, 120, 96);
+  assert.equal(kernel.render(.5), null);
+  assert.equal(kernel.match(a, b), true);
+  assert.deepEqual(kernel.render(0), a);
+  assert.deepEqual(kernel.render(1), b);
+  for (const t of [.25, .5, .75]) {
+    const data = kernel.render(t);
+    const alpha = x => data[(96 * w + x) * 4 + 3];
+    assert.equal(alpha(60 + 60 * t), 255);
+    assert.equal(alpha(60), 0);
+    assert.equal(alpha(120), 0);
+  }
+  assert.equal(kernel.render(NaN), null);
+  assert.equal(kernel.render(-.1), null);
+});
+
+test("a missing or unreliable pair never reuses a previous estimate", () => {
+  const w = 128, h = 96, kernel = engine(w, h);
+  const a = cell(w, h, 40, 48), b = cell(w, h, 72, 48);
+  for (const first of [b, new Uint8ClampedArray(b.length), a.subarray(4), null]) {
+    assert.equal(kernel.match(a, b), true);
+    assert.equal(kernel.match(first, b), false);
+    assert.equal(kernel.render(.5), null);
+  }
+  assert.throws(() => engine(641, 1), RangeError);
+});
+
+test("three translucent frames match the original Android renderer in RGBA order", () => {
+  const w = 319, h = 201, kernel = engine(w, h);
+  function circle(cx) {
+    const data = new Uint8ClampedArray(4 * w * h);
+    for (let i = 0; i < w * h; i++) {
+      const d = (i % w - cx) ** 2 + (Math.floor(i / w) - 94) ** 2;
+      if (d < 624) data.set([40, 90, 192, 255 - Math.floor(d / 3)], i * 4);
+    }
+    return data;
+  }
+  const first = circle(94), last = circle(135);
+  assert.equal(kernel.match(first, last), true);
+  const hash = createHash("sha256");
+  for (const t of [.25, .5, .75]) hash.update(kernel.render(t));
+  // RadarInterpolation.kt at bd7400b, same fixture as RadarBloodTest.
+  assert.equal(hash.digest("hex"), "9ddc17d3fb88d64b678744b3fc25f7462b1f8ee5beca96afdb808c19d0817d0f");
+});
+
+test("the classic worker resolves its module under the site subpath and reuses the field", async () => {
+  const messages = [], requests = [];
+  const self = {
+    location: new URL("https://example.org/weather/app/radar-worker.js?v=4"),
+    postMessage: (value) => messages.push(value),
+  };
+  const fetch = async url => { requests.push(url.href); return new Response(binary); };
+  const source = await readFile(new URL("./radar-worker.js", import.meta.url), "utf8");
+  runInNewContext(source, { self, fetch, URL, Uint8ClampedArray });
+  const first = cell(320, 202, 60, 96), last = cell(320, 202, 120, 96);
+  await self.onmessage({ data: { first, last, progress: .5 } });
+  await self.onmessage({ data: { progress: 1 } });
+  await self.onmessage({ data: { first, last: first, progress: .5 } });
+  assert.deepEqual(requests, ["https://example.org/weather/app/radar.wasm?v=4"]);
+  assert.equal(messages[0][(96 * 320 + 90) * 4 + 3], 255);
+  assert.deepEqual(messages[1], last);
+  assert.equal(messages[2], null);
+});

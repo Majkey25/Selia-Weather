@@ -8,3 +8,4 @@
 *.keystore
 /.signing/
 /release-artifacts/
+/web/radar.wasm

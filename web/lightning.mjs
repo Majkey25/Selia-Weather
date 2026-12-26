@@ -103,8 +103,9 @@ export function setupLightning(box, timeOf, picture, showLatest, refreshRain) {
       if (xml.length > 131072 || /<!DOCTYPE|<!ENTITY/i.test(xml)) throw Error("XML");
       const start = lightningStart(new DOMParser().parseFromString(xml, "application/xml"));
       if (ctl.signal.aborted) throw Error("Cancelled");
-      if (start === current && lightningFresh(start, Date.now())) return;
-      if (!lightningFresh(start, Date.now())) { clear("Chybí čerstvé měření blesků."); return; }
+      const now = Date.now();
+      if (current !== null && lightningFresh(current, now) && (start <= current || !lightningFresh(start, now))) return;
+      if (!lightningFresh(start, now)) { clear("Chybí čerstvé měření blesků."); return; }
       const url = service + "&request=GetMap&layers=li_afa&styles=mtg_li_afa&format=image/png" +
         "&transparent=true&crs=EPSG:3857&width=598&height=378&bbox=" + box +
         "&time=" + new Date(start).toISOString();

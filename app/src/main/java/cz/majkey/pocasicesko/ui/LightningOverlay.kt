@@ -209,10 +209,12 @@ internal fun LightningReadout(
         delay(300)
         while (isActive) {
             try {
-                val window = withContext(Dispatchers.Default) {
+                val candidate = withContext(Dispatchers.Default) {
                     lightningWindow(provider.fetchBytes(LIGHTNING_INDEX, MAX_RADAR_METADATA_BYTES).decodeToString())
                 }
-                if (!window.fresh(Instant.now())) {
+                val now = Instant.now()
+                val window = frame?.window?.takeIf { it.keepOver(candidate, now) } ?: candidate
+                if (!window.fresh(now)) {
                     frame = null
                     problem = R.string.lightning_stale
                 } else if (frame?.window != window) {

@@ -30,6 +30,16 @@ class LightningTest {
         assertTrue(url.contains("&layers=li_afa&styles=mtg_li_afa&"))
     }
 
+    @Test fun aReplayedCatalogDoesNotReplaceNewerMeasurements() {
+        val current = LightningWindow(start)
+        assertTrue(current.keepOver(current, now))
+        assertTrue(current.keepOver(LightningWindow(start.minusSeconds(300)), now))
+        assertTrue(current.keepOver(LightningWindow(start.minusSeconds(1800)), now))
+        assertTrue(current.keepOver(LightningWindow(now), now))
+        assertFalse(current.keepOver(LightningWindow(start.plusSeconds(300)), now))
+        assertFalse(current.keepOver(current, current.expiresAt))
+    }
+
     @Test fun differentProductOrUnexpectedCadenceDoesNotBecomeLightning() {
         for (invalid in listOf(
             xml.replace("li_afa", "other"),

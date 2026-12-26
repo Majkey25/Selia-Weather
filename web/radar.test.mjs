@@ -379,10 +379,14 @@ test("lightning rejects unreadable images, recovers, and cancels late responses"
     if (!elements.has(id)) elements.set(id, { setAttribute(key,v) { this[key]=v; } });
     return elements.get(id);
   };
+  let published = start, refresh;
+  const schedule = globalThis.setTimeout;
+  t.mock.method(globalThis, "setTimeout", (fn, delay, ...args) =>
+    delay === 120000 ? (refresh = fn, undefined) : schedule(fn, delay, ...args));
   const globals = {
     document:{getElementById:get, addEventListener() {}}, Path2D:class {},
     navigator:{onLine:true}, addEventListener() {},
-    DOMParser:class { parseFromString() { return lightningCatalog(start); } },
+    DOMParser:class { parseFromString() { return lightningCatalog(published); } },
     fetch:async () => ({ok:true, text:async () => "<catalog/>"}),
   };
   for (const [key, value] of Object.entries(globals)) {
@@ -423,6 +427,14 @@ test("lightning rejects unreadable images, recovers, and cancels late responses"
   await flush();
   assert.equal(draws, 1);
   assert.match(get("lightning-status").textContent, /EUMETSAT/);
+  const measured = get("lightning-status").textContent;
+  for (published of [start-300000, start-1800000, start+900000]) {
+    const lastImage = finish;
+    await refresh();
+    assert.equal(finish, lastImage);
+    assert.equal(get("lightning-status").textContent, measured);
+  }
+  published = start;
   stop();
   get("lightning").onclick();
   await flush();

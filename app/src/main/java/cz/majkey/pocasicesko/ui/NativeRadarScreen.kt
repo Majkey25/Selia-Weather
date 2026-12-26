@@ -273,7 +273,7 @@ internal fun NativeRadarScreen(
             (source != NativeRadarSource.EUROPE || NativeRadarData.sourceFor(viewport) == NativeRadarSource.EUROPE)
     }
     val displayedCoversView = displayedFrame?.let { coversView(it.source, displayedBounds) } == true
-    LaunchedEffect(displayedFrame, displayedCoversView, failed, mode, forecastSource, ready, renderer, lightning) {
+    LaunchedEffect(displayedFrame, displayedCoversView, failed, mode, forecastSource, ready, renderer, lightning, snapshot?.frames?.lastOrNull()) {
         val source = displayedFrame?.source ?: return@LaunchedEffect
         val sameProduct = when {
             mode == NativeRadarMode.OBSERVED -> source.isObserved
@@ -281,7 +281,8 @@ internal fun NativeRadarScreen(
             forecastSource.isCloudLayer -> source.isCloudLayer
             else -> source.accumulationHours > 0
         }
-        if (failed && (lightning || !sameProduct || !displayedCoversView)) {
+        if (failed && (!sameProduct || !displayedCoversView ||
+                lightning && displayedFrame != snapshot?.frames?.lastOrNull())) {
             renderer.clearFrame()
             displayedFrame = null
             displayedBounds = null

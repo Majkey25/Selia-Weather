@@ -19,6 +19,9 @@ internal data class LightningWindow(val start: Instant) {
     val expiresAt: Instant = end.plusSeconds(1200)
     fun fresh(now: Instant) = now >= end && now < expiresAt
 
+    fun keepOver(candidate: LightningWindow, now: Instant): Boolean =
+        fresh(now) && (candidate.start <= start || !candidate.fresh(now))
+
     fun url(bounds: NativeRadarBounds): String {
         val box = listOf(radarMercatorX(bounds.west), radarMercatorY(bounds.south),
             radarMercatorX(bounds.east), radarMercatorY(bounds.north)).joinToString(",")

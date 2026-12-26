@@ -25,6 +25,7 @@
 - Ephemeral processing: No. The app does not retain this data off-device, but [Open-Meteo states](https://open-meteo.com/en/terms) that free API server logs may contain coordinates and are deleted after 90 days.
 - Users can delete local app data in Android settings or by uninstalling the app.
 - AviationWeather receives a bounded coordinate box around the selected location to find recent METAR reports, including in Czechia. This transfer is used for app functionality and is encrypted in transit.
+- If the user enables Lightning, EUMETSAT receives a map rectangle rounded out to a two-degree grid and the device IP address. Live opens Blitzortung.org in the browser with the map centre rounded to whole degrees. Neither request includes a place name.
 - OpenStreetMap receives requests for visible tiles while the point picker or observed radar map is open. RainViewer receives requests for the radar manifest, visible radar tiles, and coverage mask. Tile requests reveal the approximate visible map area and IP-derived location.
 - DWD receives forecast-map metadata, legend and visible-area tile requests. Forecast-map requests no longer send an interpolated coordinate grid to Open-Meteo.
 - Official warnings send selected Czech coordinates to ČÚZK for administrative-area matching and US coordinates to NWS for point warnings. ČHMÚ receives national CAP bulletin requests without the coordinates. Coordinates without a country label can be sent to ČÚZK or NWS to verify coverage. These requests support app functionality over HTTPS; enabled notifications can repeat them in the background.
@@ -40,7 +41,7 @@
 - Products can remain configured in Play Console but are unavailable in the current app.
 - Monetization requires a commercially licensed forecast path, a new Data safety review, updated public disclosures, and a separately verified release.
 
-The location disclosure covers Open-Meteo forecasts, NASA POWER archives, AviationWeather observations, ČÚZK/NWS warnings and visible map areas requested from OpenStreetMap, RainViewer and DWD. Android Geocoder can receive coordinates only after the user selects **Use my location**. In Czechia, the app selects nearby ČHMÚ station IDs locally and requests public station files over HTTPS. Selected coordinates are not sent to ČHMÚ. The public privacy page describes these data flows; this reference is not a claim that every Play Console field has been freshly verified.
+The location disclosure covers Open-Meteo forecasts, NASA POWER archives, AviationWeather observations, ČÚZK/NWS warnings and visible map areas requested from OpenStreetMap, RainViewer, DWD and EUMETSAT. Android Geocoder can receive coordinates only after the user selects **Use my location**. In Czechia, the app selects nearby ČHMÚ station IDs locally and requests public station files over HTTPS. Selected coordinates are not sent to ČHMÚ. The public privacy page describes these data flows; this reference is not a claim that every Play Console field has been freshly verified.
 
 ## Assets
 

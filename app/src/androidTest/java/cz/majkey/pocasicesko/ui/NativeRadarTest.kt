@@ -68,6 +68,82 @@ import org.maplibre.android.style.sources.ImageSource
 class NativeRadarTest {
     @get:Rule val compose = createAndroidComposeRule<ComponentActivity>()
 
+    @Test fun lightningFollowsLatestObservationOnly() {
+        val radarTime = Instant.now().let { Instant.ofEpochSecond(it.epochSecond / 300L * 300L) }
+        val start = radarTime.minusSeconds(600)
+        val fmt = java.time.format.DateTimeFormatter.ofPattern("yyyyMMdd.HHmm").withZone(ZoneOffset.UTC)
+        val index = (0L..24L).joinToString("\n") { "<a href=\"pacz2gmaps3.z_cappi020.${fmt.format(radarTime.minusSeconds(it * 300))}.0.png\">" }
+        val metadata = """
+            <WMS_Capabilities xmlns="http://www.opengis.net/wms" version="1.3.0">
+              <Capability><Layer>
+                <Name>li_afa</Name>
+                <Dimension name="time" units="ISO8601" default="$start">$start/$start/PT5M</Dimension>
+              </Layer></Capability>
+            </WMS_Capabilities>
+        """.trimIndent()
+        fun png(bitmap: Bitmap) = ByteArrayOutputStream().use { out ->
+            bitmap.compress(Bitmap.CompressFormat.PNG, 100, out)
+            out.toByteArray()
+        }
+        val empty = png(Bitmap.createBitmap(680, 460, Bitmap.Config.ARGB_8888))
+        val requested = AtomicBoolean()
+        val fail = AtomicBoolean()
+        val provider = NativeRadarData { url, _ -> when {
+            url.endsWith("pseudocappi2km/png/") -> index.toByteArray()
+            url.endsWith(".0.png") -> empty
+            url == cz.majkey.pocasicesko.data.LIGHTNING_INDEX -> {
+                requested.set(true)
+                if (fail.get()) throw IOException("Lightning feed offline")
+                metadata.toByteArray()
+            }
+            url.startsWith("https://view.eumetsat.int/") -> {
+                val (west, south, east, north) = url.substringAfter("bbox=").substringBefore('&').split(',').map(String::toDouble)
+                val size = cz.majkey.pocasicesko.data.LIGHTNING_SIZE
+                val bitmap = Bitmap.createBitmap(size, size, Bitmap.Config.ARGB_8888)
+                val canvas = android.graphics.Canvas(bitmap)
+                val paint = android.graphics.Paint().apply { color = 0xffffe253.toInt() }
+                for ((lat, lon) in listOf(50.36 to 14.11, 50.29 to 14.0, 50.23 to 13.91, 49.88 to 14.72)) {
+                    val prior = !url.contains(start.toString().removeSuffix("Z"))
+                    val x = (cz.majkey.pocasicesko.data.radarMercatorX(if (prior) lon - 0.13 else lon) - west) / (east - west)
+                    val y = (north - cz.majkey.pocasicesko.data.radarMercatorY(lat)) / (north - south)
+                    canvas.drawCircle((x * size).toFloat(), (y * size).toFloat(), 5f, paint)
+                }
+                png(bitmap)
+            }
+            else -> throw IOException("No forecast in fixture")
+        } }
+        compose.setContent {
+            WeatherTheme(config = AppearanceConfig()) {
+                NativeRadarScreen(CzechLocation("Prague", "", 50.0755, 14.4378, "CZ"), timezone = "Europe/Prague", provider = provider)
+            }
+        }
+        val context = compose.activity
+        val observed = context.getString(R.string.native_radar_chmi_measured_step)
+        fun hasLabel(label: String) = compose.onAllNodes(hasText(label, substring = true)).fetchSemanticsNodes().isNotEmpty()
+        compose.onNodeWithText(context.getString(R.string.native_radar_observed)).performClick()
+        compose.waitUntil(30_000) { hasLabel(observed) && hasLabel("·") }
+        assertFalse(requested.get())
+        compose.onNodeWithTag("radar-lightning").performClick()
+        compose.waitUntil(20_000) { hasLabel(context.getString(R.string.lightning_areas)) }
+        val priorLabel = context.getString(R.string.lightning_previous)
+        compose.waitUntil(7_000) {
+            compose.onAllNodesWithContentDescription(priorLabel, substring = true).fetchSemanticsNodes().isNotEmpty()
+        }
+        compose.onNodeWithTag("radar-lightning").assertIsOn()
+        compose.onNodeWithTag("radar-timeline").performSemanticsAction(SemanticsActions.SetProgress) { it(0f) }
+        compose.onNodeWithTag("lightning-status").assertDoesNotExist()
+        compose.onNodeWithTag("radar-lightning").performClick()
+        compose.waitUntil(20_000) { hasLabel(context.getString(R.string.lightning_areas)) }
+        compose.onNodeWithTag("radar-play").performClick()
+        compose.onNodeWithTag("lightning-status").assertDoesNotExist()
+        fail.set(true)
+        compose.onNodeWithTag("radar-lightning").performClick()
+        compose.waitUntil(20_000) { hasLabel(context.getString(R.string.lightning_failed)) }
+        assertTrue(hasLabel(observed))
+        compose.onNodeWithText(context.getString(R.string.native_radar_forecast)).performClick()
+        compose.onNodeWithTag("lightning-status").assertDoesNotExist()
+    }
+
     /** Serves an hourly worldwide forecast without a network. [onImage] sees every full image request. */
     private fun hourlyForecast(now: Instant, onImage: (String) -> Unit): NativeRadarData {
         val run = Instant.ofEpochSecond(now.epochSecond / 43_200 * 43_200)

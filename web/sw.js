@@ -1,8 +1,8 @@
 const root = new URL(self.registration.scope);
 const prefix = "selia-weather-shell:"+root.pathname+":";
-const name = prefix+"v4";
-const paths = ["./","./index.html","./style.css?v=4","./app.mjs?v=4","./core.mjs?v=3",
-  "./radar.mjs?v=4","./radar-animation.mjs?v=4","./icon.svg","./icon.png","./manifest.webmanifest"].map(p=>new URL(p,root).href);
+const name = prefix+"v5";
+const paths = ["./","./index.html","./style.css?v=5","./app.mjs?v=5","./core.mjs?v=3",
+  "./radar.mjs?v=5","./lightning.mjs?v=5","./radar-animation.mjs?v=4","./icon.svg","./icon.png","./manifest.webmanifest"].map(p=>new URL(p,root).href);
 const pages = ["./","./index.html","./start.html"].map(p=>new URL(p,root).pathname);
 
 self.addEventListener("install",event=>event.waitUntil((async()=>{

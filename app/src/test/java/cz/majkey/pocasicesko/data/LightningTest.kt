@@ -1,0 +1,69 @@
+package cz.majkey.pocasicesko.data
+
+import java.time.Instant
+import org.junit.Assert.*
+import org.junit.Test
+
+class LightningTest {
+    private val now = Instant.parse("2026-12-26T18:15:00Z")
+    private val start = now.minusSeconds(600)
+    private val xml = """
+        <WMS_Capabilities version="1.3.0" xmlns="http://www.opengis.net/wms"><Capability>
+          <Layer><Layer><Name>other</Name><Dimension name="time" default="$now"/></Layer>
+            <Layer><Name>li_afa</Name>
+              <Dimension name="time" default="$start" units="ISO8601" nearestValue="1">2025-01-01T00:00:00.000Z/2026-12-26T18:05:00.000Z/PT5M</Dimension>
+            </Layer>
+          </Layer>
+        </Capability></WMS_Capabilities>
+    """.trimIndent()
+
+    @Test fun exactPublishedWindowOnly() {
+        val window = lightningWindow(xml)
+        assertEquals(start, window.start)
+        assertEquals(now.minusSeconds(300), window.end)
+        assertFalse(window.fresh(start.plusSeconds(299)))
+        assertTrue(window.fresh(window.end))
+        assertTrue(window.fresh(window.end.plusSeconds(1199)))
+        assertFalse(window.fresh(window.end.plusSeconds(1200)))
+        val url = window.url(chmiRadarCoverage)
+        assertTrue(url.endsWith("&time=2026-12-26T18:05:00.000Z"))
+        assertTrue(url.contains("&layers=li_afa&styles=mtg_li_afa&"))
+    }
+
+    @Test fun aReplayedCatalogDoesNotReplaceNewerMeasurements() {
+        val current = LightningWindow(start)
+        assertTrue(current.keepOver(current, now))
+        assertTrue(current.keepOver(LightningWindow(start.minusSeconds(300)), now))
+        assertTrue(current.keepOver(LightningWindow(start.minusSeconds(1800)), now))
+        assertTrue(current.keepOver(LightningWindow(now), now))
+        assertFalse(current.keepOver(LightningWindow(start.plusSeconds(300)), now))
+        assertFalse(current.keepOver(current, current.expiresAt))
+    }
+
+    @Test fun differentProductOrUnexpectedCadenceDoesNotBecomeLightning() {
+        for (invalid in listOf(
+            xml.replace("li_afa", "other"),
+            xml.replace("PT5M", "PT10M"),
+            xml.replace("18:05:00.000Z", "18:00:00.000Z"),
+            xml.replace("18:05:", "18:06:"),
+            "<!DOCTYPE test>" + xml,
+        )) assertTrue(runCatching { lightningWindow(invalid) }.isFailure)
+    }
+
+    @Test fun paddingCrossingAGridLineDoesNotAlternateRequests() {
+        val view = NativeRadarBounds(49.0, 13.42, 51.99, 15.92)
+        val larger = lightningBounds(view.copy(north = 52.01))!!
+        assertEquals(larger, lightningBounds(view, larger))
+        assertEquals(56.0, lightningBounds(view.copy(north = 54.01), larger)!!.north, 0.0)
+        assertEquals(52.0, lightningBounds(view.copy(south = 50.1), larger)!!.north, 0.0)
+    }
+
+    @Test fun onlyCoarseBoxesInsideFootprint() {
+        assertEquals(NativeRadarBounds(48.0, 12.0, 52.0, 16.0),
+            lightningBounds(NativeRadarBounds(49.201, 13.42, 51.123, 15.92)))
+        assertNull(lightningBounds(NativeRadarBounds(39.0, -76.0, 41.0, -72.0)))
+        assertNull(lightningBounds(NativeRadarBounds(68.0, 65.0, 69.0, 69.0)))
+        assertNull(lightningBounds(NativeRadarBounds(-50.0, 178.0, -40.0, 185.0)))
+        assertNull(lightningBounds(NativeRadarBounds(-80.0, -180.0, 80.0, 180.0)))
+    }
+}

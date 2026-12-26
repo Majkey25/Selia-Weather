@@ -164,6 +164,7 @@ internal fun RadarPlaybackPanel(
     skippedFrames: Boolean = false,
     visible: Boolean = true,
     scale: RadarScale? = null,
+    lightning: (@Composable () -> Unit)? = null,
 ) {
     val colors = MaterialTheme.colorScheme
     val locale = LocalConfiguration.current.locales[0]
@@ -225,6 +226,7 @@ internal fun RadarPlaybackPanel(
                 }
                 IconButton(onClick = onShowKey) { Icon(Icons.Rounded.Info, stringResource(R.string.native_radar_key)) }
             }
+            lightning?.invoke()
             if (scale != null) RadarScaleBar(scale, Modifier.padding(top = 4.dp, bottom = 2.dp))
             if (frames.size > 1) {
                 RadarTimeline(frames, frameIndex.coerceIn(0, frames.lastIndex), zone, timeFormat, availableHours, onSeek)

@@ -1,7 +1,7 @@
 const root = new URL(self.registration.scope);
 const prefix = "selia-weather-shell:"+root.pathname+":";
-const name = prefix+"v5";
-const paths = ["./","./index.html","./style.css?v=5","./app.mjs?v=5","./core.mjs?v=3",
+const name = prefix+"v5.1";
+const paths = ["./","./index.html","./style.css?v=5","./app.mjs?v=5.1","./core.mjs?v=5.1",
   "./radar.mjs?v=5","./lightning.mjs?v=5","./radar-animation.mjs?v=4","./icon.svg","./icon.png","./manifest.webmanifest"].map(p=>new URL(p,root).href);
 const pages = ["./","./index.html","./start.html"].map(p=>new URL(p,root).pathname);
 

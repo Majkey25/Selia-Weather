@@ -1,8 +1,8 @@
 import {setupRadar} from "./radar.mjs?v=5";
 import {
-  HOME, validPlace, samePlace, modelFor, makeURL, validateData, metric, sky, hourRows,
+  HOME, validPlace, samePlace, canRefreshPlace, modelFor, makeURL, validateData, metric, sky, hourRows,
   providerName, cacheAge, glyph, hoursForDay, formatters, rainWindow, savedCity, readSnapshot
-} from "./core.mjs?v=3";
+} from "./core.mjs?v=5.1";
 
 const $ = id => document.getElementById(id);
 const radar = setupRadar(null);
@@ -223,6 +223,12 @@ for (const p of presets) {
   $("presets").append(b);
 }
 function select(p,snapshot=null) {
+  // Reselecting a saved city is a refresh. Keep its forecast if the network is unavailable.
+  if(!snapshot && canRefreshPlace(record,p)){
+    picker(false);
+    window.scrollTo({top:0});
+    return load();
+  }
   request?.abort();
   request = null;
   place = p;

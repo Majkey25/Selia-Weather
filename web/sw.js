@@ -1,4 +1,4 @@
-const root=new URL(self.registration.scope),prefix="selia-weather-shell:"+root.pathname+":",name=prefix+"v2";
+const root=new URL(self.registration.scope),prefix="selia-weather-shell:"+root.pathname+":",name=prefix+"v3";
 const paths=["./","./index.html","./style.css","./app.mjs","./core.mjs","./radar.mjs","./icon.svg","./icon.png","./manifest.webmanifest"].map(p=>new URL(p,root).href);
 self.addEventListener("install",e=>e.waitUntil(caches.open(name).then(c=>c.addAll(paths)).then(()=>self.skipWaiting())));
 self.addEventListener("activate",e=>e.waitUntil(caches.keys().then(keys=>Promise.all(keys.filter(k=>k.startsWith(prefix)&&k!==name).map(k=>caches.delete(k)))).then(()=>self.clients.claim())));

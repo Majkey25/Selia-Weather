@@ -26,7 +26,9 @@ import androidx.compose.ui.test.click
 import androidx.compose.ui.test.isDialog
 import androidx.compose.ui.test.hasClickAction
 import androidx.compose.ui.test.hasText
+import androidx.compose.ui.test.hasScrollToIndexAction
 import androidx.compose.ui.test.hasScrollToNodeAction
+import androidx.compose.ui.test.performScrollToIndex
 import androidx.compose.ui.test.performScrollToNode
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.swipeLeft
@@ -528,7 +530,8 @@ class ForecastLayoutTest {
     @Test
     fun switchingHourlyViewsPreservesTheIntervalAndOpensTheSameHour() {
         val forecast = snapshot(listOf(hour(10).copy(windGusts = 95.0),
-            hour(11).copy(precipitation = 2.4, precipitationProbability = null, windGusts = 42.0)))
+            hour(11).copy(precipitation = 2.4, precipitationProbability = null, windGusts = 42.0)) +
+            (12..23).map(::hour))
         var selected: String? = null
         compose.setContent {
             WeatherTheme {
@@ -545,9 +548,12 @@ class ForecastLayoutTest {
         val speech = current.fetchSemanticsNode().config[SemanticsProperties.ContentDescription].joinToString()
         assertTrue(speech.contains("42 km/h"))
         assertFalse(speech.contains("95 km/h"))
+        compose.onNode(hasScrollToIndexAction()).performScrollToIndex(8)
+        val evening = compose.onNodeWithContentDescription(", 18:00,", substring = true)
+        evening.assertIsDisplayed()
         compose.onNodeWithText(context.getString(R.string.hourly_overview)).performClick()
-        compose.onNodeWithContentDescription(", 11:00,", substring = true).performClick()
-        assertEquals(hour(11).time, selected)
+        evening.assertIsDisplayed().performClick()
+        assertEquals(hour(18).time, selected)
     }
 
     @Test

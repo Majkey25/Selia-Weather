@@ -102,7 +102,7 @@ Appearance follows System, Light, or Dark mode, with independent theme choices f
 
 The public application ID is `com.majkeylab.weatheraladin`. A network connection is required for fresh forecasts, search, and radar. Build locally with JDK 17, Android SDK 37, NDK 28.2.13676358, Python 3 and [Blood 0.0.23](https://github.com/anomalyco/blood/releases/tag/v0.0.23) on the executable search path.
 
-Gradle builds the shared [radar kernel](blood) from source. Android uses it for bounded forecast transitions on ARM64. Other architectures, large cloud rasters and native load failures keep the Kotlin implementation. The [web build](web/README.md) compiles the same code to WebAssembly. Run `blood test` from the `blood` directory and run `RadarBloodTest` on an ARM64 Android device to compare the native and Kotlin paths.
+Gradle builds the shared [radar kernel](blood) from source. Android uses it for bounded forecast transitions on ARM64. Other architectures, large cloud rasters and native load failures keep the Kotlin implementation. The [web build](web/README.md) compiles the same code to WebAssembly. Run `blood test --engine vm` from the `blood` directory and run `RadarBloodTest` on an ARM64 Android device to compare the native and Kotlin paths.
 
 ## Widget
 

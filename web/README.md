@@ -2,12 +2,16 @@
 The [Czech web app](https://majkey25.github.io/Selia-Weather/app/start.html) runs without a backend, key, analytics or package installation. The existing Pages workflow stages only the listed public assets under /app/ beside the [privacy policy](https://majkey25.github.io/Selia-Weather/#web) and the calibration feed. Test the app on HTTPS or localhost. Pages also stages index.html as start.html so the v2 worker will bypass its cached startup page. Keep versioned asset URLs in sync with sw.js. Existing direct /app/ bookmarks may still run v2 once before the browser updates the worker.
 
 ```sh
-# From the repository root with Blood 0.0.23, Clang, wasm-ld and Node installed.
-bash tools/build-radar-web.sh
 cd web
 python3 -m http.server 8000 --bind 127.0.0.1
 # open http://localhost:8000/
 node --test core.test.mjs radar.test.mjs
+```
+
+The repository contains the compiled `radar.wasm`, and Pages publishes that file without a compiler. After changing the code in `blood`, rebuild the file from the repository root and commit it. Use Blood 0.0.23 with Clang and wasm-ld from NDK 28.2.13676358, selected through `BLOOD_CC` and `BLOOD_WASM_LD`. Android CI rebuilds the file and fails if the bytes differ.
+
+```sh
+bash tools/build-radar-web.sh
 ```
 
 Search worldwide, manually permit device geolocation, save up to 20 favourites, view model-derived current conditions, 24-hour and daily forecasts. Best Match spans seven days. Known Czech cities can switch to ČHMÚ ALADIN CZ 1 km (two-day view); provider failure falls back to explicitly labeled Best Match. Search for the city to enable Czech routing: GPS alone is not treated as proof of country. Times use the selected location's timezone. A missing measurement is not displayed as zero. Precipitation in daily rows is the provider's daily total. No station-observed point readings, global map navigation, long-range ensembles, widgets, alarms or emergency warnings in this edition.

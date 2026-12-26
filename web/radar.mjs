@@ -180,7 +180,7 @@ export function setupRadar(initialPlace) {
  }, refreshRain);
  function flip(next){if(mode===next)return;stopLightning();mode=next;reload()}
  $("radar-open").onclick=()=>{onScreen=!onScreen;panel.hidden=!onScreen;$("radar-open").setAttribute("aria-expanded",String(onScreen));$("radar-open").textContent=onScreen?"Skrýt mapu":"Otevřít radar";if(onScreen)reload();else {stopLightning();serial++;frameSerial++;abort?.abort();stop();box.replaceChildren();lastSuccess=0}};
- $("radar-reload").onclick=reload;$("observed").onclick=()=>flip("obs");$("predicted").onclick=()=>flip("model");range.oninput=()=>{stopLightning();stop();show(+range.value)};
+ $("radar-reload").onclick=()=>{canvasAllowed=true;reload()};$("observed").onclick=()=>flip("obs");$("predicted").onclick=()=>flip("model");range.oninput=()=>{stopLightning();stop();show(+range.value)};
  play.onclick=()=>{
    if (playing) return pause();
    if (play.disabled || !times.length || pending) return;

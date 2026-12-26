@@ -483,7 +483,7 @@ internal fun nextPrecipitationWindow(
             continue
         }
         if (window.isNotEmpty() && (window.last().time != hour.time || end.weatherCode != window.first().weatherCode)) break
-        val start = LocalDateTime.parse(hour.time)
+        val start = hour.localTime ?: continue
         if (start > startHour && start < limit) window += end
     }
     return window
@@ -1339,7 +1339,7 @@ internal fun formatFullDay(date: String, locale: java.util.Locale): String =
 internal fun hourlyForDay(hourly: List<HourlyWeather>, date: String): List<HourlyWeather> =
     hourly.asSequence()
         .filter { it.time.startsWith("${date}T") }
-        .sortedBy { LocalDateTime.parse(it.time) }
+        .sortedBy { it.localTime }
         .toList()
 
 internal fun dayForPage(days: List<DailyWeather>, page: Int): DailyWeather? = days.getOrNull(page)
@@ -1347,7 +1347,10 @@ internal fun dayForPage(days: List<DailyWeather>, page: Int): DailyWeather? = da
 internal fun upcomingHours(
     hourly: List<HourlyWeather>,
     currentHour: String,
-): List<HourlyWeather> = hourly.dropWhile { it.time.take(13) < currentHour }.take(HOURLY_OUTLOOK_COUNT)
+): List<HourlyWeather> = hourly.asSequence()
+    .dropWhile { it.time.take(13) < currentHour }
+    .take(HOURLY_OUTLOOK_COUNT)
+    .toList()
 
 internal fun formatUpdatedAt(
     epochMillis: Long,

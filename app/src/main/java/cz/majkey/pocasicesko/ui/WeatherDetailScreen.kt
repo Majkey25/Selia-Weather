@@ -1129,7 +1129,7 @@ private fun detailUpcomingHours(hourly: List<HourlyWeather>, currentTime: String
     val end = runCatching { now.plusHours(24) }.getOrNull() ?: return emptyList()
     return hourly.asSequence()
         .mapNotNull { hour ->
-            val time = runCatching { LocalDateTime.parse(hour.time) }.getOrNull() ?: return@mapNotNull null
+            val time = hour.localTime ?: return@mapNotNull null
             if (time > now && time <= end) time to hour else null
         }
         .sortedBy { it.first }

@@ -18,3 +18,50 @@ test("hourly and daily detail keep null unknown; associate totals with following
  const time=Date.parse("2026-12-24T12:00:00Z")/1000, data={...fixture,hourly:{time:[time,time+3600,time+10800],temperature_2m:[1,2,3],weather_code:[3,2,1],precipitation:[0,0.6,5],precipitation_probability:[1,30,null],wind_speed_10m:[20,null,0]}};
  const hs=hourRows(data,time*1000);assert.equal(hs[0].rain,0.6);assert.equal(hs[1].rain,null);assert.equal(hs[0].pop,30);assert.equal(hs[2].wind,0);assert.equal(hoursForDay(data,time)[0].rain,0.6);assert.equal(glyph(null),"·");assert.equal(glyph(71),"❄");
 });
+
+import {rainWindow, readSnapshot, savedCity} from "./core.mjs";
+
+test("the current interval can start on a fractional UTC hour and gaps do not imply dry weather",()=>{
+  const start = t + 1800;
+  const hourly = {
+    time:[start,start+3600,start+7200,start+14400], temperature_2m:[0,1,2,3], weather_code:[61,61,61,61],
+    precipitation:[8,2,1,4], precipitation_probability:[10,90,65,25], wind_gusts_10m:[2,33,40,26]
+  };
+  const rows = hourRows({hourly},(start+2500)*1000);
+  assert.equal(rows[0].t,start);
+  assert.equal(rows[0].gust,33);
+  assert.equal(rows[0].pop,90);
+  assert.equal(rows[2].gust,null);
+  assert.equal(rows[2].rain,null);
+  assert.deepEqual(rainWindow(rows),{first:0,end:start+7200,total:3});
+  assert.equal(rainWindow(rows.slice(2)),null);
+  assert.equal(hourRows({hourly},(start-90000)*1000).length,0);
+});
+
+test("reject malformed intervals, imported model mismatches and device positions",()=>{
+  const snapshot = {place:HOME,stamp:Date.now(),actual:"best",preferred:"best",data:fixture};
+  assert.ok(readSnapshot(snapshot));
+  assert.equal(readSnapshot({...snapshot,actual:"chmi"}),null);
+  assert.equal(savedCity({...HOME,country:""}),null);
+  assert.equal(readSnapshot({...snapshot,place:{...HOME,name:"Moje poloha"}}),null);
+  for (const bad of [{time:[t,t]},{precipitation_probability:[130,10]},{wind_gusts_10m:[5]},{precipitation:[0,-1]}]) {
+    assert.equal(validateData({...fixture,hourly:{...fixture.hourly,...bad}}),false);
+  }
+  assert.equal(makeURL(HOME,"best").searchParams.get("hourly").includes("wind_gusts_10m"),true);
+});
+
+test("hourly weather symbols follow precipitation onset and clearing in both views",()=>{
+  const start = Date.parse("2026-10-10T09:00Z")/1000;
+  const hourly = {
+    time:[start,start+3600,start+7200], temperature_2m:[14,13,14], weather_code:[0,61,3],
+    precipitation:[0,2,0], cloud_cover:[10,56,86]
+  };
+  const data = {...fixture,hourly};
+  for (const list of [hourRows(data,start*1000),hoursForDay(data,start)]) {
+    assert.deepEqual(list.map(r=>[r.code,r.rain]),[[61,2],[2,0],[3,null]]);
+  }
+  delete hourly.cloud_cover;
+  assert.equal(hourRows(data,start*1000)[1].code,null);
+  hourly.time[1]+=60;
+  assert.equal(hourRows(data,start*1000)[0].code,0);
+});

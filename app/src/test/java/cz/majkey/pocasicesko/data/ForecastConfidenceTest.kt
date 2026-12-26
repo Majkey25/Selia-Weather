@@ -13,6 +13,22 @@ class ForecastConfidenceTest {
         modelAgreement = evidence)
 
     @Test
+    fun copiedTimesAreRegroupedAndRepeatedOrInvalidSlotsDoNotIncreaseCoverage() {
+        val original = hour()
+        val midnight = original.copy(time = "2026-10-08T00:00")
+        val invalid = original.copy(time = "bad")
+        val grouped = forecastHoursByDate(listOf(original, midnight, invalid))
+        assertEquals(listOf(midnight), grouped["2026-10-08"])
+        assertEquals(2, grouped.size)
+        assertNull(invalid.localTime)
+        val rows = (12..23).map { hour("2026-10-07T${it}:00") }
+        val added = listOf(original, original.copy(time = "2026-10-07T13:00:00"),
+            original.copy(time = "2026-10-07T14:00:01"), invalid, midnight)
+        val day = dailyForecastConfidence("2026-10-07", rows + added, rows.associateBy { it.time }, now, 0)
+        assertEquals(11, day.coveredHours)
+    }
+
+    @Test
     fun missingFollowingIntervalKeepsTheAvailableModelCountWithoutRaisingConfidence() {
         for (following in listOf(null, hour("2026-10-07T14:00").copy(modelAgreement = null))) {
             val rating = hourlyForecastConfidence(hour(), following, now, 0)

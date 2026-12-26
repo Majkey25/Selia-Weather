@@ -292,3 +292,66 @@ test("the classic worker resolves its module under the site subpath and reuses t
   assert.deepEqual(messages[1], last);
   assert.equal(messages[2], null);
 });
+
+import { lightningFresh, lightningStart, setupLightning } from "./lightning.mjs";
+
+function lightningCatalog(start, cadence = "PT5M") {
+  const stamp = new Date(start).toISOString();
+  const attrs = { name:"time", units:"ISO8601", default:stamp };
+  const time = { textContent:stamp+"/"+stamp+"/"+cadence, getAttribute:key=>attrs[key] };
+  const layer = name => ({
+    children:[{ localName:"Name", textContent:name }],
+    querySelector:selector=>selector === 'Dimension[name="time"]' ? time : null,
+  });
+  return { querySelectorAll:()=>[layer("clouds"), layer("li_afa")] };
+}
+
+test("lightning covers a completed five-minute interval and expires after 15 minutes", () => {
+  const start = Date.UTC(2026, 11, 26, 18, 5);
+  assert.equal(lightningStart(lightningCatalog(start)), start);
+  assert.throws(() => lightningStart(lightningCatalog(start + 1000)));
+  assert.throws(() => lightningStart(lightningCatalog(start, "PT10M")));
+  assert.equal(lightningFresh(start, start + 299999), false);
+  assert.equal(lightningFresh(start, start + 300000), true);
+  assert.equal(lightningFresh(start, start + 1200000), false);
+});
+
+test("disabling lightning cancels the observation and a late raster cannot replace the map", async t => {
+  const start = Math.floor(Date.now() / 300000) * 300000 - 600000;
+  const elements = new Map();
+  const get = id => {
+    if (!elements.has(id)) elements.set(id, { setAttribute(key,v) { this[key]=v; } });
+    return elements.get(id);
+  };
+  const globals = {
+    document:{getElementById:get, addEventListener() {}},
+    navigator:{onLine:true}, addEventListener() {},
+    DOMParser:class { parseFromString() { return lightningCatalog(start); } },
+    fetch:async () => ({ok:true, text:async () => "<catalog/>"}),
+  };
+  for (const [key, value] of Object.entries(globals)) {
+    const saved = Object.getOwnPropertyDescriptor(globalThis,key);
+    Object.defineProperty(globalThis,key,{configurable:true,value});
+    t.after(() => saved ? Object.defineProperty(globalThis,key,saved) : delete globalThis[key]);
+  }
+  let finish, signal, url, latest = 0;
+  const picture = (src, width, height, cors, token) => {
+    url = src;
+    signal = token;
+    return new Promise(resolve => { finish = resolve; });
+  };
+  const stop = setupLightning("1,2,3,4", String, picture, () => latest++);
+  t.after(stop);
+  assert.equal(latest, 0);
+  get("lightning").onclick();
+  await flush();
+  assert.equal(latest, 1);
+  assert.ok(url.endsWith("&time=" + new Date(start).toISOString()));
+  stop();
+  assert.equal(signal.aborted, true);
+  finish({});
+  await flush();
+  assert.equal(get("flashes").hidden, true);
+  assert.equal(get("lightning-status").textContent, "");
+  assert.equal(get("lightning")["aria-pressed"], "false");
+});

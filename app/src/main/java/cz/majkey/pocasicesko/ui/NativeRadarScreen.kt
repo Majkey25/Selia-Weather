@@ -99,6 +99,7 @@ internal fun NativeRadarScreen(
     val zone = remember(timezone) { runCatching { ZoneId.of(timezone ?: "UTC") }.getOrDefault(ZoneId.of("UTC")) }
     var mode by rememberSaveable { mutableStateOf(NativeRadarMode.FORECAST) }
     var range by rememberSaveable { mutableStateOf(RadarForecastRange.SIX_HOURS) }
+    var lightning by rememberSaveable { mutableStateOf(false) }
     var showClouds by rememberSaveable { mutableStateOf(false) }
     val defaultSpeeds = remember { (RadarForecastRange.entries.dropLast(1).map { it.defaultSpeed } +
         10 + RadarForecastRange.NOWCAST.defaultSpeed).toIntArray() }
@@ -546,7 +547,37 @@ internal fun NativeRadarScreen(
                 Icon(Icons.Rounded.Cloud, stringResource(R.string.native_radar_clouds))
             }
         }
+        val boltLabel = stringResource(R.string.lightning)
+        Surface(checked = lightning, onCheckedChange = { enabled ->
+            lightning = enabled
+            if (enabled) {
+                playing = false
+                selectedTime = null
+                if (mode != NativeRadarMode.OBSERVED) {
+                    mode = NativeRadarMode.OBSERVED
+                    loadNewRadarSource()
+                }
+            }
+        }, modifier = Modifier.align(Alignment.TopStart).padding(top = topInsetDp.dp, start = 8.dp)
+            .testTag("radar-lightning").widthIn(max = (maxWidth - 80.dp).coerceAtLeast(48.dp)),
+            shape = MaterialTheme.shapes.extraLarge,
+            color = if (lightning) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.surface,
+            border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant)) {
+            Row(Modifier.heightIn(min = 48.dp).padding(horizontal = 12.dp),
+                horizontalArrangement = Arrangement.spacedBy(4.dp), verticalAlignment = Alignment.CenterVertically) {
+                Icon(Icons.Rounded.Bolt, null)
+                Text(boltLabel, style = MaterialTheme.typography.labelLarge)
+            }
+        }
         RadarPlaybackPanel(
+            lightning = if (!lightning) null else ({
+                key(renderer) {
+                    LightningReadout(provider, viewport, zone,
+                        active = visible && ready && viewportMeasured && !playing &&
+                            mode == NativeRadarMode.OBSERVED && (visibleFrame == null || visibleFrame == frames.lastOrNull()),
+                        style = { renderer.map?.style })
+                }
+            }),
             mode = mode,
             range = effectiveRange,
             speed = speed,
@@ -561,15 +592,18 @@ internal fun NativeRadarScreen(
             loading = loading || frameLoading,
             failed = failed,
             onPlayPause = {
+                lightning = false
                 if (!playing) skippedFrames = false
                 playing = !playing
             },
             onSeek = {
+                lightning = false
                 playing = false
                 selectedTime = frames[it].validTime.epochSecond
             },
             onMode = { choice ->
                 if (choice != mode) {
+                    lightning = false
                     mode = choice
                     playing = false
                     selectedTime = null
@@ -615,6 +649,13 @@ internal fun NativeRadarScreen(
         Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(24.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp)) {
             Text(stringResource(R.string.native_radar_key), style = MaterialTheme.typography.headlineSmall)
+            if (lightning) {
+                Text(stringResource(R.string.lightning), style = MaterialTheme.typography.titleSmall)
+                Text(stringResource(R.string.lightning_note))
+                TextButton(onClick = {
+                    links.openUri("https://view.eumetsat.int/productviewer/productDetails/mtg_fd%3Ali_afa")
+                }) { Text("© EUMETSAT · Meteosat LI") }
+            }
             Text(visibleSource?.providerName.orEmpty(), style = MaterialTheme.typography.titleSmall)
             Text(stringResource(radarLayerNote(mode, showClouds, visibleSource)))
             if (visibleSource?.let(::radarScale) != null) Text(stringResource(R.string.native_radar_light_rain_note))

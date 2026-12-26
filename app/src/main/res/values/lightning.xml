@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="lightning">Lightning</string>
+    <string name="lightning_areas">Lightning areas</string>
+    <string name="lightning_empty">No flashes detected in view</string>
+    <string name="lightning_loading">Loading lightning…</string>
+    <string name="lightning_failed">Lightning unavailable</string>
+    <string name="lightning_stale">Lightning data out of date</string>
+    <string name="lightning_outside">Zoom in over Europe or Africa</string>
+    <string name="lightning_live">Live</string>
+    <string name="lightning_live_a11y">Open live lightning on Blitzortung.org in the browser</string>
+    <string name="lightning_note">The bolts mark areas where the satellite detected flashes in the five minutes shown. Dots show the previous five minutes. They do not give strike counts or ground impact locations. Data arrives with a delay and can miss lightning. The layer updates automatically on the latest radar frame. Live opens the independent Blitzortung.org map.</string>
+</resources>

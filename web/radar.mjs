@@ -1,3 +1,4 @@
+import { setupLightning } from "./lightning.mjs?v=5";
 import {adjacentForecast, forecastAnimation} from "./radar-animation.mjs?v=4";
 // Data provenance, clock and projection helpers. All timestamps are UTC milliseconds.
 export const geoBounds = Object.freeze({south:48.047,west:11.267,north:51.458,east:19.624});
@@ -14,7 +15,9 @@ export function modelTimes(list,run,now){if(!Number.isFinite(run)||run>now||now-
 function qs(obj){return new URLSearchParams(obj).toString()}
 export const capabilitiesURL=wms+"?"+qs({service:"WMS",version:"1.3.0",request:"GetCapabilities",layer});
 export const wmsLegend=wms+"?"+qs({service:"WMS",version:"1.1.1",request:"GetLegendGraphic",format:"image/png",layer,style});
-export function modelImage(t,run){const {south,west,north,east}=geoBounds,R=6378137;return wms+"?"+qs({service:"WMS",request:"GetMap",version:"1.3.0",layers:layer,styles:style,format:"image/png",transparent:"true",crs:"EPSG:3857",width:"598",height:"378",time:iso(t),dim_reference_time:iso(run),bbox:[R*west*Math.PI/180,R*merc(south),R*east*Math.PI/180,R*merc(north)].join(","),interpolation:"true"});}
+const {south,west,north,east}=geoBounds,R=6378137;
+const mapBox=[R*west*Math.PI/180,R*merc(south),R*east*Math.PI/180,R*merc(north)].join(",");
+export function modelImage(t,run){return wms+"?"+qs({service:"WMS",request:"GetMap",version:"1.3.0",layers:layer,styles:style,format:"image/png",transparent:"true",crs:"EPSG:3857",width:"598",height:"378",time:iso(t),dim_reference_time:iso(run),bbox:mapBox,interpolation:"true"});}
 function modelTimeline(xml,now){const doc=new DOMParser().parseFromString(xml,"application/xml");if(doc.querySelector("parsererror"))throw Error("XML");const group=[...doc.getElementsByTagNameNS("*","Layer")].find(l=>[...l.children].some(n=>n.localName==="Name"&&n.textContent.trim()===layer));if(!group)throw Error("Layer");const dim=k=>[...group.children].find(n=>n.localName==="Dimension"&&n.getAttribute("name")===k);const run=Date.parse(dim("reference_time")?.getAttribute("default")||""),times=modelTimes(dim("time")?.textContent??"",run,now);if(!times.length)throw Error("No fresh model");return {run,times};}
 function picture(url,width,height,cors=false,signal) {
   return new Promise((resolve,reject)=>{
@@ -147,12 +150,17 @@ export function setupRadar(initialPlace) {
  $("radar-info").textContent="";if(!navigator.onLine){status.textContent="Offline. Aktuální mapa srážek není k dispozici.";pending=false;return}legend();status.textContent=mode==="obs"?"Hledám nejnovější ověřený snímek ČHMÚ…":"Načítám časovou osu modelu GDPS…";
  const now=Date.now();try{if(mode==="obs"){for(const t of observedCandidates(now)){if(!current(id))return;try{const im=await picture(observedURL(t),680,460);if(!current(id))return;if(Date.now()-t>20*60000)break;times=Array.from({length:13},(_,i)=>t-(12-i)*step);range.max="12";range.value="12";index=12;display(im,t);clearBusy();return}catch{}}throw Error("No observed data")}const timer=setTimeout(()=>ctl.abort(),22000);let xml;try{const response=await fetch(capabilitiesURL,{signal:ctl.signal,credentials:"omit",cache:"no-store",referrerPolicy:"no-referrer"});if(!response.ok)throw Error("WMS");xml=await response.text();if(xml.length>250000)throw Error("Invalid metadata")}finally{clearTimeout(timer)}if(!current(id))return;const m=modelTimeline(xml,now);run=m.run;times=m.times;range.max=String(times.length-1);await show(0);if(current(id))clearBusy();
  }catch{if(!current(id))return;box.replaceChildren();status.textContent=mode==="obs"?"Čerstvý radar není dostupný (limit 20 minut). Absence snímku neznamená sucho.":"Časová osa modelu není dostupná. Nezobrazujeme odhadnuté snímky.";clearBusy()}}
- function flip(next){if(mode===next)return;mode=next;reload()}
- $("radar-open").onclick=()=>{onScreen=!onScreen;panel.hidden=!onScreen;$("radar-open").setAttribute("aria-expanded",String(onScreen));$("radar-open").textContent=onScreen?"Skrýt mapu":"Otevřít radar";if(onScreen)reload();else {serial++;frameSerial++;abort?.abort();stop();box.replaceChildren();lastSuccess=0}};
- $("radar-reload").onclick=reload;$("observed").onclick=()=>flip("obs");$("predicted").onclick=()=>flip("model");range.oninput=()=>{stop();show(+range.value)};
+ const stopLightning = setupLightning(mapBox, timeOf, picture, () => {
+   mode = "obs";
+   reload();
+ });
+ function flip(next){if(mode===next)return;stopLightning();mode=next;reload()}
+ $("radar-open").onclick=()=>{onScreen=!onScreen;panel.hidden=!onScreen;$("radar-open").setAttribute("aria-expanded",String(onScreen));$("radar-open").textContent=onScreen?"Skrýt mapu":"Otevřít radar";if(onScreen)reload();else {stopLightning();serial++;frameSerial++;abort?.abort();stop();box.replaceChildren();lastSuccess=0}};
+ $("radar-reload").onclick=reload;$("observed").onclick=()=>flip("obs");$("predicted").onclick=()=>flip("model");range.oninput=()=>{stopLightning();stop();show(+range.value)};
  play.onclick=()=>{
    if (playing) return pause();
    if (play.disabled || !times.length || pending) return;
+   stopLightning();
    playing=true;
    play.textContent="Pozastavit";
    play.setAttribute("aria-pressed","true");

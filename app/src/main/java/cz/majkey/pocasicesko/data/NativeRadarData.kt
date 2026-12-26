@@ -461,14 +461,9 @@ internal fun parseNativeRadarObserved(json: String, now: Instant): NativeRadarSn
     )
 }
 
-internal fun parseNativeRadarForecast(
-    xml: String,
-    source: NativeRadarSource,
-    now: Instant,
-    beforeRun: Instant? = null,
-): NativeRadarSnapshot {
-    require(source != NativeRadarSource.RAINVIEWER && xml.length <= MAX_RADAR_METADATA_BYTES &&
-        !Regex("<!DOCTYPE|<!ENTITY", RegexOption.IGNORE_CASE).containsMatchIn(xml)) { "Invalid forecast XML."
+internal fun radarCapabilities(xml: String): Element {
+    require(xml.length <= MAX_RADAR_METADATA_BYTES &&
+        !Regex("<!DOCTYPE|<!ENTITY", RegexOption.IGNORE_CASE).containsMatchIn(xml)) { "Invalid radar XML."
     }
     val builder = DocumentBuilderFactory.newInstance().apply {
         isNamespaceAware = true
@@ -482,8 +477,19 @@ internal fun parseNativeRadarForecast(
     })
     val root = builder.parse(InputSource(StringReader(xml))).documentElement
     require(root.localName == "WMS_Capabilities" && root.namespaceURI == "http://www.opengis.net/wms" &&
-        root.getAttribute("version") == "1.3.0") { "Unexpected forecast capabilities."
+        root.getAttribute("version") == "1.3.0") { "Unexpected radar capabilities."
     }
+    return root
+}
+
+internal fun parseNativeRadarForecast(
+    xml: String,
+    source: NativeRadarSource,
+    now: Instant,
+    beforeRun: Instant? = null,
+): NativeRadarSnapshot {
+    require(source != NativeRadarSource.RAINVIEWER)
+    val root = radarCapabilities(xml)
     val layers = root.getElementsByTagNameNS("*", "Layer")
     val layer = (0 until layers.length).map { layers.item(it) as Element }.single {
         it.radarChildren("Name").singleOrNull()?.textContent?.trim() in listOf(source.layer, "dwd:${source.layer}")
@@ -618,7 +624,7 @@ private fun NativeRadarSnapshot.hasCurrentForecastRun(now: Instant): Boolean {
         (source == NativeRadarSource.CHMI_NOWCAST || horizon >= now.plusSeconds(MIN_FORECAST_SECONDS))
 }
 
-private fun Element.radarChildren(name: String): List<Element> = (0 until childNodes.length)
+internal fun Element.radarChildren(name: String): List<Element> = (0 until childNodes.length)
     .mapNotNull { childNodes.item(it) as? Element }.filter { it.localName == name && it.namespaceURI == namespaceURI }
 
 private fun radarInstant(value: String): Instant {
@@ -672,7 +678,7 @@ internal suspend fun requestNativeRadarBytes(url: String, maxBytes: Int): ByteAr
             require(maxBytes in 1..4_000_000 && address.protocol == "https" && address.userInfo == null &&
                 address.ref == null && address.port in listOf(-1, 443) &&
                 address.host in listOf("geo.weather.gc.ca", "maps.dwd.de", "api.rainviewer.com", "tilecache.rainviewer.com",
-                    "opendata.chmi.cz", "data-provider.chmi.cz")) {
+                    "opendata.chmi.cz", "data-provider.chmi.cz", "view.eumetsat.int")) {
                 "Untrusted radar request."
             }
             val connection = address.openConnection() as HttpURLConnection
@@ -692,6 +698,9 @@ internal suspend fun requestNativeRadarBytes(url: String, maxBytes: Int): ByteAr
                     "text/html, application/x-tar, image/png"
                 } else "application/json, text/xml, image/png")
                 if (connection.responseCode != HttpURLConnection.HTTP_OK) throw NativeRadarHttpException(connection.responseCode)
+                if (address.host == "view.eumetsat.int" && connection.getHeaderField("Warning") != null) {
+                    throw IOException("Unconfirmed lightning time.")
+                }
                 if (connection.contentLengthLong > maxBytes) throw IOException("Radar response is too large.")
                 val bytes = connection.inputStream.use { readLimited(it, maxBytes) }
                 continuation.resume(bytes)

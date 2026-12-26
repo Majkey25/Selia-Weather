@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="lightning">Blitze</string>
+    <string name="lightning_areas">Gebiete mit Blitzen</string>
+    <string name="lightning_empty">Keine Blitze im Ausschnitt erfasst</string>
+    <string name="lightning_loading">Blitze werden geladen…</string>
+    <string name="lightning_failed">Blitzdaten nicht verfügbar</string>
+    <string name="lightning_stale">Blitzdaten veraltet</string>
+    <string name="lightning_outside">Europa oder Afrika vergrößern</string>
+    <string name="lightning_live">Live</string>
+    <string name="lightning_live_a11y">Blitze live auf Blitzortung.org im Browser öffnen</string>
+    <string name="lightning_note">Die Symbole zeigen Gebiete, in denen der Satellit in den angegebenen fünf Minuten Blitze erfasst hat. Punkte zeigen die vorherigen fünf Minuten. Sie zeigen weder die Anzahl noch die Einschlagorte. Messungen sind verzögert und können Blitze übersehen. Die Ebene aktualisiert sich automatisch im letzten Radarbild. Live öffnet die separate Karte von Blitzortung.org.</string>
+</resources>

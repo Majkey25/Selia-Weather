@@ -1,7 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="native_radar_forecast">Forecast</string>
-    <string name="native_radar_observed">Past</string>
+    <string name="native_radar_observed">Observed</string>
     <string name="native_radar_recenter">Return to selected place</string>
     <string name="native_radar_play">Play radar animation</string>
     <string name="native_radar_pause">Pause radar animation</string>

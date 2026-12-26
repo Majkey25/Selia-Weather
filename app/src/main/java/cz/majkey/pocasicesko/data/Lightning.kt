@@ -1,0 +1,61 @@
+package cz.majkey.pocasicesko.data
+
+import java.time.Instant
+import java.time.format.DateTimeFormatterBuilder
+import java.util.Locale
+import kotlin.math.ceil
+import kotlin.math.cos
+import kotlin.math.floor
+
+private const val SERVICE = "https://view.eumetsat.int/geoserver/mtg_fd/ows?service=WMS&version=1.3.0"
+internal const val LIGHTNING_INDEX = "$SERVICE&request=GetCapabilities"
+internal const val LIGHTNING_SIZE = 768
+private val preciseTime = DateTimeFormatterBuilder().appendInstant(3).toFormatter(Locale.ROOT)
+
+// MTG LI timestamps mark the start of a five-minute accumulation, not individual strike times.
+internal data class LightningWindow(val start: Instant) {
+    val end: Instant = start.plusSeconds(300)
+    fun fresh(now: Instant) = now >= end && now < end.plusSeconds(900)
+
+    fun url(bounds: NativeRadarBounds): String {
+        val box = listOf(radarMercatorX(bounds.west), radarMercatorY(bounds.south),
+            radarMercatorX(bounds.east), radarMercatorY(bounds.north)).joinToString(",")
+        // GeoServer treats whole-second values without milliseconds as a time range.
+        return "$SERVICE&request=GetMap&layers=li_afa&styles=mtg_li_afa&format=image/png" +
+            "&transparent=true&crs=EPSG:3857&width=$LIGHTNING_SIZE&height=$LIGHTNING_SIZE" +
+            "&bbox=$box&time=${preciseTime.format(start)}"
+    }
+}
+
+internal fun lightningWindow(xml: String): LightningWindow {
+    val layers = radarCapabilities(xml).getElementsByTagNameNS("*", "Layer")
+    val layer = (0 until layers.length).map { layers.item(it) as org.w3c.dom.Element }.single {
+        it.radarChildren("Name").singleOrNull()?.textContent?.trim() == "li_afa"
+    }
+    val time = layer.radarChildren("Dimension").single { it.getAttribute("name") == "time" }
+    val start = Instant.parse(time.getAttribute("default"))
+    require(time.getAttribute("units") == "ISO8601" && start.nano == 0 && start.epochSecond % 300L == 0L)
+    val period = time.textContent.trim().split('/')
+    require(period.size == 3 && period.last() == "PT5M" && Instant.parse(period[1]) == start)
+    return LightningWindow(start)
+}
+
+// Use coarse, reusable map rectangles. Never send the selected place or exact camera centre.
+// Avoid the satellite limb where the nominal WMS rectangle includes space.
+internal fun lightningBounds(view: NativeRadarBounds): NativeRadarBounds? {
+    if (view.east - view.west > 36 || view.north - view.south > 36) return null
+    if (view.south < -70 || view.north > 70 || view.west < -70 || view.east > 70) return null
+    val lat = maxOf(-view.south, view.north)
+    val lon = maxOf(-view.west, view.east)
+    if (cos(Math.toRadians(lat)) * cos(Math.toRadians(lon)) < cos(Math.toRadians(75.0))) return null
+    return NativeRadarBounds(floor(view.south / 2) * 2, floor(view.west / 2) * 2,
+        ceil(view.north / 2) * 2, ceil(view.east / 2) * 2)
+}
+
+// The external map opens only on request, near the viewed region, without a precise location.
+internal fun liveLightningMap(view: NativeRadarBounds): String {
+    val lat = Math.round((view.north + view.south) / 2)
+    val lon = Math.round((view.east + view.west) / 2)
+    val zoom = if (view.east - view.west < 12.0) 6 else 3
+    return "https://map.blitzortung.org/?Cookies=0#$zoom/$lat/${if (lon > 180) lon - 360 else lon}"
+}

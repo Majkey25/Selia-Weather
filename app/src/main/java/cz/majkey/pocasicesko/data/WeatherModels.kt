@@ -1,5 +1,6 @@
 package cz.majkey.pocasicesko.data
 
+import java.time.DateTimeException
 import java.time.LocalDateTime
 
 data class CzechLocation(
@@ -106,7 +107,14 @@ data class HourlyWeather(
     val cloudCover: Int? = null,
     val modelAgreement: HourlyModelAgreement? = null,
     val skySourceModelId: String? = null,
-)
+) {
+    // All consumers use the same local forecast time. A copy with a new time parses it again.
+    internal val localTime: LocalDateTime? = try {
+        LocalDateTime.parse(time)
+    } catch (_: DateTimeException) {
+        null
+    }
+}
 
 data class DailyWeather(
     val date: String,
@@ -158,7 +166,7 @@ data class WeatherSnapshot(
 // Source accumulations end at their timestamp. Keep the source object unchanged.
 internal fun hourlyPrecipitationByStart(hours: List<HourlyWeather>): Map<String, HourlyWeather?> {
     val byTime = hours.mapNotNull { hour ->
-        val time = runCatching { LocalDateTime.parse(hour.time) }.getOrNull() ?: return@mapNotNull null
+        val time = hour.localTime ?: return@mapNotNull null
         if (time.minute != 0 || time.second != 0 || time.nano != 0) return@mapNotNull null
         time to hour
     }.groupBy({ it.first }, { it.second })

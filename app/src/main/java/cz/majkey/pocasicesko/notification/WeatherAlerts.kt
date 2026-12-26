@@ -102,7 +102,7 @@ private fun WeatherSnapshot.alertHours(now: Long, through: Long): List<AlertHour
     val byTime = sortedMapOf<Long, HourlyWeather>()
     val ambiguous = mutableSetOf<Long>()
     for (hour in hourly) {
-        val local = runCatching { LocalDateTime.parse(hour.time) }.getOrNull() ?: continue
+        val local = hour.localTime ?: continue
         if (local.minute != 0 || local.second != 0 || local.nano != 0) continue
         val offsets = zone.rules.getValidOffsets(local)
         for (offset in offsets) {

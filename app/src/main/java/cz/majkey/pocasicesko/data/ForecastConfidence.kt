@@ -123,8 +123,8 @@ internal fun hourlyForecastConfidence(
     skySourceModelId: String? = hour.skySourceModelId,
     shownConditionTime: String? = hour.time,
 ): ForecastConfidence {
-    val time = runCatching { LocalDateTime.parse(hour.time) }.getOrNull()
-    val shownTime = shownConditionTime?.let { runCatching { LocalDateTime.parse(it) }.getOrNull() }
+    val time = hour.localTime
+    val shownTime = if (shownConditionTime == hour.time) time else shownConditionTime?.let { runCatching { LocalDateTime.parse(it) }.getOrNull() }
     if (time == null || shownConditionTime != null && shownTime == null || localNow == null || fetchedAgeMillis < 0 || time.minute != 0 || time.second != 0 || time.nano != 0 ||
         !hour.temperature.isFinite() || hour.temperature !in -100.0..70.0 || !hour.windSpeed.isFinite() || hour.windSpeed !in 0.0..500.0) {
         return ForecastConfidence(ConfidenceLevel.LIMITED, ConfidenceReason.MISSING_MODELS)
@@ -213,7 +213,7 @@ internal fun hourlyForecastConfidence(
 }
 
 internal fun forecastHoursByDate(hourly: List<HourlyWeather>): Map<String, List<HourlyWeather>> = hourly
-    .mapNotNull { hour -> runCatching { LocalDateTime.parse(hour.time) }.getOrNull()?.let { it.toLocalDate().toString() to hour } }
+    .mapNotNull { hour -> hour.localTime?.let { it.toLocalDate().toString() to hour } }
     .groupBy({ it.first }, { it.second })
 
 internal fun dailyForecastConfidence(
@@ -235,15 +235,19 @@ internal fun dailyForecastConfidence(
         val time = runCatching { LocalDateTime.parse(it.time) }.getOrNull()
         time != null && time.toLocalDate() == localNow.toLocalDate() && time.hour == localNow.hour
     }
-    val hoursByTime = hourly.mapNotNull { hour ->
-        val time = runCatching { LocalDateTime.parse(hour.time) }.getOrNull()
-        if (time == null || time.toLocalDate() != day || time.hour < firstHour || time.minute != 0 || time.second != 0 || time.nano != 0) null
-        else time to hour
-    }.groupBy({ it.first }, { it.second })
+    val hoursBySlot = arrayOfNulls<HourlyWeather>(24)
+    val repeated = BooleanArray(24)
+    for (hour in hourly) {
+        val time = hour.localTime ?: continue
+        if (time.toLocalDate() != day || time.hour < firstHour || time.minute != 0 || time.second != 0 || time.nano != 0) continue
+        // A repeated local hour cannot identify a unique interval on a clock change.
+        if (hoursBySlot[time.hour] != null) repeated[time.hour] = true
+        hoursBySlot[time.hour] = hour
+    }
     val ratings = (firstHour..23).mapNotNull { slot ->
-        val time = day.atTime(slot, 0)
-        val hour = hoursByTime[time]?.singleOrNull() ?: return@mapNotNull null
-        val shownCurrent = currentHour?.takeIf { time.toLocalDate() == localNow.toLocalDate() && slot == localNow.hour }
+        if (repeated[slot]) return@mapNotNull null
+        val hour = hoursBySlot[slot] ?: return@mapNotNull null
+        val shownCurrent = currentHour?.takeIf { day == localNow.toLocalDate() && slot == localNow.hour }
         val end = precipitationByStart[hour.time]
         hourlyForecastConfidence(hour, end, localNow, fetchedAgeMillis,
             shownCurrent?.let { conditionFor(it.weatherCode, it.isDay) } ?: hour.forecastCondition(end),

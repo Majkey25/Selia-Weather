@@ -142,7 +142,7 @@ object WeatherParser {
         }
         if (hourly.isEmpty()) throw JSONException("Předpověď neobsahuje úplná hodinová data.")
         // The chart and widget take the next rows in order. Keep repeated local times in source order.
-        val hoursByTime = hourly.groupByTo(sortedMapOf()) { LocalDateTime.parse(it.time) }
+        val hoursByTime = hourly.groupByTo(sortedMapOf()) { requireNotNull(it.localTime) }
 
         return WeatherSnapshot(
             timezone = root.getString("timezone"),

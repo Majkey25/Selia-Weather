@@ -135,6 +135,9 @@ jobs:
             install -m 0644 "web/$asset" "$site/app/$asset"
             cmp "web/$asset" "$site/app/$asset"
           done
+          # This entry bypasses the v2 worker's cached index on the first visit after upgrade.
+          install -m 0644 web/index.html "$site/app/start.html"
+          cmp web/index.html "$site/app/start.html"
           node --test web/core.test.mjs
 
       - uses: actions/upload-pages-artifact@fc324d3547104276b827a68afc52ff2a11cc49c9 # v5.0.0

@@ -1,8 +1,8 @@
-import {setupRadar} from "./radar.mjs";
+import {setupRadar} from "./radar.mjs?v=3";
 import {
   HOME, validPlace, samePlace, modelFor, makeURL, validateData, metric, sky, hourRows,
   providerName, cacheAge, glyph, hoursForDay, formatters, rainWindow, savedCity, readSnapshot
-} from "./core.mjs";
+} from "./core.mjs?v=3";
 
 const $ = id => document.getElementById(id);
 const radar = setupRadar(null);
@@ -175,7 +175,7 @@ function render(force=false) {
   const complete = rows.length===24 && rows[0].t*1000<=now && rows.every((h,i)=>h.rain===0 && h.t===rows[0].t+3600*i);
   const later = wet && fmt.key(rows[wet.first].t*1000)!==fmt.key(now);
   $("outlook").textContent = wet ? (later?"Srážky zítra ":"Srážky ")+clock(rows[wet.first].t)+"–"+clock(wet.end)+" · "+amount(wet.total) :
-    complete ? "Výhled na 24 hodin bez srážek." : "";
+    complete ? "Bez srážek do "+fmt.day((rows.at(-1).t+3600)*1000)+" "+clock(rows.at(-1).t+3600)+"." : "";
   drawHours();
   drawDays(data,now);
 }
@@ -224,6 +224,7 @@ for (const p of presets) {
 }
 function select(p,snapshot=null) {
   request?.abort();
+  request = null;
   place = p;
   model = modelFor(p,snapshot?.preferred ?? model);
   record = snapshot;
@@ -254,12 +255,20 @@ async function load() {
   request?.abort();
   const ctl = new AbortController();
   request = ctl;
-  const timeout = setTimeout(()=>ctl.abort(),16000);
   message("Načítám předpověď…");
   const fetchData = async actual=>{
-    const data = await json(makeURL(p,actual),ctl.signal);
-    if (!validateData(data)) throw Error("Invalid forecast");
-    return data;
+    const attempt = new AbortController();
+    const cancel = ()=>attempt.abort();
+    ctl.signal.addEventListener("abort",cancel,{once:true});
+    const timeout = setTimeout(cancel,actual==="chmi" ? 9000 : 16000);
+    try {
+      const data = await json(makeURL(p,actual),attempt.signal);
+      if (!validateData(data)) throw Error("Invalid forecast");
+      return data;
+    } finally {
+      clearTimeout(timeout);
+      ctl.signal.removeEventListener("abort",cancel);
+    }
   };
   try {
     let actual = preferred, data;
@@ -286,7 +295,7 @@ async function load() {
       $("condition").textContent = "Předpověď není dostupná";
       message("Zkontroluj připojení a zkus obnovit předpověď nebo vyber jiné místo.",true);
     }
-  } finally { clearTimeout(timeout); }
+  } finally { if (request===ctl) request=null; }
 }
 $("refresh").onclick = load;
 $("model").onchange = ()=>{ model=modelFor(place,$("model").value); load(); };

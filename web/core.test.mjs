@@ -49,3 +49,19 @@ test("reject malformed intervals, imported model mismatches and device positions
   }
   assert.equal(makeURL(HOME,"best").searchParams.get("hourly").includes("wind_gusts_10m"),true);
 });
+
+test("hourly weather symbols follow precipitation onset and clearing in both views",()=>{
+  const start = Date.parse("2026-10-10T09:00Z")/1000;
+  const hourly = {
+    time:[start,start+3600,start+7200], temperature_2m:[14,13,14], weather_code:[0,61,3],
+    precipitation:[0,2,0], cloud_cover:[10,56,86]
+  };
+  const data = {...fixture,hourly};
+  for (const list of [hourRows(data,start*1000),hoursForDay(data,start)]) {
+    assert.deepEqual(list.map(r=>[r.code,r.rain]),[[61,2],[2,0],[3,null]]);
+  }
+  delete hourly.cloud_cover;
+  assert.equal(hourRows(data,start*1000)[1].code,null);
+  hourly.time[1]+=60;
+  assert.equal(hourRows(data,start*1000)[0].code,0);
+});

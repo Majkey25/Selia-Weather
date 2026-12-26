@@ -6,8 +6,8 @@ export const modelFor=(p,preferred)=>preferred==="chmi"&&p.country==="CZ"?"chmi"
 export function makeURL(p,model) {
   if(!validPlace(p))throw Error("Neplatné místo");
   const url=new URL("https://api.open-meteo.com/v1/forecast");
-  const params={latitude:p.lat.toFixed(3),longitude:p.lon.toFixed(3),timezone:"auto",timeformat:"unixtime",forecast_days:model==="chmi"?"2":"7",current:"temperature_2m,relative_humidity_2m,apparent_temperature,weather_code,wind_speed_10m,is_day",hourly:"temperature_2m,weather_code,wind_speed_10m,wind_gusts_10m,is_day,precipitation,precipitation_probability",daily:"weather_code,temperature_2m_max,temperature_2m_min,precipitation_sum"};
-  if(model==="chmi"){params.models="chmi_aladin_cz_1km";params.hourly="temperature_2m,weather_code,wind_speed_10m,wind_gusts_10m,is_day,precipitation";}
+  const params={latitude:p.lat.toFixed(3),longitude:p.lon.toFixed(3),timezone:"auto",timeformat:"unixtime",forecast_days:model==="chmi"?"2":"7",current:"temperature_2m,relative_humidity_2m,apparent_temperature,weather_code,wind_speed_10m,is_day",hourly:"temperature_2m,weather_code,wind_speed_10m,wind_gusts_10m,is_day,cloud_cover,precipitation,precipitation_probability",daily:"weather_code,temperature_2m_max,temperature_2m_min,precipitation_sum"};
+  if(model==="chmi"){params.models="chmi_aladin_cz_1km";params.hourly="temperature_2m,weather_code,wind_speed_10m,wind_gusts_10m,is_day,cloud_cover,precipitation";}
   for(const [k,v] of Object.entries(params))url.searchParams.set(k,v);
   return url;
 }
@@ -15,11 +15,11 @@ export function validateData(d){
   if(!d||!d.current||!finite(d.current.time)||!finite(d.current.temperature_2m)||!d.hourly||!d.daily||typeof d.timezone!=="string")return false;
   if (!d.timezone || !validTime(d.current.time) || d.hourly.time?.length > 240 || d.daily.time?.length > 10) return false;
   try { formatters(d.timezone); } catch { return false; }
-  for (const field of ["wind_speed_10m","wind_gusts_10m","is_day","precipitation","precipitation_probability"]) {
+  for (const field of ["wind_speed_10m","wind_gusts_10m","is_day","cloud_cover","precipitation","precipitation_probability"]) {
     const values=d.hourly[field];
     if (values == null) continue;
     if (!Array.isArray(values) || values.length !== d.hourly.time?.length ||
-        !values.every(v=>v===null || (finite(v) && v>=0 && (field!=="precipitation_probability" || v<=100)))) return false;
+        !values.every(v=>v===null || (finite(v) && v>=0 && (!["precipitation_probability","cloud_cover"].includes(field) || v<=100)))) return false;
   }
   return [[d.hourly,["temperature_2m","weather_code"]],[d.daily,["weather_code","temperature_2m_min","temperature_2m_max","precipitation_sum"]]].every(([group,keys])=>Array.isArray(group.time)&&group.time.length>0&&group.time.every((t,i)=>validTime(t) && (!i || t>group.time[i-1]))&&keys.every(k=>Array.isArray(group[k])&&group[k].length===group.time.length&&group[k].every(v=>v===null||finite(v))));
 }
@@ -41,11 +41,21 @@ export function formatters(zone) {
   return lastZone;
 }
 
+// Open-Meteo reports clouds and fog at the instant, but precipitation in the preceding hour.
+function intervalCode(start, clouds, end) {
+  const wet = c => c>=51 && c<=99 && lookup.has(c);
+  if (wet(end)) return end;
+  if (!wet(start)) return start;
+  if (!finite(clouds)) return null;
+  return clouds<20 ? 0 : clouds<50 ? 1 : clouds<80 ? 2 : 3;
+}
+
 // Rain, probability and peak gusts refer to the hour ending at the next timestamp.
 function row(group, i) {
   const t = group.time[i];
   const next = group.time[i+1] === t + 3600;
-  return {t, temp:group.temperature_2m[i], code:group.weather_code[i], wind:group.wind_speed_10m?.[i],
+  return {t, temp:group.temperature_2m[i], code:intervalCode(group.weather_code[i],group.cloud_cover?.[i],next ? group.weather_code[i+1] : null),
+    wind:group.wind_speed_10m?.[i],
     night:group.is_day?.[i] === 0,
     gust:next ? group.wind_gusts_10m?.[i+1] ?? null : null,
     rain:next ? group.precipitation?.[i+1] ?? null : null,

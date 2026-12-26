@@ -129,6 +129,30 @@ test("a failed GDPS frame announces the selected hour and lets the user return t
   assert.deepEqual(snapshot().slice(1), initial.slice(1));
 });
 
+test("manual selection keeps playback disabled until the latest hour settles", async t => {
+  const { frames, play, slider, snapshot } = await playback(t);
+  slider.value = "1";
+  slider.oninput();
+  assert.equal(play.disabled, true);
+  assert.equal(slider.disabled, false);
+  slider.value = "2";
+  slider.oninput();
+  frames[1].onload();
+  await flush();
+  assert.equal(play.disabled, true);
+  frames[2].onload();
+  await flush();
+  assert.equal(snapshot()[0], frames[2]);
+  assert.equal(play.disabled, false);
+  slider.value = "0";
+  slider.oninput();
+  frames[3].onerror();
+  frames[3].onerror();
+  await flush();
+  assert.equal(play.disabled, false);
+  assert.equal(slider.value, "0");
+});
+
 test("restarting GDPS playback ignores the old request and pausing an estimate restores its source", async t => {
   const { frames, play, snapshot, initial, worker } = await playback(t);
   play.onclick();

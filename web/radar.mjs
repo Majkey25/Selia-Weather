@@ -85,6 +85,7 @@ export function setupRadar(initialPlace) {
  async function show(i) {
    if (!onScreen || !times.length) return false;
    const id=serial, f=++frameSerial, t=times[i];
+   if (!playing) play.disabled=true;
    const reduced=typeof matchMedia!=="function" || matchMedia("(prefers-reduced-motion: reduce)").matches;
    const useMotion=mode==="model" && canvasAllowed && !reduced && typeof Worker!=="undefined" && typeof WebAssembly!=="undefined";
    const previous=box.firstElementChild, start=lastSuccess;
@@ -135,6 +136,8 @@ export function setupRadar(initialPlace) {
        status.textContent="Pro "+str(t)+" se snímek nepodařilo načíst. Zkus jiný čas nebo Obnovit.";
      }
      return false;
+   } finally {
+     if (current(id) && f===frameSerial && !pending) play.disabled=times.length<2;
    }
  }
  function advance() {
@@ -149,7 +152,7 @@ export function setupRadar(initialPlace) {
  $("radar-reload").onclick=reload;$("observed").onclick=()=>flip("obs");$("predicted").onclick=()=>flip("model");range.oninput=()=>{stop();show(+range.value)};
  play.onclick=()=>{
    if (playing) return pause();
-   if (!times.length || pending) return;
+   if (play.disabled || !times.length || pending) return;
    playing=true;
    play.textContent="Pozastavit";
    play.setAttribute("aria-pressed","true");

@@ -109,8 +109,18 @@ test("a failed GDPS frame announces the selected hour and lets the user return t
   assert.equal(value, "1");
   assert.notEqual(label, initial[4]);
   assert.ok(status.includes(label));
+  const failed = snapshot();
+  play.onclick();
+  const delayed = frames.at(-1), queuedLoad = delayed.onload;
+  play.onclick();
+  queuedLoad();
+  await flush();
+  assert.equal(delayed.onload, null);
+  assert.equal(delayed.onerror, null);
+  assert.deepEqual(snapshot(), failed);
   slider.value = "0";
   slider.oninput();
+  assert.equal(slider["aria-valuetext"], initial[4]);
   const restored = frames.at(-1);
   assert.equal(restored.url, frames[0].url);
   restored.onload();

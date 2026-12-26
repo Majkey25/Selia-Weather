@@ -70,7 +70,7 @@ export function setupRadar(initialPlace) {
  function pause() {
    const source=playbackSource;
    stop();
-   if (source && box.firstElementChild!==source.image) {
+   if (source?.image && box.firstElementChild!==source.image) {
      index=source.index;
      range.value=String(index);
      display(source.image,source.time);
@@ -88,14 +88,15 @@ export function setupRadar(initialPlace) {
    const reduced=typeof matchMedia!=="function" || matchMedia("(prefers-reduced-motion: reduce)").matches;
    const useMotion=mode==="model" && canvasAllowed && !reduced && typeof Worker!=="undefined" && typeof WebAssembly!=="undefined";
    const previous=box.firstElementChild, start=lastSuccess;
-   // Keep the last original available through both network loading and interpolation.
-   playbackSource=playing && mode==="model" && previous && start
+   // Keep the displayed frame or error in place until the next forecast is ready.
+   playbackSource=playing && mode==="model"
      ? {image:previous,time:start,index,controller:new AbortController()} : null;
    const animate=playing && useMotion && previous?.crossOrigin==="anonymous" &&
      adjacentForecast(mode,start,t,reduced);
-   if (!animate) {
+   if (!playbackSource) {
      index=i;
      range.value=String(i);
+     range.setAttribute("aria-valuetext",str(t));
      box.replaceChildren();
      lastSuccess=0;
      $("radar-info").textContent="";
@@ -139,7 +140,7 @@ export function setupRadar(initialPlace) {
  function advance() {
    if (playing) show((index+1)%times.length);
  }
- async function reload(){stop();const id=++serial;frameSerial++;abort?.abort();abort=new AbortController();const ctl=abort;times=[];box.replaceChildren();lastSuccess=0;pending=true;range.min=range.max=range.value="0";controls(false);$("observed").setAttribute("aria-pressed",mode==="obs");$("predicted").setAttribute("aria-pressed",mode==="model");
+ async function reload(){stop();const id=++serial;frameSerial++;abort?.abort();abort=new AbortController();const ctl=abort;times=[];box.replaceChildren();lastSuccess=0;pending=true;range.min=range.max=range.value="0";range.removeAttribute("aria-valuetext");controls(false);$("observed").setAttribute("aria-pressed",mode==="obs");$("predicted").setAttribute("aria-pressed",mode==="model");
  $("radar-info").textContent="";if(!navigator.onLine){status.textContent="Offline. Aktuální mapa srážek není k dispozici.";pending=false;return}legend();status.textContent=mode==="obs"?"Hledám nejnovější ověřený snímek ČHMÚ…":"Načítám časovou osu modelu GDPS…";
  const now=Date.now();try{if(mode==="obs"){for(const t of observedCandidates(now)){if(!current(id))return;try{const im=await picture(observedURL(t),680,460);if(!current(id))return;if(Date.now()-t>20*60000)break;times=Array.from({length:13},(_,i)=>t-(12-i)*step);range.max="12";range.value="12";index=12;display(im,t);clearBusy();return}catch{}}throw Error("No observed data")}const timer=setTimeout(()=>ctl.abort(),22000);let xml;try{const response=await fetch(capabilitiesURL,{signal:ctl.signal,credentials:"omit",cache:"no-store",referrerPolicy:"no-referrer"});if(!response.ok)throw Error("WMS");xml=await response.text();if(xml.length>250000)throw Error("Invalid metadata")}finally{clearTimeout(timer)}if(!current(id))return;const m=modelTimeline(xml,now);run=m.run;times=m.times;range.max=String(times.length-1);await show(0);if(current(id))clearBusy();
  }catch{if(!current(id))return;box.replaceChildren();status.textContent=mode==="obs"?"Čerstvý radar není dostupný (limit 20 minut). Absence snímku neznamená sucho.":"Časová osa modelu není dostupná. Nezobrazujeme odhadnuté snímky.";clearBusy()}}

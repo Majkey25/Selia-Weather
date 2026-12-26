@@ -97,6 +97,28 @@ for (const event of ["load", "error"]) {
   });
 }
 
+test("a failed GDPS frame announces the selected hour and lets the user return to the last good image", async t => {
+  const { frames, play, slider, snapshot, initial } = await playback(t);
+  play.onclick();
+  frames[1].onerror(); // Retry without CORS.
+  frames[1].onerror();
+  await flush();
+  const [image, status, , value, label] = snapshot();
+  assert.equal(image, undefined);
+  assert.equal(play["aria-pressed"], "false");
+  assert.equal(value, "1");
+  assert.notEqual(label, initial[4]);
+  assert.ok(status.includes(label));
+  slider.value = "0";
+  slider.oninput();
+  const restored = frames.at(-1);
+  assert.equal(restored.url, frames[0].url);
+  restored.onload();
+  await flush();
+  assert.equal(snapshot()[0], restored);
+  assert.deepEqual(snapshot().slice(1), initial.slice(1));
+});
+
 test("restarting GDPS playback ignores the old request and pausing an estimate restores its source", async t => {
   const { frames, play, snapshot, initial, worker } = await playback(t);
   play.onclick();

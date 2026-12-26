@@ -125,6 +125,9 @@ export function setupRadar(initialPlace) {
    } catch {
      if (current(id) && f===frameSerial) {
        stop();
+       index=i;
+       range.value=String(i);
+       range.setAttribute("aria-valuetext",str(t));
        box.replaceChildren();
        lastSuccess=0;
        $("radar-info").textContent="";

@@ -2,6 +2,8 @@ const finite = Number.isFinite;
 export const HOME = Object.freeze({name:"Zlín",lat:49.23,lon:17.67,country:"CZ"});
 export const validPlace=p=>p&&typeof p.name==="string"&&p.name.trim().length>0&&p.name.length<=220&&finite(p.lat)&&finite(p.lon)&&Math.abs(p.lat)<=90&&Math.abs(p.lon)<=180;
 export const samePlace=(a,b)=>a?.lat===b?.lat&&a?.lon===b?.lon;
+export const canRefreshPlace=(record,p)=>!!record && samePlace(record.place,p) &&
+  record.place.name===p.name && record.place.country===p.country;
 export const modelFor=(p,preferred)=>preferred==="chmi"&&p.country==="CZ"?"chmi":"best";
 export function makeURL(p,model) {
   if(!validPlace(p))throw Error("Neplatné místo");

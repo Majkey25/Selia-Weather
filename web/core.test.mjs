@@ -1,4 +1,13 @@
 import test from "node:test";import assert from "node:assert/strict";import {HOME,validPlace,modelFor,makeURL,validateData,metric,sky,hourRows,cacheAge,hoursForDay,glyph} from "./core.mjs";
+import {canRefreshPlace} from "./core.mjs";
+test("offline refresh only reuses the same named location",()=>{
+  const place={name:"Praha",country:"CZ",lat:50.08,lon:14.42};
+  assert.ok(canRefreshPlace({place},{...place}));
+  assert.ok(!canRefreshPlace(null,place));
+  for(const change of [{name:"Moje poloha"},{lat:50.1},{lon:14.4},{country:""}]){
+    assert.ok(!canRefreshPlace({place},{...place,...change}));
+  }
+});
 const t=1800000000;
 const fixture={timezone:"Europe/Prague",current:{time:t,temperature_2m:0},hourly:{time:[t,t+3600],temperature_2m:[0,null],weather_code:[3,null]},daily:{time:[t],weather_code:[3],temperature_2m_min:[-4],temperature_2m_max:[2],precipitation_sum:[0]}};
 test("region, coordinates and documented model ID",()=>{assert.equal(modelFor(HOME,"chmi"),"chmi");assert.equal(modelFor({...HOME,country:"US"},"chmi"),"best");assert.equal(makeURL(HOME,"chmi").searchParams.get("models"),"chmi_aladin_cz_1km");assert.equal(makeURL(HOME,"best").searchParams.get("forecast_days"),"7");assert.ok(!validPlace({...HOME,lat:91}));assert.throws(()=>makeURL({...HOME,lon:181},"best"));});

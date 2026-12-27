@@ -6,6 +6,7 @@ import java.util.BitSet
 import java.time.Instant
 import cz.majkey.pocasicesko.data.archivedLightning
 import cz.majkey.pocasicesko.data.NativeRadarBounds
+import org.maplibre.geojson.Point
 import org.junit.Assert.*
 import org.junit.Test
 
@@ -130,6 +131,17 @@ class RadarControlsTest {
     @Test fun separateStormsInOneCellKeepBothSymbolsOnASparseMap() {
         val lit = BitSet().apply { set(2 * 768 + 2); set(21 * 768 + 21) }
         assertEquals(listOf(2 * 768 + 2, 21 * 768 + 21), lightningCentres(lit, 768))
+    }
+
+    @Test fun zoomSeparatesNearbyBoltsAndOffscreenMarksNeverHideVisibleOnes() {
+        val map = NativeRadarBounds(0.0, 0.0, 2.0, 3.6)
+        val a = Point.fromLngLat(0.05, 1.0)
+        val b = Point.fromLngLat(0.20, 1.0)
+        val c = Point.fromLngLat(0.05, 1.3)
+        val marks = listOf(a, b, c)
+        assertEquals(listOf(a, c), spacedBolts(marks, map, 360f))
+        assertEquals(marks, spacedBolts(marks, map.copy(east = 1.8), 360f))
+        assertEquals(listOf(a), spacedBolts(listOf(Point.fromLngLat(-0.02, 1.0), a), map, 360f))
     }
 
     @Test fun speckleDoesNotCreateAnUnboundedGeoJsonLayer() {

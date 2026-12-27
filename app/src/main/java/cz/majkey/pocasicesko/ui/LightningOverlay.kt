@@ -223,12 +223,28 @@ internal fun lightningAvailability(
 private fun NativeRadarBounds.includes(mark: Point) =
     mark.latitude() in south..north && mark.longitude() in west..east
 
+// Sparse symbols ignore base-map labels. Keep their 20 dp discs apart at the current zoom,
+// prioritising visible marks and leaving the full satellite footprint and distances untouched.
+internal fun spacedBolts(marks: List<Point>, area: NativeRadarBounds, widthDp: Float): List<Point> {
+    if (marks.size !in 2..32 || widthDp <= 0f) return marks
+    val gap = radarMercatorX(area.east - area.west) * 23 / widthDp
+    val kept = mutableListOf<Point>()
+    for (p in marks.sortedBy { !area.includes(it) }) {
+        if (kept.none { other ->
+            Math.hypot(radarMercatorX(p.longitude() - other.longitude()),
+                radarMercatorY(p.latitude()) - radarMercatorY(other.latitude())) < gap
+        }) kept += p
+    }
+    return if (kept.size == marks.size) marks else kept
+}
+
 @Composable
 internal fun LightningReadout(
     provider: NativeRadarData,
     viewport: NativeRadarBounds,
     visibleArea: NativeRadarBounds,
     zone: ZoneId,
+    mapWidthDp: Float,
     visible: Boolean,
     active: Boolean,
     blocked: Boolean,
@@ -390,15 +406,20 @@ internal fun LightningReadout(
     }
     val mapStyle = if (image != null && image.marks.isNotEmpty() && bounds != null) style() else null
     if (mapStyle != null && image != null && bounds != null) {
-        val rendered = remember(mapStyle, bounds, anchor) { object { var frame: LightningImage = image } }
+        val drawn = remember(image, visibleArea, mapWidthDp) {
+            val marks = spacedBolts(image.marks, visibleArea, mapWidthDp)
+            if (marks === image.marks) image
+            else image.copy(marks = marks, features = FeatureCollection.fromFeatures(marks.map { Feature.fromGeometry(it) }))
+        }
+        val rendered = remember(mapStyle, bounds, anchor) { object { var frame: LightningImage = drawn } }
         DisposableEffect(rendered) {
-            mapStyle.drawLightning(image, bounds, anchor)
+            mapStyle.drawLightning(drawn, bounds, anchor)
             onDispose { if (style() === mapStyle) mapStyle.clearLightning() }
         }
         SideEffect {
-            if (rendered.frame !== image) {
-                mapStyle.updateLightning(rendered.frame, image)
-                rendered.frame = image
+            if (rendered.frame !== drawn) {
+                mapStyle.updateLightning(rendered.frame, drawn)
+                rendered.frame = drawn
             }
         }
     }

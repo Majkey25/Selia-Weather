@@ -705,6 +705,7 @@ internal fun NativeRadarScreen(
                             mode, playing, visibleFrame, selectedTime, failed)
                     }
                     LightningReadout(provider, viewport, uncoveredViewport ?: viewport, zone,
+                        mapWidthDp = renderer.view.width / renderer.view.resources.displayMetrics.density,
                         history = options.history, anchor = renderer.anchorLayer, place = location,
                         archiveEnd = selected?.validTime?.takeIf { archive }, playing = playing,
                         nextEnd = if (playing && frames.size > 1)

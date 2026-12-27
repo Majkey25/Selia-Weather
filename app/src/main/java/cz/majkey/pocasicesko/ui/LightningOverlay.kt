@@ -184,7 +184,7 @@ private fun Style.drawLightning(frame: LightningImage, bounds: NativeRadarBounds
     addSource(GeoJsonSource(BOLTS, frame.features))
     // Sparse cells must not lose their only symbol to a base-map label.
     addLayerBelow(SymbolLayer(BOLTS, BOLTS).withProperties(iconImage(BOLTS), iconPadding(2f),
-        iconAllowOverlap(frame.sparse), iconIgnorePlacement(true), iconSize(1f)), "selected-place")
+        iconAllowOverlap(frame.sparse), iconIgnorePlacement(frame.sparse), iconSize(1f)), "selected-place")
 }
 
 // Updating an existing source keeps the bolt sprite and placement history across archive frames.
@@ -192,7 +192,7 @@ private fun Style.updateLightning(previous: LightningImage, frame: LightningImag
     getSourceAs<ImageSource>(LIGHTNING_AREA_LAYER)?.setImage(frame.bitmap)
     getSourceAs<GeoJsonSource>(BOLTS)?.setGeoJson(frame.features)
     if (previous.sparse != frame.sparse) {
-        getLayerAs<SymbolLayer>(BOLTS)?.setProperties(iconAllowOverlap(frame.sparse))
+        getLayerAs<SymbolLayer>(BOLTS)?.setProperties(iconAllowOverlap(frame.sparse), iconIgnorePlacement(frame.sparse))
     }
 }
 

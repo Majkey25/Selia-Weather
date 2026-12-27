@@ -25,6 +25,19 @@ class RadarPlaybackTest {
         assertEquals(2, radarFrameIndex(frames, null, true))
     }
 
+    @Test fun pausingAtTheLiveEdgeKeepsFollowingNewObservationsOnly() {
+        val observations = (0L..2L).map {
+            NativeRadarFrame(run.plusSeconds(it * 300L), null, NativeRadarSource.CHMI_OBSERVED)
+        }
+        val selection = radarSelectedTime(observations, observations.lastIndex)
+        assertEquals(null, selection)
+        val updated = observations + NativeRadarFrame(run.plusSeconds(900L), null, NativeRadarSource.CHMI_OBSERVED)
+        assertEquals(updated.lastIndex, radarFrameIndex(updated, selection, true))
+        assertEquals(observations[1].validTime.epochSecond, radarSelectedTime(observations, 1))
+        val forecast = listOf(frame(1), frame(2))
+        assertEquals(forecast.last().validTime.epochSecond, radarSelectedTime(forecast, 1))
+    }
+
     @Test fun sharePreviewDownloadsWithPlaybackAndCancelFramesLeftBehind() = runBlocking {
         val requested = mutableListOf<Int>()
         val cancelled = mutableListOf<Int>()

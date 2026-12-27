@@ -30,6 +30,13 @@ internal fun radarFrameIndex(frames: List<NativeRadarFrame>, time: Long?, observ
     return if (index >= 0) index else frames.lastIndex
 }
 
+// Both scrubbing and playback follow new observations at the live edge. Keeping its timestamp
+// would silently pin the archive when settings, the legend or the app lifecycle pause playback.
+internal fun radarSelectedTime(frames: List<NativeRadarFrame>, index: Int): Long? {
+    val frame = frames[index]
+    return if (frame.source.isObserved && index == frames.lastIndex) null else frame.validTime.epochSecond
+}
+
 private const val MIN_RADAR_FRAME_MILLIS = 500L
 
 internal fun nextRadarPlaybackIndex(

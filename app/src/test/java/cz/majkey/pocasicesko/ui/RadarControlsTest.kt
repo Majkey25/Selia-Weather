@@ -111,11 +111,20 @@ class RadarControlsTest {
         val marks = lightningCentres(lit, 768)
         assertTrue(marks.size in 2..1024)
         assertEquals(0, flashProximity(lit, bounds, view, 49.5, 12.5)?.km)
-        assertEquals(6, flashProximity(lit, bounds, view, 49.5, 14.0)?.sector)
+        assertNull(flashProximity(lit, bounds, view, 49.5, 14.0))
+        assertNull(flashProximity(lit, bounds, view, 48.99, 12.5))
         assertNull(flashProximity(lit, bounds, view, 49.5, 20.0))
         assertNull(flashProximity(lit, bounds, view, 53.0, 12.5))
         lit.clear()
         assertNull(flashProximity(lit, bounds, view, 49.5, 12.5))
+    }
+
+    @Test fun aVisibleStormWestOfThePlaceReportsItsDirection() {
+        val bounds = NativeRadarBounds(48.0, 12.0, 52.0, 16.0)
+        val view = NativeRadarBounds(49.0, 12.0, 51.0, 15.0)
+        val lit = BitSet().apply { set(392 * 768 + 96) }
+        assertEquals(6, flashProximity(lit, bounds, view, 50.0, 14.0)?.sector)
+        assertNull(flashProximity(lit, bounds, view, 50.0, 15.01))
     }
 
     @Test fun separateStormsInOneCellKeepBothSymbolsOnASparseMap() {

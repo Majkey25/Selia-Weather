@@ -577,7 +577,7 @@ internal fun NativeRadarScreen(
                     if (!playing) break
                     displayedFrame = next
                     displayedBounds = renderBounds
-                    selectedTime = next.validTime.epochSecond
+                    selectedTime = radarSelectedTime(frames, nextIndex)
                     index = nextIndex
                 }
                 prepared?.second?.cancel()
@@ -730,11 +730,9 @@ internal fun NativeRadarScreen(
             onPlayPause = {
                 feedback()
                 if (!playing) skippedFrames = false
-                if (mode == NativeRadarMode.OBSERVED && frameIndex == frames.lastIndex && frames.size > 1) {
-                    // New radar can arrive before satellite coverage. Start replay in the archive
-                    // and resume automatic updates when pausing on the newest observation.
-                    if (playing) selectedTime = null
-                    else if (lightning) selectedTime = frames.first().validTime.epochSecond
+                // New radar can arrive before satellite coverage. Start replay in the archive.
+                if (!playing && lightning && frameIndex == frames.lastIndex && frames.size > 1) {
+                    selectedTime = frames.first().validTime.epochSecond
                 }
                 playing = !playing
             },
@@ -742,8 +740,7 @@ internal fun NativeRadarScreen(
                 if (it != frameIndex) touch.seek(options.haptics, it == 0 || it == frames.lastIndex)
                 if (it != frameIndex || playing) {
                     playing = false
-                    selectedTime = if (mode == NativeRadarMode.OBSERVED && it == frames.lastIndex) null
-                        else frames[it].validTime.epochSecond
+                    selectedTime = radarSelectedTime(frames, it)
                 }
             },
             onMode = { choice ->

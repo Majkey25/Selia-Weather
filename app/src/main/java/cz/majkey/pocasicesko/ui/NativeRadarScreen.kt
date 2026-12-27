@@ -46,6 +46,7 @@ import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.coroutines.suspendCancellableCoroutine
@@ -110,6 +111,7 @@ internal fun NativeRadarScreen(
     }
     var range by rememberSaveable { mutableStateOf(RadarForecastRange.SIX_HOURS) }
     var lightning by rememberSaveable { mutableStateOf(false) }
+    var settledLightning by remember { mutableStateOf<Instant?>(null) }
     var showClouds by rememberSaveable { mutableStateOf(false) }
     val defaultSpeeds = remember { (RadarForecastRange.entries.dropLast(1).map { it.defaultSpeed } +
         10 + RadarForecastRange.NOWCAST.defaultSpeed).toIntArray() }
@@ -419,7 +421,7 @@ internal fun NativeRadarScreen(
             frames.size < 2 || displayedFrame != selected || displayedBounds != renderBounds) return@LaunchedEffect
         buffer.prepare(lookahead(frameIndex))
     }
-    LaunchedEffect(frames, renderBounds, playbackRange, speed, playing, canRender, renderer, options.smooth) {
+    LaunchedEffect(frames, renderBounds, playbackRange, speed, playing, canRender, renderer, options.smooth, lightning) {
         if (!canRender || !playing || frames.size < 2) return@LaunchedEffect
         try {
             coroutineScope {
@@ -498,6 +500,13 @@ internal fun NativeRadarScreen(
                     }
                     if (skipped || !options.smooth || lightning) {
                         delay(duration - (SystemClock.uptimeMillis() - start))
+                        // Give a slow satellite image a chance to appear without blocking rain indefinitely.
+                        if (lightning && settledLightning != current.validTime) {
+                            withTimeoutOrNull(2500L) {
+                                snapshotFlow { settledLightning }.first { it == current.validTime }
+                                delay(250L)
+                            }
+                        }
                         renderer.display(next, renderBounds, 0)
                     } else showRadarPlaybackTransition(renderer, current, next, renderBounds, start, duration, blends) {
                         estimating = it
@@ -624,10 +633,17 @@ internal fun NativeRadarScreen(
                                 visibleFrame.source.isObserved && visibleFrame == selected -> LightningAvailability.READY
                             else -> LightningAvailability.WAITING
                         }
-                    } else lightningAvailability(ready && viewportMeasured, mode, playing, visibleFrame, selectedTime, failed)
+                    } else {
+                        // Returning from the archive may leave the old rain frame on screen during a slow load.
+                        val matches = visibleFrame == null || visibleFrame == selected && displayedCoversView
+                        lightningAvailability(ready && viewportMeasured && matches, mode, playing, visibleFrame, selectedTime, failed)
+                    }
                     LightningReadout(provider, viewport, uncoveredViewport ?: viewport, zone,
                         history = options.history, anchor = renderer.anchorLayer, place = location,
                         archiveEnd = selected?.validTime?.takeIf { archive }, playing = playing,
+                        nextEnd = if (playing && frames.size > 1)
+                            frames[nextRadarPlaybackIndex(frames, frameIndex, speed, playbackRange)].validTime else null,
+                        onSettled = { settledLightning = it },
                         active = visible && availability == LightningAvailability.READY,
                         blocked = availability == LightningAvailability.UNAVAILABLE, style = { renderer.map?.style })
                 }

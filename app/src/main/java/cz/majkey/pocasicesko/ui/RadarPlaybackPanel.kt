@@ -212,8 +212,8 @@ internal fun RadarPlaybackPanel(
                     RadarSpinner(rememberSteady(waiting, if (shownTime == null) 0L else RADAR_SPINNER_DELAY_MILLIS,
                         RADAR_SPINNER_LINGER_MILLIS))
                 }
-                Box(Modifier.weight(1f)) {
-                Column(Modifier.fillMaxWidth().heightIn(min = 48.dp),
+                Column(Modifier.weight(1f).heightIn(min = 48.dp)
+                    .clickable(onClickLabel = keyLabel, role = Role.Button, onClick = onShowKey),
                     verticalArrangement = Arrangement.Center) {
                     RadarReadout(shownTime?.let { timeFormat.format(it) } ?: stringResource(when {
                         waiting -> R.string.native_radar_loading
@@ -228,9 +228,6 @@ internal fun RadarPlaybackPanel(
                         if (skippedFrames) Text(stringResource(R.string.native_radar_some_frames_missing),
                             style = MaterialTheme.typography.bodySmall, color = colors.onSurfaceVariant)
                     }
-                }
-                Box(Modifier.matchParentSize().clickable(role = Role.Button, onClick = onShowKey)
-                    .semantics { contentDescription = keyLabel })
                 }
                 if (forecast) {
                     val spoken = AnnotatedString(stringResource(R.string.native_radar_smoothed_a11y))

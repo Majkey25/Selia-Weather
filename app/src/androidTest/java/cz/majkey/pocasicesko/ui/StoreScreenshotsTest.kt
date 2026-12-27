@@ -173,7 +173,7 @@ class StoreScreenshotsTest {
         compose.waitUntil(60_000) {
             compose.onAllNodesWithTag("radar-timeline").fetchSemanticsNodes().isNotEmpty()
         }
-        fun shownTime() = compose.onNodeWithTag("radar-frame-time").fetchSemanticsNode()
+        fun shownTime() = compose.onNodeWithTag("radar-frame-time", useUnmergedTree = true).fetchSemanticsNode()
             .config[SemanticsProperties.Text].joinToString { it.text }
         compose.waitUntil(60_000) { shownTime().contains('·') }
         val before = shownTime()

@@ -87,6 +87,7 @@ class NativeRadarTest {
         }
         val empty = png(Bitmap.createBitmap(680, 460, Bitmap.Config.ARGB_8888))
         val requested = AtomicBoolean()
+        val slow = AtomicBoolean()
         val fail = AtomicBoolean()
         val provider = NativeRadarData { url, _ -> when {
             url.endsWith("pseudocappi2km/png/") -> index.toByteArray()
@@ -97,6 +98,7 @@ class NativeRadarTest {
                 metadata.toByteArray()
             }
             url.startsWith("https://view.eumetsat.int/") -> {
+                if (slow.get()) kotlinx.coroutines.delay(750)
                 val (west, south, east, north) = url.substringAfter("bbox=").substringBefore('&').split(',').map(String::toDouble)
                 val size = cz.majkey.pocasicesko.data.LIGHTNING_SIZE
                 val bitmap = Bitmap.createBitmap(size, size, Bitmap.Config.ARGB_8888)
@@ -130,19 +132,40 @@ class NativeRadarTest {
             compose.onAllNodesWithContentDescription(priorLabel, substring = true).fetchSemanticsNodes().isNotEmpty()
         }
         compose.onNodeWithTag("radar-lightning").assertIsOn()
+        val map = CompletableFuture<MapLibreMap>()
+        compose.runOnIdle {
+            descendants(context.window.decorView).filterIsInstance<MapView>().single().getMapAsync { map.complete(it) }
+        }
+        fun checkLayerOrder() {
+            compose.waitUntil(10_000) {
+                map.isDone && compose.runOnIdle {
+                    val layers = map.join().style?.layers?.map { it.id } ?: return@runOnIdle false
+                    val rain = layers.indexOfLast { it.startsWith("weather-") }
+                    val area = layers.indexOf(LIGHTNING_AREA_LAYER)
+                    rain >= 0 && area > rain && layers.indexOf("lightning-bolts") > area
+                }
+            }
+        }
+        checkLayerOrder()
         compose.onNodeWithTag("radar-timeline").performSemanticsAction(SemanticsActions.SetProgress) { it(0f) }
         compose.waitUntil(20_000) {
             hasLabel(context.getString(R.string.radar_archive)) && hasLabel(context.getString(R.string.lightning_areas))
         }
+        checkLayerOrder()
         compose.onNodeWithTag("radar-latest").performClick()
         compose.waitUntil(20_000) {
             !hasLabel(context.getString(R.string.radar_archive)) && hasLabel(context.getString(R.string.lightning_areas))
         }
+        checkLayerOrder()
         compose.onNodeWithTag("radar-collapse").performClick()
         compose.onNodeWithTag("radar-timeline").assertDoesNotExist()
         compose.onNodeWithTag("radar-collapse").performClick()
+        slow.set(true)
         compose.onNodeWithTag("radar-play").performClick()
-        compose.waitUntil(10_000) { hasLabel(context.getString(R.string.radar_archive)) }
+        compose.waitUntil(10_000) {
+            hasLabel(context.getString(R.string.radar_archive)) && hasLabel(context.getString(R.string.lightning_areas))
+        }
+        slow.set(false)
         compose.onNodeWithTag("radar-lightning").assertIsOn().performClick()
         compose.onNodeWithTag("lightning-status").assertDoesNotExist()
         fail.set(true)
@@ -230,7 +253,7 @@ class NativeRadarTest {
                 NativeRadarScreen(CzechLocation("Berlin", "", 52.52, 13.405, "DE"), provider = provider)
             }
         }
-        fun shownTime() = compose.onNodeWithTag("radar-frame-time").fetchSemanticsNode()
+        fun shownTime() = compose.onNodeWithTag("radar-frame-time", useUnmergedTree = true).fetchSemanticsNode()
             .config[SemanticsProperties.Text].joinToString { it.text }
         compose.onNodeWithTag("radar-window").performClick()
         compose.onNodeWithText(context.getString(R.string.native_radar_window_hours_a11y, 24)).performClick()
@@ -274,7 +297,7 @@ class NativeRadarTest {
         }
         fun hasLabel(label: String) = compose.onAllNodes(hasText(label, substring = true))
             .fetchSemanticsNodes().isNotEmpty()
-        fun shownTime() = compose.onNodeWithTag("radar-frame-time").fetchSemanticsNode()
+        fun shownTime() = compose.onNodeWithTag("radar-frame-time", useUnmergedTree = true).fetchSemanticsNode()
             .config[SemanticsProperties.Text].joinToString { it.text }
         compose.onNodeWithText(context.getString(R.string.native_radar_observed)).performClick()
         val observed = context.getString(R.string.native_radar_chmi_measured_step)
@@ -305,7 +328,7 @@ class NativeRadarTest {
         }
         val timeline = compose.onNodeWithTag("radar-timeline")
         val play = compose.onNodeWithTag("radar-play")
-        fun shownTime() = compose.onNodeWithTag("radar-frame-time").fetchSemanticsNode()
+        fun shownTime() = compose.onNodeWithTag("radar-frame-time", useUnmergedTree = true).fetchSemanticsNode()
             .config[SemanticsProperties.Text].joinToString { it.text }
         fun progress() = compose.onAllNodesWithTag("radar-timeline").fetchSemanticsNodes()
             .singleOrNull()?.config?.get(SemanticsProperties.ProgressBarRangeInfo)
@@ -443,7 +466,7 @@ class NativeRadarTest {
             assertTrue(descendants(context.window.decorView).any { it is MapView })
             assertFalse(descendants(context.window.decorView).any { it is WebView })
         }
-        fun shownTime(): String = compose.onNodeWithTag("radar-frame-time").fetchSemanticsNode()
+        fun shownTime(): String = compose.onNodeWithTag("radar-frame-time", useUnmergedTree = true).fetchSemanticsNode()
             .config[SemanticsProperties.Text].joinToString { it.text }
         compose.waitUntil(60_000) { shownTime().contains("·") }
         val first = shownTime()
@@ -554,7 +577,7 @@ class NativeRadarTest {
         // The frame list arrives before the first image, and the caller's loading flag drops in between.
         compose.runOnIdle { frames.value = loaded; loading.value = false }
         compose.mainClock.advanceTimeBy(100)
-        compose.onNodeWithTag("radar-frame-time").assertTextEquals(loadingLabel)
+        compose.onNodeWithTag("radar-frame-time", useUnmergedTree = true).assertTextEquals(loadingLabel)
         assertEquals(1, spinners())
         assertEquals("The timeline must take the place reserved for it", bounds, modeBounds())
         compose.runOnIdle { shown.value = loaded[0].validTime }

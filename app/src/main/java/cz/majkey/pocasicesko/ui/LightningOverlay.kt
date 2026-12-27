@@ -116,7 +116,7 @@ private fun lightningImage(bytes: ByteArray, window: LightningWindow, bounds: Na
     for (i in pixels.indices) {
         if (pixels[i] ushr 24 != 0) {
             lit.set(i)
-            tint[i] = 0xff8e64ff.toInt()
+            tint[i] = 0xff6736dd.toInt()
         }
     }
     val marks = lightningCentres(lit, size).map { pixel ->
@@ -159,11 +159,12 @@ private fun Style.drawLightning(frame: LightningImage, bounds: NativeRadarBounds
     val corners = LatLngQuad(LatLng(bounds.north, bounds.west), LatLng(bounds.north, bounds.east),
         LatLng(bounds.south, bounds.east), LatLng(bounds.south, bounds.west))
     addSource(ImageSource(LIGHTNING_AREA_LAYER, corners, frame.bitmap))
-    addLayerBelow(RasterLayer(LIGHTNING_AREA_LAYER, LIGHTNING_AREA_LAYER).withProperties(rasterOpacity(0.42f), rasterFadeDuration(0f)), anchor ?: "selected-place")
+    addLayerBelow(RasterLayer(LIGHTNING_AREA_LAYER, LIGHTNING_AREA_LAYER).withProperties(rasterOpacity(0.60f), rasterFadeDuration(0f)), anchor ?: "selected-place")
     addImage(BOLTS, boltIcon())
     addSource(GeoJsonSource(BOLTS, frame.features))
+    // Sparse cells must not lose their only symbol to a base-map label.
     addLayerBelow(SymbolLayer(BOLTS, BOLTS).withProperties(iconImage(BOLTS), iconPadding(2f),
-        iconSize(1f)), "selected-place")
+        iconAllowOverlap(frame.marks.size <= 32), iconIgnorePlacement(true), iconSize(1f)), "selected-place")
 }
 
 private fun Style.clearLightning() {
@@ -203,6 +204,8 @@ internal fun LightningReadout(
     blocked: Boolean,
     history: Boolean,
     archiveEnd: Instant?,
+    nextEnd: Instant?,
+    onSettled: (Instant?) -> Unit,
     playing: Boolean,
     anchor: String?,
     place: CzechLocation,
@@ -217,17 +220,41 @@ internal fun LightningReadout(
             override fun sizeOf(key: LightningWindow, value: ByteArray) = value.size
         }
     }
-    var frame by remember(bounds, active, provider, archiveEnd) { mutableStateOf<LightningImage?>(null) }
+    var published by remember(provider) { mutableStateOf<LightningWindow?>(null) }
+    var checkedAt by remember(provider) { mutableLongStateOf(0L) }
+    val replay = rememberCoroutineScope()
+    val pending = remember(provider, bounds) { mutableMapOf<LightningWindow, Deferred<Result<LightningImage>>>() }
+    DisposableEffect(pending, active, playing) {
+        onDispose {
+            pending.values.forEach { it.cancel() }
+            pending.clear()
+        }
+    }
+    var ahead by remember(provider, bounds, active, playing) { mutableStateOf<LightningImage?>(null) }
+    var frame by remember(bounds, active, provider, archiveEnd) {
+        mutableStateOf(ahead?.takeIf { it.window.end == archiveEnd })
+    }
     var prior by remember(bounds, active, provider, archiveEnd) { mutableStateOf<LightningImage?>(null) }
     var problem by remember(bounds, active, provider, archiveEnd) { mutableIntStateOf(0) }
-    LaunchedEffect(bounds, active, provider, archiveEnd) {
+    SideEffect {
+        onSettled(archiveEnd?.takeIf { frame != null || problem != 0 || bounds == null || blocked })
+    }
+    LaunchedEffect(bounds, active, provider, archiveEnd, playing, nextEnd) {
         if (!active || bounds == null) return@LaunchedEffect
         suspend fun load(window: LightningWindow) = withContext(Dispatchers.Default) {
             val bytes = cache.get(window) ?: provider.fetchBytes(window.url(bounds), 1_000_000)
             lightningImage(bytes, window, bounds).also { cache.put(window, bytes) }
         }
+        suspend fun latest(): LightningWindow {
+            val result = withContext(Dispatchers.Default) {
+                lightningWindow(provider.fetchBytes(LIGHTNING_INDEX, MAX_RADAR_METADATA_BYTES).decodeToString())
+            }
+            published = result
+            checkedAt = android.os.SystemClock.elapsedRealtime()
+            return result
+        }
         if (archiveEnd != null) {
-            // Never substitute the live layer when viewing a historical radar frame.
+            // A transparent image for a window not yet published is not evidence of a clear sky.
             val window = archivedLightning(archiveEnd, Instant.now())
             if (window == null) {
                 problem = R.string.radar_archive_missing
@@ -235,7 +262,23 @@ internal fun LightningReadout(
             }
             if (!playing && cache.get(window) == null) delay(240)
             try {
-                frame = load(window)
+                val last = published?.takeIf { android.os.SystemClock.elapsedRealtime() - checkedAt < 120_000L }
+                    ?: latest()
+                val staged = pending[window]
+                pending.keys.filter { it != window }.forEach { pending.remove(it)?.cancel() }
+                val upcoming = nextEnd?.let { archivedLightning(it, Instant.now()) }
+                if (upcoming != null && upcoming.end <= last.end && upcoming != window) {
+                    pending[upcoming] = replay.async {
+                        runCatching { load(upcoming).also { ahead = it } }
+                    }
+                }
+                if (window.end > last.end) {
+                    problem = R.string.radar_archive_missing
+                } else {
+                    if (frame == null) frame = staged?.await()?.getOrThrow() ?: load(window)
+                    pending.remove(window)
+                    problem = 0
+                }
             } catch (error: Exception) {
                 if (error is CancellationException) throw error
                 problem = R.string.radar_archive_missing
@@ -245,9 +288,7 @@ internal fun LightningReadout(
         delay(300)
         while (isActive) {
             try {
-                val candidate = withContext(Dispatchers.Default) {
-                    lightningWindow(provider.fetchBytes(LIGHTNING_INDEX, MAX_RADAR_METADATA_BYTES).decodeToString())
-                }
+                val candidate = latest()
                 val now = Instant.now()
                 val window = frame?.window?.takeIf { it.keepOver(candidate, now) } ?: candidate
                 if (!window.fresh(now)) {
@@ -353,16 +394,19 @@ internal fun LightningReadout(
     Row(Modifier.fillMaxWidth().padding(vertical = 3.dp).testTag("lightning-status")
         .background(accent.copy(alpha = 0.085f), RoundedCornerShape(16.dp))
         .padding(start = 10.dp, top = 6.dp, bottom = 6.dp), verticalAlignment = Alignment.CenterVertically) {
-        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+        Column(Modifier.weight(1f).heightIn(min = 60.dp), verticalArrangement = Arrangement.spacedBy(2.dp, Alignment.CenterVertically)) {
             val stamp = when {
                 archiveEnd != null -> stringResource(R.string.radar_archive)
                 image != null -> stringResource(R.string.radar_ago, age)
                 else -> ""
             }
-            Text(listOf(stringResource(label), stamp).filter { it.isNotEmpty() }.joinToString(" · "),
-                style = MaterialTheme.typography.labelLarge, color = accent)
+            FlowRow(horizontalArrangement = Arrangement.spacedBy(5.dp)) {
+                Text(stringResource(label), style = MaterialTheme.typography.labelLarge, color = accent,
+                    modifier = Modifier.semantics { if (!playing) liveRegion = LiveRegionMode.Polite })
+                if (stamp.isNotEmpty()) Text(stamp, style = MaterialTheme.typography.labelMedium, color = accent)
+            }
             if (image != null) {
-                FlowRow(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                FlowRow(horizontalArrangement = Arrangement.spacedBy(7.dp)) {
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         Icon(Icons.Rounded.Bolt, null, tint = Color.White, modifier = Modifier
                             .size(16.dp).background(LightningInk, CircleShape))
@@ -392,13 +436,13 @@ internal fun LightningReadout(
         }
         val openMap = stringResource(R.string.lightning_live_a11y)
         Column(horizontalAlignment = Alignment.CenterHorizontally) {
-            TextButton(onClick = { openLink(liveLightningMap(viewport)) },
+            TextButton(onClick = { openLink(liveLightningMap(viewport)) }, contentPadding = PaddingValues(horizontal = 8.dp),
                 modifier = Modifier.semantics { contentDescription = openMap }) {
-                Text("Blitzortung", color = accent, style = MaterialTheme.typography.labelMedium)
+                Text(stringResource(R.string.lightning_live), color = accent, style = MaterialTheme.typography.labelLarge)
                 Spacer(Modifier.width(4.dp))
                 Icon(Icons.AutoMirrored.Rounded.OpenInNew, null, Modifier.size(15.dp), tint = accent)
             }
-            Text("© EUMETSAT", Modifier.padding(horizontal = 8.dp),
+            Text("© EUMETSAT", Modifier.padding(horizontal = 6.dp),
                 style = MaterialTheme.typography.labelSmall, color = colors.onSurfaceVariant)
         }
     }

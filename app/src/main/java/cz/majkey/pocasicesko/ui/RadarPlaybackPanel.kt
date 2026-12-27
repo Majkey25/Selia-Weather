@@ -180,11 +180,14 @@ internal fun RadarPlaybackPanel(
 ) {
     val colors = MaterialTheme.colorScheme
     val locale = LocalConfiguration.current.locales[0]
-    val timeFormat = remember(locale, zone) {
+    val largeText = LocalDensity.current.fontScale >= 1.2f
+    val timeFormat = remember(locale, zone, largeText) {
         // Name the zone only when it differs from the clock the user reads every day.
         val now = Instant.now()
         val remote = zone.rules.getOffset(now) != ZoneId.systemDefault().rules.getOffset(now)
-        DateTimeFormatter.ofPattern(if (remote) "HH:mm z · EEE d MMM" else "HH:mm · EEE d MMM", locale).withZone(zone)
+        val time = if (remote) "HH:mm z" else "HH:mm"
+        val date = if (largeText) "d MMM" else "EEE d MMM"
+        DateTimeFormatter.ofPattern("$time · $date", locale).withZone(zone)
     }
     val forecast = mode == NativeRadarMode.FORECAST
     val availableHours = remember(forecast, frames, range, source) {
@@ -252,32 +255,35 @@ internal fun RadarPlaybackPanel(
             if (frames.size > 1) {
                 RadarTimeline(frames, frameIndex.coerceIn(0, frames.lastIndex), zone, timeFormat, availableHours, onSeek)
             } else if (frames.isEmpty() && (waiting || failed)) RadarTimelinePlaceholder()
-            FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            FlowRow(horizontalArrangement = Arrangement.spacedBy(2.dp, Alignment.End)) {
                 RadarChoiceRow(listOf(NativeRadarMode.OBSERVED, NativeRadarMode.FORECAST), mode, onMode, Modifier.weight(1f)) {
                     Text(stringResource(if (it == NativeRadarMode.FORECAST) R.string.native_radar_forecast
                         else R.string.native_radar_observed), style = MaterialTheme.typography.labelLarge,
                         textAlign = TextAlign.Center, maxLines = 2)
                 }
-                if (forecast) {
-                    val ranges = RadarForecastRange.entries.dropLast(1)
-                    RadarMenu(stringResource(R.string.native_radar_window), radarRangeLabel(range), null,
-                        if (offerNowcast) listOf(RadarForecastRange.NOWCAST) + ranges else ranges, range, onRange,
-                        Modifier.testTag("radar-window")) {
-                        stringResource(when (it) {
-                            RadarForecastRange.FULL -> R.string.native_radar_full_range
-                            RadarForecastRange.NOWCAST -> R.string.native_radar_chmi_nowcast_a11y
-                            else -> R.string.native_radar_window_hours_a11y
-                        }, it.hours)
+                // Keep the time actions together if a long translation needs a second row.
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    if (forecast) {
+                        val ranges = RadarForecastRange.entries.dropLast(1)
+                        RadarMenu(stringResource(R.string.native_radar_window), radarRangeLabel(range), null,
+                            if (offerNowcast) listOf(RadarForecastRange.NOWCAST) + ranges else ranges, range, onRange,
+                            Modifier.testTag("radar-window")) {
+                            stringResource(when (it) {
+                                RadarForecastRange.FULL -> R.string.native_radar_full_range
+                                RadarForecastRange.NOWCAST -> R.string.native_radar_chmi_nowcast_a11y
+                                else -> R.string.native_radar_window_hours_a11y
+                            }, it.hours)
+                        }
                     }
-                }
-                if (!forecast) {
-                    IconButton(onClick = { onLatest?.invoke() }, enabled = onLatest != null,
-                        modifier = Modifier.testTag("radar-latest")) {
-                        Icon(Icons.Rounded.SkipNext, stringResource(R.string.radar_back_latest))
+                    if (!forecast) {
+                        IconButton(onClick = { onLatest?.invoke() }, enabled = onLatest != null,
+                            modifier = Modifier.testTag("radar-latest")) {
+                            Icon(Icons.Rounded.SkipNext, stringResource(R.string.radar_back_latest))
+                        }
                     }
+                    RadarMenu(stringResource(R.string.native_radar_speed), radarSpeedLabel(speed), Icons.Rounded.Speed,
+                        radarSpeedOptions(mode, range, speed), speed, onSpeed) { radarSpeedLabel(it) }
                 }
-                RadarMenu(stringResource(R.string.native_radar_speed), radarSpeedLabel(speed), Icons.Rounded.Speed,
-                    radarSpeedOptions(mode, range, speed), speed, onSpeed) { radarSpeedLabel(it) }
             }
         }
     }
@@ -505,7 +511,7 @@ internal fun <T> RadarChoiceRow(
                 .selectable(selected = chosen, role = Role.RadioButton, onClick = { onSelect(option) })
                 .padding(horizontal = 2.dp, vertical = 6.dp)
                 .background(container, CircleShape)
-                .padding(horizontal = 6.dp, vertical = 2.dp),
+                .padding(horizontal = 3.dp, vertical = 2.dp),
                 contentAlignment = Alignment.Center) {
                 CompositionLocalProvider(LocalContentColor provides contentColor) { content(option) }
             }

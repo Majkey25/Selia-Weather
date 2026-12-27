@@ -5,6 +5,8 @@ import android.os.SystemClock
 import android.util.Log
 import android.view.View
 import android.view.ViewGroup
+import android.view.inspector.WindowInspector
+import android.webkit.CookieManager
 import android.webkit.WebView
 import androidx.activity.ComponentActivity
 import androidx.compose.foundation.layout.PaddingValues
@@ -30,6 +32,7 @@ import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onAllNodesWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
+import androidx.test.platform.app.InstrumentationRegistry
 import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.unit.Density
@@ -56,6 +59,7 @@ import org.junit.Assert.assertFalse
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotEquals
 import org.junit.Assert.assertTrue
+import org.junit.Assume.assumeTrue
 import org.junit.Rule
 import org.junit.Test
 import org.maplibre.android.camera.CameraUpdateFactory
@@ -68,6 +72,41 @@ import org.maplibre.android.style.sources.ImageSource
 
 class NativeRadarTest {
     @get:Rule val compose = createAndroidComposeRule<ComponentActivity>()
+
+    // Opt in with -e liveMap true. This checks the hosted page and needs a network connection.
+    @Test fun liveMapReloadsInANewViewAndReleasesItOnBack() {
+        assumeTrue(InstrumentationRegistry.getArguments().getString("liveMap") == "true")
+        val url = cz.majkey.pocasicesko.data.liveLightningMap(
+            cz.majkey.pocasicesko.data.NativeRadarBounds(49.0, 13.0, 51.0, 16.0))
+        val open = mutableStateOf(true)
+        compose.setContent {
+            WeatherTheme(config = AppearanceConfig(mode = AppearanceMode.DARK, textScale = 1.25f)) {
+                if (open.value) LiveLightningMap(url) { open.value = false }
+            }
+        }
+        fun maps() = WindowInspector.getGlobalWindowViews().asSequence()
+            .flatMap { descendants(it) }.filterIsInstance<WebView>()
+        fun loadedMap(previous: WebView? = null): WebView {
+            compose.waitUntil(30_000) {
+                compose.runOnUiThread {
+                    val map = maps().singleOrNull()
+                    map != null && map !== previous && map.progress == 100 &&
+                        map.url?.substringBefore('#') == url.substringBefore('#')
+                } && compose.onAllNodesWithTag("live-loading").fetchSemanticsNodes().isEmpty()
+            }
+            compose.onNodeWithTag("live-error").assertDoesNotExist()
+            return compose.runOnIdle {
+                assertFalse(CookieManager.getInstance().acceptCookie())
+                maps().single()
+            }
+        }
+        val first = loadedMap()
+        compose.onNodeWithContentDescription(compose.activity.getString(R.string.live_reload)).performClick()
+        loadedMap(first)
+        compose.onNodeWithTag("live-back").performClick()
+        compose.onNodeWithTag("live-map").assertDoesNotExist()
+        compose.runOnIdle { assertFalse(maps().any()) }
+    }
 
     @Test fun radarSettingsRememberTheChosenLayerRingOpacityAndFeedback() {
         val context = compose.activity

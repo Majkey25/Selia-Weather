@@ -15,6 +15,7 @@ const module = new WebAssembly.Module(binary);
 // Keep the real playback and transition controllers. Supply delayed image events
 // and a controllable worker instead of waiting for a network or a frame timer.
 async function playback(t, reduced = false) {
+  const events = new EventTarget();
   const elements = new Map(), frames = [], motion = Object.assign(new EventTarget(), { matches: reduced });
   let worker;
   class Element {
@@ -41,7 +42,7 @@ async function playback(t, reduced = false) {
   ];
   const globals = {
     document: { getElementById: get, createElement: () => new Element(), addEventListener() {} },
-    navigator: { onLine: true }, addEventListener() {}, setInterval() {}, matchMedia: () => motion,
+    navigator: { onLine: true }, addEventListener: events.addEventListener.bind(events), setInterval() {}, matchMedia: () => motion,
     fetch: async () => ({ ok: true, text: async () => "" }),
     DOMParser: class {
       parseFromString() { return { querySelector: () => null, getElementsByTagNameNS: () => [{ children }] }; }
@@ -79,7 +80,7 @@ async function playback(t, reduced = false) {
   const initial = snapshot();
   assert.equal(initial[0], frames[0]);
   assert.match(initial[1], /^Předpověď/);
-  return { frames, play, slider, reload: get("radar-reload"), snapshot, initial, get, worker: () => worker };
+  return { frames, play, slider, reload: get("radar-reload"), snapshot, initial, get, events, worker: () => worker };
 }
 
 for (const event of ["load", "error"]) {
@@ -371,8 +372,7 @@ test("live map connects only on demand and drops its frame when hidden or offlin
   assert.equal(dialog.open, false);
 });
 
-test("opening Live during the first radar request stops fallback downloads and resumes on Back", async t => {
-  const { get, snapshot } = await playback(t);
+function holdRainRequests(get) {
   const dialog = get("live-map"), rain = [];
   dialog.showModal = () => { dialog.open = true; };
   dialog.close = () => { dialog.open = false; dialog.onclose(); };
@@ -384,6 +384,12 @@ test("opening Live during the first radar request stops fallback downloads and r
       rain.push(this);
     }
   };
+  return rain;
+}
+
+test("opening Live during the first radar request stops fallback downloads and resumes on Back", async t => {
+  const { get, snapshot } = await playback(t);
+  const rain = holdRainRequests(get);
   get("lightning").onclick();
   get("live-open").onclick();
   const cancelled = rain[0].onerror === null;
@@ -397,6 +403,25 @@ test("opening Live during the first radar request stops fallback downloads and r
   assert.equal(cancelled, true);
   assert.equal(countWhileLive, 1);
   assert.equal(snapshot()[0], rain[1]);
+});
+
+test("reconnecting with Live open waits for Back before fetching rain", async t => {
+  const { get, events, snapshot } = await playback(t);
+  const rain = holdRainRequests(get);
+  navigator.onLine = false;
+  events.dispatchEvent(new Event("offline"));
+  get("lightning").onclick();
+  get("live-open").onclick();
+  navigator.onLine = true;
+  events.dispatchEvent(new Event("online"));
+  const countWhileLive = rain.length;
+  get("live-close").onclick();
+  rain[0].onload();
+  await flush();
+  get("lightning").onclick();
+  assert.equal(countWhileLive, 0);
+  assert.equal(rain.length, 1);
+  assert.equal(snapshot()[0], rain[0]);
 });
 
 test("the live view pauses lightning and rain requests until the radar is visible again", async t => {

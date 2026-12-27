@@ -160,7 +160,7 @@ export function setupRadar(initialPlace) {
  // Check for a newer rain frame on the same foreground cadence as lightning.
  // Keep the last measured frame and its own time while a replacement is pending.
  async function refreshRain(signal) {
-   if (pending && abort?.signal.aborted) return reload();
+   if (!times.length && (!pending || abort?.signal.aborted)) return reload();
    if (pending || mode!=="obs" || !onScreen || playing) return;
    const id=serial, frame=frameSerial;
    for (const t of observedCandidates(Date.now())) {
@@ -197,7 +197,9 @@ export function setupRadar(initialPlace) {
    play.setAttribute("aria-pressed","true");
    advance();
  };
- addEventListener("offline",()=>{if(onScreen)reload()});addEventListener("online",()=>{if(onScreen)reload()});document.addEventListener("visibilitychange",()=>{if(document.hidden)pause();else if(onScreen&&(mode==="obs"&&times.length&&Date.now()-times[times.length-1]>20*60000||mode==="model"&&times.length&&times[times.length-1]<Date.now()))reload()});
+ addEventListener("offline",()=>{if(onScreen)reload()});
+ addEventListener("online",()=>{if(onScreen&&!pending&&!$("live-map").open)reload()});
+ document.addEventListener("visibilitychange",()=>{if(document.hidden)pause();else if(onScreen&&(mode==="obs"&&times.length&&Date.now()-times[times.length-1]>20*60000||mode==="model"&&times.length&&times[times.length-1]<Date.now()))reload()});
  setInterval(()=>{if(!onScreen||document.hidden||$("live-map").open||pending||!times.length)return;if(mode==="obs"&&Date.now()-times[times.length-1]>20*60000||mode==="model"&&times[times.length-1]<Date.now())reload()},60000);
  updatePin(selected);return {updatePin};
 }

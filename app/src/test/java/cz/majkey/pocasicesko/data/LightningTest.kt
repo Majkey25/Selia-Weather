@@ -3,6 +3,7 @@ package cz.majkey.pocasicesko.data
 import java.time.Instant
 import org.junit.Assert.*
 import org.junit.Test
+import kotlinx.coroutines.*
 
 class LightningTest {
     private val now = Instant.parse("2026-12-26T18:15:00Z")
@@ -18,7 +19,7 @@ class LightningTest {
     """.trimIndent()
 
     @Test fun exactPublishedWindowOnly() {
-        val window = lightningWindow(xml)
+        val window = lightningCatalogue(xml).latest
         assertEquals(start, window.start)
         assertEquals(now.minusSeconds(300), window.end)
         assertFalse(window.fresh(start.plusSeconds(299)))
@@ -47,7 +48,63 @@ class LightningTest {
             xml.replace("18:05:00.000Z", "18:00:00.000Z"),
             xml.replace("18:05:", "18:06:"),
             "<!DOCTYPE test>" + xml,
-        )) assertTrue(runCatching { lightningWindow(invalid) }.isFailure)
+        )) assertTrue(runCatching { lightningCatalogue(invalid) }.isFailure)
+    }
+
+    @Test fun boundsExcludeBothUnpublishedAndRetiredMeasurements() {
+        val catalog = lightningCatalogue(xml)
+        assertTrue(LightningWindow(catalog.first) in catalog)
+        assertTrue(catalog.latest in catalog)
+        assertFalse(LightningWindow(catalog.first.minusSeconds(300)) in catalog)
+        assertFalse(LightningWindow(catalog.latest.end) in catalog)
+        assertTrue(runCatching { lightningCatalogue(xml.replace("2025-", "2027-")) }.isFailure)
+    }
+
+    @Test fun slowIndexIsSharedWhenPlaybackMovesToAnotherFrame() = runBlocking {
+        var requests = 0
+        var time = 0L
+        val started = CompletableDeferred<Unit>()
+        val release = CompletableDeferred<Unit>()
+        val schedule = LightningSchedule(this, { time }) {
+            requests++
+            started.complete(Unit)
+            release.await()
+            lightningCatalogue(xml)
+        }
+        val firstFrame = launch { schedule.get() }
+        started.await()
+        time += 4_000
+        firstFrame.cancelAndJoin()
+        val secondFrame = async { schedule.get() }
+        release.complete(Unit)
+        assertEquals(start, secondFrame.await().latest.start)
+        assertEquals(1, requests)
+        time += 119_999
+        schedule.get()
+        assertEquals(1, requests)
+        time++
+        schedule.get()
+        assertEquals(2, requests)
+        schedule.stop()
+    }
+
+    @Test fun aFailedRefreshDoesNotBlockKnownArchiveWindowsOrPretendTheyAreLive() = runBlocking {
+        var time = 0L
+        var requests = 0
+        val schedule = LightningSchedule(this, { time }) {
+            if (++requests == 2) error("Index offline")
+            lightningCatalogue(xml)
+        }
+        val published = schedule.get().latest
+        time += 120_001L
+        assertEquals(published, schedule.get(published).latest)
+        assertTrue(runCatching { schedule.get() }.isFailure)
+        assertEquals(published, schedule.get(published).latest)
+        assertTrue(runCatching { schedule.get(LightningWindow(start.plusSeconds(300))) }.isFailure)
+        time += 30_000L
+        assertEquals(published, schedule.get().latest)
+        assertEquals(3, requests)
+        schedule.stop()
     }
 
     @Test fun paddingCrossingAGridLineDoesNotAlternateRequests() {

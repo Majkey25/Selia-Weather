@@ -50,6 +50,7 @@ import java.time.temporal.ChronoUnit
 import java.util.concurrent.CompletableFuture
 import java.util.concurrent.ConcurrentLinkedQueue
 import java.util.concurrent.atomic.AtomicBoolean
+import java.util.concurrent.atomic.AtomicInteger
 import kotlinx.coroutines.CompletableDeferred
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertEquals
@@ -68,7 +69,39 @@ import org.maplibre.android.style.sources.ImageSource
 class NativeRadarTest {
     @get:Rule val compose = createAndroidComposeRule<ComponentActivity>()
 
-    @Test fun lightningFollowsLatestObservationOnly() {
+    @Test fun radarSettingsRememberTheChosenLayerRingOpacityAndFeedback() {
+        val context = compose.activity
+        val prefs = context.getSharedPreferences("radar-test-options", android.content.Context.MODE_PRIVATE)
+        val current = mutableStateOf(RadarOptions())
+        try {
+            compose.setContent {
+                WeatherTheme(config = AppearanceConfig()) {
+                    RadarOptionsSheet(current.value, onChange = {
+                        current.value = it
+                        it.save(prefs)
+                    }, onReset = {
+                        current.value = RadarOptions()
+                        current.value.save(prefs)
+                    }, onClose = {})
+                }
+            }
+            compose.onNodeWithText("25").performScrollTo().performClick()
+            compose.onNodeWithText(context.getString(R.string.lightning)).performScrollTo().performClick()
+            compose.onNodeWithTag("radar-haptics").performScrollTo().performClick()
+            compose.onNodeWithTag("radar-opacity").performScrollTo()
+                .performSemanticsAction(SemanticsActions.SetProgress) { it(55f) }
+            compose.runOnIdle {
+                assertEquals(RadarOptions(opacity = 55, ringKm = 25, start = RadarStart.LIGHTNING,
+                    haptics = false), RadarOptions.read(prefs))
+            }
+            compose.onNodeWithTag("radar-reset").performScrollTo().performClick()
+            compose.runOnIdle { assertEquals(RadarOptions(), RadarOptions.read(prefs)) }
+        } finally {
+            context.deleteSharedPreferences("radar-test-options")
+        }
+    }
+
+    @Test fun lightningTracksObservedTimeAndNeverLeaksIntoForecast() {
         val radarTime = Instant.now().let { Instant.ofEpochSecond(it.epochSecond / 300L * 300L) }
         val start = radarTime.minusSeconds(600)
         val fmt = java.time.format.DateTimeFormatter.ofPattern("yyyyMMdd.HHmm").withZone(ZoneOffset.UTC)
@@ -77,7 +110,7 @@ class NativeRadarTest {
             <WMS_Capabilities xmlns="http://www.opengis.net/wms" version="1.3.0">
               <Capability><Layer>
                 <Name>li_afa</Name>
-                <Dimension name="time" units="ISO8601" default="$start">$start/$start/PT5M</Dimension>
+                <Dimension name="time" units="ISO8601" default="$start">${start.minusSeconds(10800)}/$start/PT5M</Dimension>
               </Layer></Capability>
             </WMS_Capabilities>
         """.trimIndent()
@@ -86,17 +119,23 @@ class NativeRadarTest {
             out.toByteArray()
         }
         val empty = png(Bitmap.createBitmap(680, 460, Bitmap.Config.ARGB_8888))
-        val requested = AtomicBoolean()
+        val indexRequests = AtomicInteger()
+        val slow = AtomicBoolean()
+        val completedSlowImages = AtomicInteger()
         val fail = AtomicBoolean()
         val provider = NativeRadarData { url, _ -> when {
             url.endsWith("pseudocappi2km/png/") -> index.toByteArray()
             url.endsWith(".0.png") -> empty
             url == cz.majkey.pocasicesko.data.LIGHTNING_INDEX -> {
-                requested.set(true)
+                indexRequests.incrementAndGet()
                 if (fail.get()) throw IOException("Lightning feed offline")
                 metadata.toByteArray()
             }
             url.startsWith("https://view.eumetsat.int/") -> {
+                if (slow.get()) {
+                    kotlinx.coroutines.delay(750)
+                    completedSlowImages.incrementAndGet()
+                }
                 val (west, south, east, north) = url.substringAfter("bbox=").substringBefore('&').split(',').map(String::toDouble)
                 val size = cz.majkey.pocasicesko.data.LIGHTNING_SIZE
                 val bitmap = Bitmap.createBitmap(size, size, Bitmap.Config.ARGB_8888)
@@ -114,7 +153,9 @@ class NativeRadarTest {
         } }
         compose.setContent {
             WeatherTheme(config = AppearanceConfig()) {
-                NativeRadarScreen(CzechLocation("Prague", "", 50.0755, 14.4378, "CZ"), timezone = "Europe/Prague", provider = provider)
+                CompositionLocalProvider(LocalDensity provides Density(LocalDensity.current.density, 1.3f)) {
+                    NativeRadarScreen(CzechLocation("Prague", "", 50.0755, 14.4378, "CZ"), timezone = "Europe/Prague", provider = provider)
+                }
             }
         }
         val context = compose.activity
@@ -122,7 +163,7 @@ class NativeRadarTest {
         fun hasLabel(label: String) = compose.onAllNodes(hasText(label, substring = true)).fetchSemanticsNodes().isNotEmpty()
         compose.onNodeWithText(context.getString(R.string.native_radar_observed)).performClick()
         compose.waitUntil(30_000) { hasLabel(observed) && hasLabel("·") }
-        assertFalse(requested.get())
+        assertEquals(0, indexRequests.get())
         compose.onNodeWithTag("radar-lightning").performClick()
         compose.waitUntil(20_000) { hasLabel(context.getString(R.string.lightning_areas)) }
         val priorLabel = context.getString(R.string.lightning_previous)
@@ -130,11 +171,53 @@ class NativeRadarTest {
             compose.onAllNodesWithContentDescription(priorLabel, substring = true).fetchSemanticsNodes().isNotEmpty()
         }
         compose.onNodeWithTag("radar-lightning").assertIsOn()
+        val map = CompletableFuture<MapLibreMap>()
+        compose.runOnIdle {
+            descendants(context.window.decorView).filterIsInstance<MapView>().single().getMapAsync { map.complete(it) }
+        }
+        fun checkLayerOrder() {
+            compose.waitUntil(10_000) {
+                map.isDone && compose.runOnIdle {
+                    val layers = map.join().style?.layers?.map { it.id } ?: return@runOnIdle false
+                    val rain = layers.indexOfLast { it.startsWith("weather-") }
+                    val area = layers.indexOf(LIGHTNING_AREA_LAYER)
+                    rain >= 0 && area > rain && layers.indexOf("lightning-bolts") > area
+                }
+            }
+        }
+        checkLayerOrder()
+        fun cameraTarget() = compose.runOnIdle { map.join().cameraPosition.target }
+        SystemClock.sleep(350)
+        val stable = cameraTarget()
+        repeat(4) {
+            SystemClock.sleep(150)
+            assertEquals(stable, cameraTarget())
+        }
         compose.onNodeWithTag("radar-timeline").performSemanticsAction(SemanticsActions.SetProgress) { it(0f) }
-        compose.onNodeWithTag("lightning-status").assertDoesNotExist()
-        compose.onNodeWithTag("radar-lightning").performClick()
-        compose.waitUntil(20_000) { hasLabel(context.getString(R.string.lightning_areas)) }
+        compose.waitUntil(20_000) {
+            hasLabel(context.getString(R.string.radar_archive)) && hasLabel(context.getString(R.string.lightning_areas))
+        }
+        checkLayerOrder()
+        compose.onNodeWithTag("radar-latest").performClick()
+        compose.waitUntil(20_000) {
+            !hasLabel(context.getString(R.string.radar_archive)) && hasLabel(context.getString(R.string.lightning_areas))
+        }
+        checkLayerOrder()
+        assertEquals(1, indexRequests.get())
+        compose.onNodeWithTag("radar-collapse").performClick()
+        compose.onNodeWithTag("radar-timeline").assertDoesNotExist()
+        compose.onNodeWithTag("radar-collapse").performClick()
+        slow.set(true)
         compose.onNodeWithTag("radar-play").performClick()
+        compose.waitUntil(15_000) {
+            // The archive must begin with a past frame, not the still-unpublished newest window.
+            assertFalse(hasLabel(context.getString(R.string.radar_archive_pending)))
+            completedSlowImages.get() >= 2 && hasLabel(context.getString(R.string.radar_archive)) &&
+                hasLabel(context.getString(R.string.lightning_areas))
+        }
+        checkLayerOrder()
+        slow.set(false)
+        compose.onNodeWithTag("radar-lightning").assertIsOn().performClick()
         compose.onNodeWithTag("lightning-status").assertDoesNotExist()
         fail.set(true)
         compose.onNodeWithTag("radar-lightning").performClick()
@@ -221,7 +304,7 @@ class NativeRadarTest {
                 NativeRadarScreen(CzechLocation("Berlin", "", 52.52, 13.405, "DE"), provider = provider)
             }
         }
-        fun shownTime() = compose.onNodeWithTag("radar-frame-time").fetchSemanticsNode()
+        fun shownTime() = compose.onNodeWithTag("radar-frame-time", useUnmergedTree = true).fetchSemanticsNode()
             .config[SemanticsProperties.Text].joinToString { it.text }
         compose.onNodeWithTag("radar-window").performClick()
         compose.onNodeWithText(context.getString(R.string.native_radar_window_hours_a11y, 24)).performClick()
@@ -265,7 +348,7 @@ class NativeRadarTest {
         }
         fun hasLabel(label: String) = compose.onAllNodes(hasText(label, substring = true))
             .fetchSemanticsNodes().isNotEmpty()
-        fun shownTime() = compose.onNodeWithTag("radar-frame-time").fetchSemanticsNode()
+        fun shownTime() = compose.onNodeWithTag("radar-frame-time", useUnmergedTree = true).fetchSemanticsNode()
             .config[SemanticsProperties.Text].joinToString { it.text }
         compose.onNodeWithText(context.getString(R.string.native_radar_observed)).performClick()
         val observed = context.getString(R.string.native_radar_chmi_measured_step)
@@ -296,7 +379,7 @@ class NativeRadarTest {
         }
         val timeline = compose.onNodeWithTag("radar-timeline")
         val play = compose.onNodeWithTag("radar-play")
-        fun shownTime() = compose.onNodeWithTag("radar-frame-time").fetchSemanticsNode()
+        fun shownTime() = compose.onNodeWithTag("radar-frame-time", useUnmergedTree = true).fetchSemanticsNode()
             .config[SemanticsProperties.Text].joinToString { it.text }
         fun progress() = compose.onAllNodesWithTag("radar-timeline").fetchSemanticsNodes()
             .singleOrNull()?.config?.get(SemanticsProperties.ProgressBarRangeInfo)
@@ -434,7 +517,7 @@ class NativeRadarTest {
             assertTrue(descendants(context.window.decorView).any { it is MapView })
             assertFalse(descendants(context.window.decorView).any { it is WebView })
         }
-        fun shownTime(): String = compose.onNodeWithTag("radar-frame-time").fetchSemanticsNode()
+        fun shownTime(): String = compose.onNodeWithTag("radar-frame-time", useUnmergedTree = true).fetchSemanticsNode()
             .config[SemanticsProperties.Text].joinToString { it.text }
         compose.waitUntil(60_000) { shownTime().contains("·") }
         val first = shownTime()
@@ -545,7 +628,7 @@ class NativeRadarTest {
         // The frame list arrives before the first image, and the caller's loading flag drops in between.
         compose.runOnIdle { frames.value = loaded; loading.value = false }
         compose.mainClock.advanceTimeBy(100)
-        compose.onNodeWithTag("radar-frame-time").assertTextEquals(loadingLabel)
+        compose.onNodeWithTag("radar-frame-time", useUnmergedTree = true).assertTextEquals(loadingLabel)
         assertEquals(1, spinners())
         assertEquals("The timeline must take the place reserved for it", bounds, modeBounds())
         compose.runOnIdle { shown.value = loaded[0].validTime }

@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.7.54] - 2026-12-27
+
+- Android radar shows recent satellite lightning areas in violet and marks the previous interval with rings. The key shows the time, observation age and approximate distance to a visible area.
+- Drag the timeline or play the observed radar to review matching five-minute lightning images. Return to the latest observation in one tap.
+- Collapse the controls for a larger map. Choose Forecast, Observed or Lightning as the opening view. Add a distance ring from 10 to 100 km around the selected place.
+- Radar settings remember layer opacity, lightning history, smooth transitions and touch feedback. The timeline gives feedback during manual changes.
+
 ## [0.7.53] - 2026-12-26
 
 - Selia Weather is now RainReel on Android and the web. The update keeps saved places, settings and widgets.

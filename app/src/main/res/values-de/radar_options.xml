@@ -1,0 +1,25 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="radar_options">Radareinstellungen</string>
+    <string name="radar_options_close">Einstellungen schließen</string>
+    <string name="radar_opacity">Deckkraft von Regen und Wolken</string>
+    <string name="radar_history">Blitze der vorigen 5 Minuten zeigen</string>
+    <string name="radar_smooth">Weiche Übergänge bei ausgeschalteter Blitzebene</string>
+    <string name="radar_ring">Entfernungskreis (km)</string>
+    <string name="radar_ring_off">Aus</string>
+    <string name="radar_start">Radar öffnen mit</string>
+    <string name="radar_haptics">Haptisches Feedback</string>
+    <string name="radar_reset">Radar zurücksetzen</string>
+    <string name="radar_back_latest">Zur neuesten Messung</string>
+    <string name="radar_ago">vor %1$d Min.</string>
+    <string name="radar_area_distance">%1$s · ≈ %2$d km %3$s</string>
+    <string name="radar_area_local">Nahe %1$s</string>
+    <string name="radar_area_note">Entfernung und Richtung beziehen sich auf einen sichtbaren Blitzbereich vom gewählten Ort aus. Der Satellit bestimmt keinen genauen Einschlagpunkt.</string>
+    <string name="radar_directions">N NO O SO S SW W NW</string>
+    <string name="radar_archive">Archiv</string>
+    <string name="radar_archive_pending">Blitzbild noch nicht veröffentlicht</string>
+    <string name="radar_archive_missing">Kein Blitzbild für diese Zeit</string>
+    <string name="radar_hide_controls">Bedienelemente einklappen</string>
+    <string name="radar_show_controls">Bedienelemente ausklappen</string>
+    <string name="radar_history_note">Bewegen Sie die Zeitleiste oder starten Sie die Wiedergabe. Archivbilder zeigen die fünf Minuten vor der Radarzeit. Nur die letzte Ansicht wird automatisch aktualisiert. Blitzortung öffnet eine separate Livekarte.</string>
+</resources>

@@ -50,7 +50,16 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.LocalContentColor
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Slider
-import androidx.compose.material3.SliderDefaults
+import androidx.compose.foundation.interaction.collectIsDraggedAsState
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.foundation.layout.offset
+import androidx.compose.material.icons.rounded.SkipNext
+import androidx.compose.material.icons.rounded.KeyboardArrowDown
+import androidx.compose.material.icons.rounded.KeyboardArrowUp
+import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.unit.IntOffset
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -58,6 +67,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -88,7 +98,6 @@ import androidx.compose.ui.semantics.text
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
-import androidx.compose.ui.unit.DpSize
 import androidx.compose.ui.unit.dp
 import cz.majkey.pocasicesko.R
 import cz.majkey.pocasicesko.data.NativeRadarFrame
@@ -165,14 +174,20 @@ internal fun RadarPlaybackPanel(
     visible: Boolean = true,
     scale: RadarScale? = null,
     lightning: (@Composable () -> Unit)? = null,
+    onLatest: (() -> Unit)? = null,
+    collapsed: Boolean = false,
+    onCollapse: (() -> Unit)? = null,
 ) {
     val colors = MaterialTheme.colorScheme
     val locale = LocalConfiguration.current.locales[0]
-    val timeFormat = remember(locale, zone) {
+    val largeText = LocalDensity.current.fontScale >= 1.2f
+    val timeFormat = remember(locale, zone, largeText) {
         // Name the zone only when it differs from the clock the user reads every day.
         val now = Instant.now()
         val remote = zone.rules.getOffset(now) != ZoneId.systemDefault().rules.getOffset(now)
-        DateTimeFormatter.ofPattern(if (remote) "EEE d MMM · HH:mm z" else "EEE d MMM · HH:mm", locale).withZone(zone)
+        val time = if (remote) "HH:mm z" else "HH:mm"
+        val date = if (largeText) "d MMM" else "EEE d MMM"
+        DateTimeFormatter.ofPattern("$time · $date", locale).withZone(zone)
     }
     val forecast = mode == NativeRadarMode.FORECAST
     val availableHours = remember(forecast, frames, range, source) {
@@ -182,10 +197,11 @@ internal fun RadarPlaybackPanel(
         } else null
     }
     // The caller's loading flag drops between its load phases; the selection the map has not drawn yet does not.
+    val keyLabel = stringResource(R.string.native_radar_key)
     val pending = frames.getOrNull(frameIndex)?.let { it.validTime != shownTime } == true
     // A hidden page must not keep an animation running.
     val waiting = visible && !failed && (loading || !ready || pending)
-    Surface(modifier, shape = RoundedCornerShape(24.dp), color = colors.surface,
+    Surface(modifier, shape = RoundedCornerShape(24.dp), color = colors.surface, shadowElevation = 4.dp,
         border = BorderStroke(1.dp, colors.outlineVariant)) {
         Column(Modifier.verticalScroll(rememberScrollState()).padding(horizontal = 12.dp, vertical = 8.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -200,7 +216,9 @@ internal fun RadarPlaybackPanel(
                     RadarSpinner(rememberSteady(waiting, if (shownTime == null) 0L else RADAR_SPINNER_DELAY_MILLIS,
                         RADAR_SPINNER_LINGER_MILLIS))
                 }
-                Column(Modifier.weight(1f)) {
+                Column(Modifier.weight(1f).heightIn(min = 48.dp)
+                    .clickable(onClickLabel = keyLabel, role = Role.Button, onClick = onShowKey),
+                    verticalArrangement = Arrangement.Center) {
                     RadarReadout(shownTime?.let { timeFormat.format(it) } ?: stringResource(when {
                         waiting -> R.string.native_radar_loading
                         failed && frames.isEmpty() -> R.string.radar_unavailable
@@ -224,33 +242,48 @@ internal fun RadarPlaybackPanel(
                         color = colors.onSurfaceVariant.copy(alpha = markAlpha),
                         modifier = Modifier.clearAndSetSemantics { if (marked) text = spoken })
                 }
-                IconButton(onClick = onShowKey) { Icon(Icons.Rounded.Info, stringResource(R.string.native_radar_key)) }
+                if (onCollapse != null) {
+                    IconButton(onClick = onCollapse, modifier = Modifier.testTag("radar-collapse")) {
+                        Icon(if (collapsed) Icons.Rounded.KeyboardArrowUp else Icons.Rounded.KeyboardArrowDown,
+                            stringResource(if (collapsed) R.string.radar_show_controls else R.string.radar_hide_controls))
+                    }
+                }
             }
             lightning?.invoke()
             if (scale != null) RadarScaleBar(scale, Modifier.padding(top = 4.dp, bottom = 2.dp))
+            if (collapsed) return@Column
             if (frames.size > 1) {
                 RadarTimeline(frames, frameIndex.coerceIn(0, frames.lastIndex), zone, timeFormat, availableHours, onSeek)
             } else if (frames.isEmpty() && (waiting || failed)) RadarTimelinePlaceholder()
-            FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            FlowRow(horizontalArrangement = Arrangement.spacedBy(2.dp, Alignment.End)) {
                 RadarChoiceRow(listOf(NativeRadarMode.OBSERVED, NativeRadarMode.FORECAST), mode, onMode, Modifier.weight(1f)) {
                     Text(stringResource(if (it == NativeRadarMode.FORECAST) R.string.native_radar_forecast
                         else R.string.native_radar_observed), style = MaterialTheme.typography.labelLarge,
                         textAlign = TextAlign.Center, maxLines = 2)
                 }
-                if (forecast) {
-                    val ranges = RadarForecastRange.entries.dropLast(1)
-                    RadarMenu(stringResource(R.string.native_radar_window), radarRangeLabel(range), null,
-                        if (offerNowcast) listOf(RadarForecastRange.NOWCAST) + ranges else ranges, range, onRange,
-                        Modifier.testTag("radar-window")) {
-                        stringResource(when (it) {
-                            RadarForecastRange.FULL -> R.string.native_radar_full_range
-                            RadarForecastRange.NOWCAST -> R.string.native_radar_chmi_nowcast_a11y
-                            else -> R.string.native_radar_window_hours_a11y
-                        }, it.hours)
+                // Keep the time actions together if a long translation needs a second row.
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    if (forecast) {
+                        val ranges = RadarForecastRange.entries.dropLast(1)
+                        RadarMenu(stringResource(R.string.native_radar_window), radarRangeLabel(range), null,
+                            if (offerNowcast) listOf(RadarForecastRange.NOWCAST) + ranges else ranges, range, onRange,
+                            Modifier.testTag("radar-window")) {
+                            stringResource(when (it) {
+                                RadarForecastRange.FULL -> R.string.native_radar_full_range
+                                RadarForecastRange.NOWCAST -> R.string.native_radar_chmi_nowcast_a11y
+                                else -> R.string.native_radar_window_hours_a11y
+                            }, it.hours)
+                        }
                     }
+                    if (!forecast) {
+                        IconButton(onClick = { onLatest?.invoke() }, enabled = onLatest != null,
+                            modifier = Modifier.testTag("radar-latest")) {
+                            Icon(Icons.Rounded.SkipNext, stringResource(R.string.radar_back_latest))
+                        }
+                    }
+                    RadarMenu(stringResource(R.string.native_radar_speed), radarSpeedLabel(speed), Icons.Rounded.Speed,
+                        radarSpeedOptions(mode, range, speed), speed, onSpeed) { radarSpeedLabel(it) }
                 }
-                RadarMenu(stringResource(R.string.native_radar_speed), radarSpeedLabel(speed), Icons.Rounded.Speed,
-                    radarSpeedOptions(mode, range, speed), speed, onSpeed) { radarSpeedLabel(it) }
             }
         }
     }
@@ -289,7 +322,7 @@ private fun RadarSpinner(visible: Boolean) {
 @Composable
 private fun RadarReadout(text: String, frames: List<NativeRadarFrame>, zone: ZoneId, timeFormat: DateTimeFormatter) {
     // Tabular digits give every time of a day the same width, so one sample per local day is enough.
-    val style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.SemiBold,
+    val style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold,
         fontFeatureSettings = "tnum")
     val samples = remember(frames, zone, timeFormat) {
         frames.distinctBy {
@@ -297,9 +330,13 @@ private fun RadarReadout(text: String, frames: List<NativeRadarFrame>, zone: Zon
             localTime.toLocalDate() to localTime.offset
         }.map { timeFormat.format(it.validTime) }
     }
-    Box {
-        samples.forEach { Text(it, Modifier.alpha(0f).clearAndSetSemantics {}, style = style) }
-        Text(text, Modifier.testTag("radar-frame-time"), style = style)
+    Row(verticalAlignment = Alignment.CenterVertically) {
+        Box(Modifier.weight(1f, fill = false)) {
+            samples.forEach { Text(it, Modifier.alpha(0f).clearAndSetSemantics {}, style = style) }
+            Text(text, Modifier.testTag("radar-frame-time"), style = style)
+        }
+        Icon(Icons.Rounded.Info, null,
+            Modifier.padding(start = 5.dp).size(16.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant)
     }
 }
 
@@ -319,7 +356,7 @@ private fun RadarSourceLine(forecast: Boolean, showClouds: Boolean, source: Nati
         else -> source.modelName
     }
     FlowRow(Modifier.semantics(mergeDescendants = true) {}, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-        if (source?.isAladin != true) {
+        if (source?.isAladin != true && source != NativeRadarSource.CHMI_OBSERVED) {
             Text(stringResource(if (forecast && source != NativeRadarSource.CHMI_NOWCAST) R.string.native_radar_kind_model
                 else R.string.native_radar_kind_radar),
                 style = style, color = color, fontWeight = FontWeight.SemiBold)
@@ -352,43 +389,68 @@ private fun RadarTimeline(
         DateTimeFormatter.ofPattern(if (week) "EEE d MMM" else "EEE HH:mm", locale).withZone(zone)
     }
     val interactions = remember { MutableInteractionSource() }
+    val dragging by interactions.collectIsDraggedAsState()
     Column(verticalArrangement = Arrangement.spacedBy(RadarTimelineLabelOverlap)) {
-        Slider(
-            value = frameIndex.toFloat(),
-            onValueChange = { onSeek(it.roundToInt().coerceIn(0, last)) },
-            valueRange = 0f..last.toFloat(),
-            steps = last - 1,
-            interactionSource = interactions,
-            thumb = { SliderDefaults.Thumb(interactions, thumbSize = DpSize(4.dp, RadarTimelineHeight)) },
-            track = {
-                Canvas(Modifier.fillMaxWidth().height(RadarTimelineHeight)) {
-                    val y = size.height / 2
-                    val line = 4.dp.toPx()
-                    drawLine(colors.outline, Offset(0f, y), Offset(size.width, y), line, StrokeCap.Round)
-                    if (frameIndex > 0) drawLine(colors.primary, Offset(0f, y),
-                        Offset(size.width * frameIndex / last, y), line, StrokeCap.Round)
-                    // Dense windows keep only the day marks, so the ruler never turns into a solid bar.
-                    val everyFrame = size.width / last >= 5.dp.toPx()
-                    for (index in 0..last) {
-                        val midnight = midnights[index]
-                        if (!midnight && !everyFrame) continue
-                        val x = size.width * index / last
-                        drawLine(colors.onSurfaceVariant, Offset(x, y + 5.dp.toPx()),
-                            Offset(x, y + (if (midnight) 12.dp else 8.dp).toPx()), (if (midnight) 2.dp else 1.dp).toPx())
+        BoxWithConstraints(Modifier.fillMaxWidth()) {
+            Slider(
+                value = frameIndex.toFloat(),
+                onValueChange = { onSeek(it.roundToInt().coerceIn(0, last)) },
+                valueRange = 0f..last.toFloat(),
+                steps = last - 1,
+                interactionSource = interactions,
+                thumb = {
+                    Canvas(Modifier.size(20.dp, RadarTimelineHeight)) {
+                        drawCircle(colors.surface, 10.dp.toPx())
+                        drawCircle(colors.primary, 9.dp.toPx())
+                        drawCircle(colors.onPrimary, (if (dragging) 5 else 3).dp.toPx())
                     }
+                },
+                track = {
+                    Canvas(Modifier.fillMaxWidth().height(RadarTimelineHeight)) {
+                        val y = size.height / 2
+                        val line = 4.dp.toPx()
+                        drawLine(colors.outlineVariant, Offset(0f, y), Offset(size.width, y), line, StrokeCap.Round)
+                        if (frameIndex > 0) drawLine(colors.primary, Offset(0f, y),
+                            Offset(size.width * frameIndex / last, y), line, StrokeCap.Round)
+                        // Dense windows keep only the day marks, so the ruler never turns into a solid bar.
+                        val everyFrame = size.width / last >= 5.dp.toPx()
+                        for (index in 0..last) {
+                            val midnight = midnights[index]
+                            if (!midnight && !everyFrame) continue
+                            val x = size.width * index / last
+                            drawLine(if (midnight) colors.primary else colors.outline, Offset(x, y + 5.dp.toPx()),
+                                Offset(x, y + (if (midnight) 12.dp else 8.dp).toPx()), (if (midnight) 2.dp else 1.dp).toPx())
+                        }
+                    }
+                },
+                modifier = Modifier.fillMaxWidth().testTag("radar-timeline").semantics {
+                    contentDescription = timelineLabel
+                    stateDescription = frameTime
+                    // Material treats zero intermediate steps as continuous and sends fractional adjustments.
+                    if (last == 1) setProgress { requested ->
+                        if (requested !in 0f..1f || requested == frameIndex.toFloat()) return@setProgress false
+                        onSeek(1 - frameIndex)
+                        true
+                    }
+                },
+            )
+            if (dragging) {
+                val days = frames.first().validTime.atZone(zone).toLocalDate() != frames.last().validTime.atZone(zone).toLocalDate()
+                val clock = remember(zone, locale, days) {
+                    DateTimeFormatter.ofPattern(if (days) "EEE d · HH:mm" else "HH:mm", locale).withZone(zone)
                 }
-            },
-            modifier = Modifier.fillMaxWidth().testTag("radar-timeline").semantics {
-                contentDescription = timelineLabel
-                stateDescription = frameTime
-                // Material treats zero intermediate steps as continuous and sends fractional adjustments.
-                if (last == 1) setProgress { requested ->
-                    if (requested !in 0f..1f || requested == frameIndex.toFloat()) return@setProgress false
-                    onSeek(1 - frameIndex)
-                    true
-                }
-            },
-        )
+                var width by remember { mutableIntStateOf(0) }
+                val edge = with(LocalDensity.current) { 10.dp.roundToPx() }
+                val max = constraints.maxWidth
+                Text(clock.format(frames[frameIndex].validTime),
+                    modifier = Modifier.offset {
+                        val x = edge + (max - 2 * edge) * frameIndex.toFloat() / last
+                        IntOffset((x - width / 2).roundToInt().coerceIn(0, (max - width).coerceAtLeast(0)), -20.dp.roundToPx())
+                    }.onSizeChanged { width = it.width }.clearAndSetSemantics {}
+                        .background(colors.inverseSurface, CircleShape).padding(horizontal = 10.dp, vertical = 3.dp),
+                    textAlign = TextAlign.Center, color = colors.inverseOnSurface, style = MaterialTheme.typography.labelLarge)
+            }
+        }
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
             Text(edgeFormat.format(frames.first().validTime), Modifier.weight(1f).testTag("radar-range-start"),
                 style = MaterialTheme.typography.labelSmall, color = colors.onSurfaceVariant)
@@ -425,7 +487,7 @@ private fun RadarTimelinePlaceholder() {
 
 /** One visible set of exclusive choices that share the given width equally. */
 @Composable
-private fun <T> RadarChoiceRow(
+internal fun <T> RadarChoiceRow(
     options: List<T>,
     selected: T,
     onSelect: (T) -> Unit,
@@ -436,20 +498,20 @@ private fun <T> RadarChoiceRow(
     Row(modifier.height(IntrinsicSize.Min).drawBehind {
         val inset = 4.dp.toPx()
         val height = size.height - 2 * inset
-        drawRoundRect(colors.outlineVariant, Offset(0f, inset), Size(size.width, height), CornerRadius(height / 2))
+        drawRoundRect(colors.surfaceContainerHigh, Offset(0f, inset), Size(size.width, height), CornerRadius(height / 2))
     }.selectableGroup()) {
         options.forEach { option ->
             val chosen = option == selected
             val container by animateColorAsState(if (chosen) colors.primary else colors.primary.copy(alpha = 0f),
                 label = "radar-choice-container")
-            val contentColor by animateColorAsState(if (chosen) colors.onPrimary else colors.onSurface,
+            val contentColor by animateColorAsState(if (chosen) colors.onPrimary else colors.onSurfaceVariant,
                 label = "radar-choice-content")
             Box(Modifier.weight(1f).fillMaxHeight().heightIn(min = RadarControlHeight)
                 .clip(CircleShape)
                 .selectable(selected = chosen, role = Role.RadioButton, onClick = { onSelect(option) })
                 .padding(horizontal = 2.dp, vertical = 6.dp)
                 .background(container, CircleShape)
-                .padding(horizontal = 6.dp, vertical = 2.dp),
+                .padding(horizontal = 3.dp, vertical = 2.dp),
                 contentAlignment = Alignment.Center) {
                 CompositionLocalProvider(LocalContentColor provides contentColor) { content(option) }
             }

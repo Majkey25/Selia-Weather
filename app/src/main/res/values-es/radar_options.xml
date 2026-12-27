@@ -1,0 +1,25 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="radar_options">Ajustes del radar</string>
+    <string name="radar_options_close">Cerrar ajustes</string>
+    <string name="radar_opacity">Opacidad de lluvia y nubes</string>
+    <string name="radar_history">Mostrar rayos de los 5 minutos anteriores</string>
+    <string name="radar_smooth">Transiciones suaves al ocultar los rayos</string>
+    <string name="radar_ring">Radio del círculo (km)</string>
+    <string name="radar_ring_off">No</string>
+    <string name="radar_start">Al abrir el radar</string>
+    <string name="radar_haptics">Respuesta háptica</string>
+    <string name="radar_reset">Restablecer ajustes del radar</string>
+    <string name="radar_back_latest">Volver a la última observación</string>
+    <string name="radar_ago">hace %1$d min</string>
+    <string name="radar_area_distance">%1$s · ≈ %2$d km %3$s</string>
+    <string name="radar_area_local">Cerca de %1$s</string>
+    <string name="radar_area_note">La distancia y la dirección sitúan una zona de rayos visible respecto al lugar elegido. El satélite no indica el punto de impacto.</string>
+    <string name="radar_directions">N NE E SE S SO O NO</string>
+    <string name="radar_archive">Archivo</string>
+    <string name="radar_archive_pending">Imagen de rayos aún no publicada</string>
+    <string name="radar_archive_missing">Sin imagen de rayos para esta hora</string>
+    <string name="radar_hide_controls">Contraer controles</string>
+    <string name="radar_show_controls">Expandir controles</string>
+    <string name="radar_history_note">Mueve la línea de tiempo o inicia la reproducción. El archivo muestra los cinco minutos anteriores a la hora del radar. Solo la vista más reciente se actualiza automáticamente. Blitzortung abre un mapa en vivo aparte.</string>
+</resources>

@@ -30,6 +30,13 @@ internal fun radarFrameIndex(frames: List<NativeRadarFrame>, time: Long?, observ
     return if (index >= 0) index else frames.lastIndex
 }
 
+// Both scrubbing and playback follow new observations at the live edge. Keeping its timestamp
+// would silently pin the archive when settings, the legend or the app lifecycle pause playback.
+internal fun radarSelectedTime(frames: List<NativeRadarFrame>, index: Int): Long? {
+    val frame = frames[index]
+    return if (frame.source.isObserved && index == frames.lastIndex) null else frame.validTime.epochSecond
+}
+
 private const val MIN_RADAR_FRAME_MILLIS = 500L
 
 internal fun nextRadarPlaybackIndex(
@@ -116,8 +123,8 @@ internal const val RADAR_LAYER_OPACITY = 0.8f
  * Opacity of the outgoing layer under an incoming layer at [top] opacity, so overlapping radar keeps
  * [RADAR_LAYER_OPACITY] instead of dimming halfway through a crossfade.
  */
-internal fun radarCrossfadeUnderOpacity(top: Float): Float =
-    ((RADAR_LAYER_OPACITY - top) / (1f - top)).coerceIn(0f, RADAR_LAYER_OPACITY)
+internal fun radarCrossfadeUnderOpacity(top: Float, target: Float = RADAR_LAYER_OPACITY): Float =
+    if (top >= target) 0f else ((target - top) / (1f - top)).coerceIn(0f, target)
 
 /** Adjacent frames of one forecast product and run, close enough in time for a display-only blend. */
 internal fun radarNearbyForecast(from: NativeRadarFrame, to: NativeRadarFrame): Boolean =

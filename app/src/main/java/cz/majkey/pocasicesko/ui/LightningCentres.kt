@@ -16,6 +16,9 @@ internal fun lightningCentres(lit: BitSet, size: Int): List<Int> {
     val across = (size + spacing - 1) / spacing
     val occupied = BitSet(across * across)
     val centres = mutableListOf<Int>()
+    // On a sparse map, separate storms can share a grid cell while still being easy to distinguish.
+    val sparse = mutableListOf<Int>()
+    var dense = false
     fun mark(pixel: Int) {
         val cell = pixel / size / spacing * across + pixel % size / spacing
         if (!occupied[cell]) {
@@ -62,6 +65,8 @@ internal fun lightningCentres(lit: BitSet, size: Int): List<Int> {
                 centre = queue[i]
             }
         }
+        if (sparse.size >= 32 || count > spacing * spacing) dense = true
+        if (!dense) sparse += centre
         mark(centre)
         // Keep widely separated parts of a large area visible when its centre is off screen.
         if (count > spacing * spacing) {
@@ -72,7 +77,7 @@ internal fun lightningCentres(lit: BitSet, size: Int): List<Int> {
         }
         seed = remaining.nextSetBit(seed + 1)
     }
-    return centres
+    return if (dense) centres else sparse
 }
 
 // Scan the two closest lit columns per visible row. Distance to the centre of a

@@ -4,8 +4,10 @@
     <string name="radar_options_close">Einstellungen schließen</string>
     <string name="radar_opacity">Deckkraft von Regen und Wolken</string>
     <string name="radar_history">Blitze der vorigen 5 Minuten zeigen</string>
-    <string name="radar_smooth">Weiche Übergänge zwischen Bildern</string>
-    <string name="radar_start_observed">Radar mit Messungen öffnen</string>
+    <string name="radar_smooth">Weiche Übergänge ohne Blitzebene</string>
+    <string name="radar_ring">Entfernungskreis (km)</string>
+    <string name="radar_ring_off">Aus</string>
+    <string name="radar_start">Radar öffnen mit</string>
     <string name="radar_haptics">Haptisches Feedback</string>
     <string name="radar_reset">Radar zurücksetzen</string>
     <string name="radar_back_latest">Zur neuesten Messung</string>

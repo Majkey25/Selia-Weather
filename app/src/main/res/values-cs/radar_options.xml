@@ -4,8 +4,10 @@
     <string name="radar_options_close">Zavřít nastavení</string>
     <string name="radar_opacity">Krytí srážek a oblačnosti</string>
     <string name="radar_history">Ukázat i blesky z předchozích 5 minut</string>
-    <string name="radar_smooth">Plynulé přechody mezi snímky</string>
-    <string name="radar_start_observed">Otevírat radar na měřeních</string>
+    <string name="radar_smooth">Plynulé přechody bez vrstvy blesků</string>
+    <string name="radar_ring">Poloměr kružnice (km)</string>
+    <string name="radar_ring_off">Vyp.</string>
+    <string name="radar_start">Při otevření radaru zobrazit</string>
     <string name="radar_haptics">Vibrace při ovládání</string>
     <string name="radar_reset">Obnovit výchozí nastavení radaru</string>
     <string name="radar_back_latest">Zpět na poslední měření</string>

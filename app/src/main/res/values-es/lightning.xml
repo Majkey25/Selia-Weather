@@ -10,5 +10,5 @@
     <string name="lightning_previous">Intervalo anterior</string>
     <string name="lightning_live">En vivo</string>
     <string name="lightning_live_a11y">Abrir los rayos en vivo en Blitzortung.org en el navegador</string>
-    <string name="lightning_note">Los símbolos indican las zonas donde el satélite detectó destellos durante los cinco minutos indicados. Los anillos muestran los cinco minutos anteriores. No muestran el número de rayos ni dónde tocaron tierra. Los datos llegan con retraso y pueden omitir descargas.</string>
+    <string name="lightning_note">La zona violeta indica el área detectada por el satélite. Al alejar el mapa, los símbolos cercanos pueden agruparse. Los símbolos indican las zonas donde el satélite detectó destellos durante los cinco minutos indicados. Los anillos muestran los cinco minutos anteriores. No muestran el número de rayos ni dónde tocaron tierra. Los datos llegan con retraso y pueden omitir descargas.</string>
 </resources>

@@ -50,6 +50,7 @@ import java.time.temporal.ChronoUnit
 import java.util.concurrent.CompletableFuture
 import java.util.concurrent.ConcurrentLinkedQueue
 import java.util.concurrent.atomic.AtomicBoolean
+import java.util.concurrent.atomic.AtomicInteger
 import kotlinx.coroutines.CompletableDeferred
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertEquals
@@ -67,6 +68,38 @@ import org.maplibre.android.style.sources.ImageSource
 
 class NativeRadarTest {
     @get:Rule val compose = createAndroidComposeRule<ComponentActivity>()
+
+    @Test fun radarSettingsRememberTheChosenLayerRingOpacityAndFeedback() {
+        val context = compose.activity
+        val prefs = context.getSharedPreferences("radar-test-options", android.content.Context.MODE_PRIVATE)
+        val current = mutableStateOf(RadarOptions())
+        try {
+            compose.setContent {
+                WeatherTheme(config = AppearanceConfig()) {
+                    RadarOptionsSheet(current.value, onChange = {
+                        current.value = it
+                        it.save(prefs)
+                    }, onReset = {
+                        current.value = RadarOptions()
+                        current.value.save(prefs)
+                    }, onClose = {})
+                }
+            }
+            compose.onNodeWithText("25").performScrollTo().performClick()
+            compose.onNodeWithText(context.getString(R.string.lightning)).performScrollTo().performClick()
+            compose.onNodeWithTag("radar-haptics").performScrollTo().performClick()
+            compose.onNodeWithTag("radar-opacity").performScrollTo()
+                .performSemanticsAction(SemanticsActions.SetProgress) { it(55f) }
+            compose.runOnIdle {
+                assertEquals(RadarOptions(opacity = 55, ringKm = 25, start = RadarStart.LIGHTNING,
+                    haptics = false), RadarOptions.read(prefs))
+            }
+            compose.onNodeWithTag("radar-reset").performScrollTo().performClick()
+            compose.runOnIdle { assertEquals(RadarOptions(), RadarOptions.read(prefs)) }
+        } finally {
+            context.deleteSharedPreferences("radar-test-options")
+        }
+    }
 
     @Test fun lightningTracksObservedTimeAndNeverLeaksIntoForecast() {
         val radarTime = Instant.now().let { Instant.ofEpochSecond(it.epochSecond / 300L * 300L) }
@@ -88,6 +121,7 @@ class NativeRadarTest {
         val empty = png(Bitmap.createBitmap(680, 460, Bitmap.Config.ARGB_8888))
         val requested = AtomicBoolean()
         val slow = AtomicBoolean()
+        val completedSlowImages = AtomicInteger()
         val fail = AtomicBoolean()
         val provider = NativeRadarData { url, _ -> when {
             url.endsWith("pseudocappi2km/png/") -> index.toByteArray()
@@ -98,7 +132,10 @@ class NativeRadarTest {
                 metadata.toByteArray()
             }
             url.startsWith("https://view.eumetsat.int/") -> {
-                if (slow.get()) kotlinx.coroutines.delay(750)
+                if (slow.get()) {
+                    kotlinx.coroutines.delay(750)
+                    completedSlowImages.incrementAndGet()
+                }
                 val (west, south, east, north) = url.substringAfter("bbox=").substringBefore('&').split(',').map(String::toDouble)
                 val size = cz.majkey.pocasicesko.data.LIGHTNING_SIZE
                 val bitmap = Bitmap.createBitmap(size, size, Bitmap.Config.ARGB_8888)
@@ -162,9 +199,11 @@ class NativeRadarTest {
         compose.onNodeWithTag("radar-collapse").performClick()
         slow.set(true)
         compose.onNodeWithTag("radar-play").performClick()
-        compose.waitUntil(10_000) {
-            hasLabel(context.getString(R.string.radar_archive)) && hasLabel(context.getString(R.string.lightning_areas))
+        compose.waitUntil(15_000) {
+            completedSlowImages.get() >= 2 && hasLabel(context.getString(R.string.radar_archive)) &&
+                hasLabel(context.getString(R.string.lightning_areas))
         }
+        checkLayerOrder()
         slow.set(false)
         compose.onNodeWithTag("radar-lightning").assertIsOn().performClick()
         compose.onNodeWithTag("lightning-status").assertDoesNotExist()

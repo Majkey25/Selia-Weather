@@ -1,5 +1,7 @@
 package cz.majkey.pocasicesko.ui
 
+import android.view.HapticFeedbackConstants
+import kotlin.math.*
 import java.util.BitSet
 import java.time.Instant
 import cz.majkey.pocasicesko.data.archivedLightning
@@ -8,6 +10,43 @@ import org.junit.Assert.*
 import org.junit.Test
 
 class RadarControlsTest {
+    @Test fun touchFeedbackHonoursOptOutAndLimitsSliderTicks() {
+        var clock = 0L
+        val effects = mutableListOf<Int>()
+        val touch = RadarTouch({ effects += it }, { clock })
+        touch.click(false)
+        touch.seek(false, true)
+        touch.seek(false, false)
+        assertTrue(effects.isEmpty())
+        touch.seek(true, false)
+        clock = 59
+        touch.seek(true, false)
+        clock = 60
+        touch.seek(true, false)
+        clock = 61
+        touch.seek(true, true)
+        assertEquals(listOf(HapticFeedbackConstants.CLOCK_TICK, HapticFeedbackConstants.CLOCK_TICK,
+            HapticFeedbackConstants.CONTEXT_CLICK), effects)
+    }
+
+    @Test fun ringStaysAtTheChosenDistanceAcrossLatitudesAndTheDateLine() {
+        assertTrue(distanceRing(50.0, 14.0, 0).isEmpty())
+        for ((lat, lon) in listOf(50.08 to 14.42, -43.0 to 179.99, 78.1 to -10.0)) {
+            for (km in radarRingDistances.filter { it > 0 }) {
+                val ring = distanceRing(lat, lon, km)
+                assertEquals(ring.first(), ring.last())
+                val phi = Math.toRadians(lat)
+                for (p in ring) {
+                    val y = Math.toRadians(p.latitude())
+                    val dx = Math.toRadians(p.longitude() - lon)
+                    assertTrue(abs(dx) < 0.1)
+                    val arc = acos(sin(phi) * sin(y) + cos(phi) * cos(y) * cos(dx))
+                    assertEquals(km.toDouble(), arc * 6371, 0.001)
+                }
+            }
+        }
+    }
+
     @Test fun archiveMatchesTheEndAndRejectsFutureOrFractionalRadarTimes() {
         val now = Instant.parse("2026-12-27T00:00:00Z")
         val end = now.minusSeconds(7200)
@@ -56,6 +95,11 @@ class RadarControlsTest {
         assertEquals(6, flashProximity(lit, bounds, view, 49.5, 14.0)?.sector)
         lit.clear()
         assertNull(flashProximity(lit, bounds, view, 49.5, 12.5))
+    }
+
+    @Test fun separateStormsInOneCellKeepBothSymbolsOnASparseMap() {
+        val lit = BitSet().apply { set(2 * 768 + 2); set(21 * 768 + 21) }
+        assertEquals(listOf(2 * 768 + 2, 21 * 768 + 21), lightningCentres(lit, 768))
     }
 
     @Test fun speckleDoesNotCreateAnUnboundedGeoJsonLayer() {

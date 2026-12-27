@@ -4,8 +4,10 @@
     <string name="radar_options_close">Cerrar ajustes</string>
     <string name="radar_opacity">Opacidad de lluvia y nubes</string>
     <string name="radar_history">Mostrar rayos de los 5 minutos anteriores</string>
-    <string name="radar_smooth">Suavizar la transición entre imágenes</string>
-    <string name="radar_start_observed">Abrir el radar en observaciones</string>
+    <string name="radar_smooth">Transiciones suaves sin la capa de rayos</string>
+    <string name="radar_ring">Radio del círculo (km)</string>
+    <string name="radar_ring_off">No</string>
+    <string name="radar_start">Al abrir el radar</string>
     <string name="radar_haptics">Respuesta háptica</string>
     <string name="radar_reset">Restablecer ajustes del radar</string>
     <string name="radar_back_latest">Volver a la última observación</string>

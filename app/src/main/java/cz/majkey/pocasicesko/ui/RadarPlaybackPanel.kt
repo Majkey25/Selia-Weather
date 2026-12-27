@@ -480,7 +480,7 @@ private fun RadarTimelinePlaceholder() {
 
 /** One visible set of exclusive choices that share the given width equally. */
 @Composable
-private fun <T> RadarChoiceRow(
+internal fun <T> RadarChoiceRow(
     options: List<T>,
     selected: T,
     onSelect: (T) -> Unit,

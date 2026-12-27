@@ -10,5 +10,5 @@
     <string name="lightning_previous">Vorheriger Zeitraum</string>
     <string name="lightning_live">Live</string>
     <string name="lightning_live_a11y">Blitze live auf Blitzortung.org im Browser öffnen</string>
-    <string name="lightning_note">Die Symbole zeigen Gebiete, in denen der Satellit in den angegebenen fünf Minuten Blitze erfasst hat. Ringe zeigen die vorherigen fünf Minuten. Sie zeigen weder die Anzahl noch die Einschlagorte. Messungen sind verzögert und können Blitze übersehen.</string>
+    <string name="lightning_note">Violett zeigt das vom Satelliten erfasste Gebiet. Beim Herauszoomen können nahe Symbole zusammenfallen. Die Symbole zeigen Gebiete, in denen der Satellit in den angegebenen fünf Minuten Blitze erfasst hat. Ringe zeigen die vorherigen fünf Minuten. Sie zeigen weder die Anzahl noch die Einschlagorte. Messungen sind verzögert und können Blitze übersehen.</string>
 </resources>

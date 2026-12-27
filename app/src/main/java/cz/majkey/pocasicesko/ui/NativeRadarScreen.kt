@@ -28,6 +28,8 @@ import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
@@ -107,10 +109,10 @@ internal fun NativeRadarScreen(
     val touch = remember(view) { RadarTouch(view) }
     fun feedback() = touch.click(options.haptics)
     var mode by rememberSaveable {
-        mutableStateOf(if (options.startObserved) NativeRadarMode.OBSERVED else NativeRadarMode.FORECAST)
+        mutableStateOf(if (options.start == RadarStart.FORECAST) NativeRadarMode.FORECAST else NativeRadarMode.OBSERVED)
     }
     var range by rememberSaveable { mutableStateOf(RadarForecastRange.SIX_HOURS) }
-    var lightning by rememberSaveable { mutableStateOf(false) }
+    var lightning by rememberSaveable { mutableStateOf(options.start == RadarStart.LIGHTNING) }
     var settledLightning by remember { mutableStateOf<Instant?>(null) }
     var showClouds by rememberSaveable { mutableStateOf(false) }
     val defaultSpeeds = remember { (RadarForecastRange.entries.dropLast(1).map { it.defaultSpeed } +
@@ -280,6 +282,10 @@ internal fun NativeRadarScreen(
     LaunchedEffect(location.latitude, location.longitude, ready, renderer) {
         if (ready && !renderer.closed) renderer.map?.style?.getSourceAs<GeoJsonSource>("selected-place")
             ?.setGeoJson(Point.fromLngLat(location.longitude, location.latitude))
+    }
+    LaunchedEffect(location.latitude, location.longitude, options.ringKm, ready, renderer) {
+        if (ready && !renderer.closed) renderer.map?.style?.updateRadarRing(
+            location.latitude, location.longitude, options.ringKm)
     }
     LaunchedEffect(displayedFrame?.source, ready, renderer) {
         if (ready) renderer.showCoverage(displayedFrame?.source == NativeRadarSource.RAINVIEWER)
@@ -580,7 +586,9 @@ internal fun NativeRadarScreen(
                     val target = CameraUpdateFactory.newCameraPosition(cameraPosition)
                     if (ValueAnimator.areAnimatorsEnabled()) map.animateCamera(target) else map.moveCamera(target)
                 }
-            }, modifier = Modifier.size(48.dp), border = outline, colors = controlColors) {
+            }, modifier = Modifier.size(48.dp).semantics {
+                if (options.ringKm > 0) stateDescription = "${options.ringKm} km"
+            }, border = outline, colors = controlColors) {
                 Icon(Icons.Rounded.MyLocation, stringResource(R.string.native_radar_recenter))
             }
         }

@@ -9,6 +9,10 @@
     <string name="lightning_outside">Zoomez sur l’Europe ou l’Afrique</string>
     <string name="lightning_previous">Intervalle précédent</string>
     <string name="lightning_live">En direct</string>
-    <string name="lightning_live_a11y">Ouvrir les éclairs en direct sur Blitzortung.org dans le navigateur</string>
+    <string name="lightning_live_a11y">Afficher les éclairs en direct de Blitzortung.org</string>
+    <string name="live_strikes">Éclairs en direct</string>
+    <string name="live_reload">Recharger la carte en direct</string>
+    <string name="live_browser">Ouvrir dans le navigateur</string>
+    <string name="live_failed">Impossible de charger la carte en direct. Vérifiez la connexion ou essayez un navigateur compatible avec WebGL.</string>
     <string name="lightning_note">La zone violette indique la surface détectée par le satellite. En dézoomant, les symboles proches peuvent se regrouper. Les symboles indiquent les zones où le satellite a détecté des éclairs pendant les cinq minutes indiquées. Les cercles indiquent les cinq minutes précédentes. Ils ne donnent ni le nombre ni les points d’impact au sol. Les données sont différées et certains éclairs peuvent échapper au satellite.</string>
 </resources>

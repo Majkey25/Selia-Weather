@@ -1,5 +1,11 @@
 # Changelog
 
+## [0.7.55] - 2026-12-27
+
+- Select Live in the radar lightning controls to view individual strikes on the interactive Blitzortung.org map. The map opens only on request. You can reload it or open it in a browser.
+- Back returns to the radar. Android pauses playback while the live map is open. The web edition opens over central Europe. Android uses the approximate region in view.
+- The satellite layer still shows five-minute areas. Blitzortung.org runs the separate live map. It can miss strikes or show them late and must not be used for warnings.
+
 ## [0.7.54] - 2026-12-27
 
 - Android radar shows recent satellite lightning areas in violet and marks the previous interval with rings. The key shows the time, observation age and approximate distance to a visible area.

@@ -122,6 +122,15 @@ footer p { margin:5px 0 }
 #lightning[aria-pressed=true] svg{color:#ffe253}
 #flashes,.lightning-raster{position:absolute;inset:0;width:100%;height:100%;pointer-events:none}
 #lightning-info:not([hidden]){display:flex;align-items:center;gap:8px;justify-content:space-between;font-size:.88rem}
-#lightning-info a{padding:12px 4px;white-space:nowrap;font-weight:650}
+#live-open{flex:none;white-space:nowrap;color:var(--accent);font-weight:650}
+#live-map{padding:0;border:0;border-radius:16px;background:var(--panel);color:var(--ink);width:min(100%,1080px);height:90vh;height:90dvh}
+#live-map[open]{display:flex;flex-direction:column}
+#live-map::backdrop{background:rgb(0 15 24 / 60%)}
+.live-tools{display:flex;align-items:center;justify-content:space-between;gap:6px;padding:10px;text-align:center;flex-wrap:wrap}
+.live-tools a{font-size:.875rem}
+#live-reload svg{width:20px;height:20px;fill:none;stroke:currentColor;stroke-width:2;vertical-align:middle}
+#live-content{display:grid;place-items:center;flex:1;min-height:144px;text-align:center;background:var(--bg)}
+#live-content iframe{border:0;width:100%;height:100%}
+@media(max-width:600px){#live-map{height:100%;max-height:100%;max-width:100%;border-radius:0}}
 #radar-modes button,#radar-open,.radar-controls button{white-space:nowrap;flex-shrink:0;min-height:44px}
 @media(max-width:480px){#radar-modes button,.radar-controls button,#radar-open{padding:6px 9px;font-size:.81rem}}

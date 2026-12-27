@@ -329,7 +329,46 @@ test("the classic worker resolves its module under the site subpath and reuses t
   assert.equal(messages[2], null);
 });
 
-import { lightningFresh, lightningStart, setupLightning } from "./lightning.mjs";
+import { lightningFresh, lightningStart, setupLightning, setupLiveMap } from "./lightning.mjs";
+
+test("live map connects only on demand and drops its frame when hidden or offline", async t => {
+  const { get } = await playback(t);
+  const dialog = get("live-map"), body = get("live-content");
+  dialog.showModal = () => { dialog.open = true; };
+  dialog.close = () => { dialog.open = false; dialog.onclose(); };
+  get("live-site").href = "https://map.blitzortung.org/";
+  let hidden, offline, supported = true;
+  document.addEventListener = (name, fn) => { if (name === "visibilitychange") hidden = fn; };
+  globalThis.addEventListener = (name, fn) => { if (name === "offline") offline = fn; };
+  document.createElement = tag => tag === "canvas"
+    ? { getContext: () => supported && { getExtension: () => null } }
+    : { setAttribute(key, value) { this[key] = value; } };
+  setupLiveMap();
+  assert.equal(body.firstElementChild, undefined);
+  get("live-open").onclick();
+  const original = body.firstElementChild;
+  assert.equal(original.src, get("live-site").href);
+  assert.equal(original.referrerPolicy, "no-referrer");
+  assert.equal(original.sandbox, "allow-scripts allow-same-origin");
+  get("live-reload").onclick();
+  assert.notEqual(body.firstElementChild, original);
+  document.hidden = true;
+  hidden();
+  assert.equal(dialog.open, false);
+  assert.equal(body.firstElementChild, undefined);
+  document.hidden = false;
+  hidden();
+  assert.equal(dialog.open, false);
+  get("live-open").onclick();
+  offline();
+  assert.equal(body.firstElementChild, undefined);
+  supported = false;
+  get("live-open").onclick();
+  assert.match(body.textContent, /WebGL/);
+  assert.equal(body.firstElementChild, undefined);
+  get("live-close").onclick();
+  assert.equal(dialog.open, false);
+});
 
 function lightningCatalog(start, cadence = "PT5M") {
   const stamp = new Date(start).toISOString();

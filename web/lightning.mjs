@@ -72,7 +72,55 @@ function paint(canvas, bitmap) {
   return found;
 }
 
+// The provider renders the live map. Only mount it after an explicit request.
+export function setupLiveMap() {
+  const button = document.getElementById("live-open");
+  const dialog = document.getElementById("live-map");
+  const body = document.getElementById("live-content");
+  const site = document.getElementById("live-site");
+
+  function load() {
+    body.replaceChildren();
+    if (!navigator.onLine) {
+      body.textContent = "Pro živou mapu potřebujete připojení k internetu.";
+      return;
+    }
+    const gl = document.createElement("canvas").getContext("webgl2");
+    if (!gl) {
+      body.textContent = "Živá mapa vyžaduje WebGL. Zkuste jiný prohlížeč.";
+      return;
+    }
+    gl.getExtension("WEBGL_lose_context")?.loseContext();
+    const frame = document.createElement("iframe");
+    frame.title = "Živé blesky na mapě Blitzortung.org";
+    frame.referrerPolicy = "no-referrer";
+    frame.setAttribute("sandbox", "allow-scripts allow-same-origin");
+    frame.setAttribute("allow", "geolocation 'none'; camera 'none'; microphone 'none'");
+    frame.src = site.href;
+    body.replaceChildren(frame);
+  }
+  button.onclick = () => {
+    if (!dialog.showModal) { site.click(); return; }
+    dialog.showModal();
+    load();
+  };
+  document.getElementById("live-reload").onclick = load;
+  document.getElementById("live-close").onclick = () => dialog.close();
+  dialog.onclose = () => { if (!dialog.open) body.replaceChildren(); };
+  const close = () => {
+    if (dialog.open) {
+      body.replaceChildren();
+      dialog.close();
+    }
+  };
+  document.addEventListener("visibilitychange", () => { if (document.hidden) close(); });
+  addEventListener("pagehide", close);
+  addEventListener("offline", close);
+  return close;
+}
+
 export function setupLightning(box, timeOf, picture, showLatest, refreshRain) {
+  const closeLive = setupLiveMap();
   const button = document.getElementById("lightning");
   const canvas = document.getElementById("flashes");
   const panel = document.getElementById("lightning-info");
@@ -140,6 +188,7 @@ export function setupLightning(box, timeOf, picture, showLatest, refreshRain) {
   }
 
   function update(active) {
+    if (!active) closeLive();
     enabled = active;
     request?.abort();
     request = null;

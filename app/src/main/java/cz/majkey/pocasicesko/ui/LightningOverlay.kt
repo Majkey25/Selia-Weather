@@ -14,7 +14,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.foundation.layout.*
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Bolt
-import androidx.compose.material.icons.automirrored.rounded.OpenInNew
+import androidx.compose.material.icons.rounded.Sensors
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
@@ -252,6 +252,7 @@ internal fun LightningReadout(
     archiveEnd: Instant?,
     nextEnd: Instant?,
     onSettled: (Instant?) -> Unit,
+    onLive: () -> Unit,
     playing: Boolean,
     anchor: String?,
     place: CzechLocation,
@@ -439,7 +440,6 @@ internal fun LightningReadout(
             }
         }
     }
-    val openLink = radarLinkOpener()
     val detected = remember(image, bounds, visibleArea) {
         image != null && bounds != null && visibleLightning(image.lit, bounds, visibleArea)
     }
@@ -529,11 +529,11 @@ internal fun LightningReadout(
         }
         val openMap = stringResource(R.string.lightning_live_a11y)
         Column(horizontalAlignment = Alignment.CenterHorizontally) {
-            TextButton(onClick = { openLink(liveLightningMap(viewport)) }, contentPadding = PaddingValues(horizontal = 8.dp),
-                modifier = Modifier.semantics { contentDescription = openMap }) {
-                Text(stringResource(R.string.lightning_live), color = accent, style = MaterialTheme.typography.labelLarge)
+            TextButton(onClick = onLive, contentPadding = PaddingValues(horizontal = 8.dp),
+                modifier = Modifier.testTag("lightning-live").semantics { contentDescription = openMap }) {
+                Icon(Icons.Rounded.Sensors, null, Modifier.size(18.dp), tint = accent)
                 Spacer(Modifier.width(4.dp))
-                Icon(Icons.AutoMirrored.Rounded.OpenInNew, null, Modifier.size(15.dp), tint = accent)
+                Text(stringResource(R.string.lightning_live), color = accent, style = MaterialTheme.typography.labelLarge)
             }
             Text("© EUMETSAT", Modifier.padding(horizontal = 6.dp),
                 style = MaterialTheme.typography.labelSmall, color = colors.onSurfaceVariant)

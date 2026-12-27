@@ -1,4 +1,4 @@
-import { setupLightning } from "./lightning.mjs?v=5";
+import { setupLightning } from "./lightning.mjs?v=7";
 import {adjacentForecast, forecastAnimation} from "./radar-animation.mjs?v=4";
 // Data provenance, clock and projection helpers. All timestamps are UTC milliseconds.
 export const geoBounds = Object.freeze({south:48.047,west:11.267,north:51.458,east:19.624});

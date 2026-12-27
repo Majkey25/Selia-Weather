@@ -58,13 +58,22 @@ import org.maplibre.geojson.Point
 private const val TRAIL = "lightning-trail"
 internal const val LIGHTNING_AREA_LAYER = "lightning-area"
 private const val BOLTS = "lightning-bolts"
+private data class LightningFocus(val area: NativeRadarBounds, val latitude: Double, val longitude: Double) {
+    fun measure(lit: BitSet, bounds: NativeRadarBounds) =
+        flashProximity(lit, bounds, area, latitude, longitude)
+}
+
 private data class LightningImage(
     val window: LightningWindow,
     val bitmap: Bitmap,
     val marks: List<Point>,
     val features: FeatureCollection,
     val lit: BitSet,
-)
+    val focus: LightningFocus?,
+    val proximity: FlashProximity?,
+) {
+    val sparse get() = marks.size <= 32
+}
 
 // The symbol for a partial block can be outside the visible map even if the raster is visible.
 internal fun visibleLightning(lit: BitSet, bounds: NativeRadarBounds, view: NativeRadarBounds): Boolean {
@@ -102,7 +111,12 @@ internal fun radarLinkOpener(): (String) -> Unit {
 
 // Keep the full footprint even where crowded symbols are thinned.
 // A symbol always sits on a detected pixel. The number of symbols is not a flash count.
-private fun lightningImage(bytes: ByteArray, window: LightningWindow, bounds: NativeRadarBounds): LightningImage {
+private fun lightningImage(
+    bytes: ByteArray,
+    window: LightningWindow,
+    bounds: NativeRadarBounds,
+    focus: LightningFocus? = null,
+): LightningImage {
     val size = LIGHTNING_SIZE
     val opts = BitmapFactory.Options().apply { inJustDecodeBounds = true }
     BitmapFactory.decodeByteArray(bytes, 0, bytes.size, opts)
@@ -128,7 +142,10 @@ private fun lightningImage(bytes: ByteArray, window: LightningWindow, bounds: Na
         Point.fromLngLat(lon, lat)
     }
     val footprint = Bitmap.createBitmap(tint, size, size, Bitmap.Config.ARGB_8888)
-    return LightningImage(window, footprint, marks, FeatureCollection.fromFeatures(marks.map { Feature.fromGeometry(it) }), lit)
+    val features = FeatureCollection.fromFeatures(marks.map { Feature.fromGeometry(it) })
+    // Prepare the distance with the frame so the label does not blink during playback.
+    val proximity = if (lit.isEmpty) null else focus?.measure(lit, bounds)
+    return LightningImage(window, footprint, marks, features, lit, focus, proximity)
 }
 
 internal val LightningInk = Color(0xFF5F34CB)
@@ -167,7 +184,16 @@ private fun Style.drawLightning(frame: LightningImage, bounds: NativeRadarBounds
     addSource(GeoJsonSource(BOLTS, frame.features))
     // Sparse cells must not lose their only symbol to a base-map label.
     addLayerBelow(SymbolLayer(BOLTS, BOLTS).withProperties(iconImage(BOLTS), iconPadding(2f),
-        iconAllowOverlap(frame.marks.size <= 32), iconIgnorePlacement(true), iconSize(1f)), "selected-place")
+        iconAllowOverlap(frame.sparse), iconIgnorePlacement(true), iconSize(1f)), "selected-place")
+}
+
+// Updating an existing source keeps the bolt sprite and placement history across archive frames.
+private fun Style.updateLightning(previous: LightningImage, frame: LightningImage) {
+    getSourceAs<ImageSource>(LIGHTNING_AREA_LAYER)?.setImage(frame.bitmap)
+    getSourceAs<GeoJsonSource>(BOLTS)?.setGeoJson(frame.features)
+    if (previous.sparse != frame.sparse) {
+        getLayerAs<SymbolLayer>(BOLTS)?.setProperties(iconAllowOverlap(frame.sparse))
+    }
 }
 
 private fun Style.clearLightning() {
@@ -217,6 +243,7 @@ internal fun LightningReadout(
 ) {
     var previousBounds by remember { mutableStateOf<NativeRadarBounds?>(null) }
     val bounds = lightningBounds(viewport, previousBounds)
+    val location = LightningFocus(visibleArea, place.latitude, place.longitude)
     SideEffect { previousBounds = bounds }
     // A replay reuses compressed PNGs and never caches another viewport or an error.
     val cache = remember(bounds, provider) {
@@ -254,7 +281,7 @@ internal fun LightningReadout(
         if (!active || bounds == null) return@LaunchedEffect
         suspend fun load(window: LightningWindow) = withContext(Dispatchers.Default) {
             val bytes = cache.get(window) ?: provider.fetchBytes(window.url(bounds), 1_000_000)
-            lightningImage(bytes, window, bounds).also { cache.put(window, bytes) }
+            lightningImage(bytes, window, bounds, location).also { cache.put(window, bytes) }
         }
         if (archiveEnd != null) {
             // A transparent image for a window not yet published is not evidence of a clear sky.
@@ -361,13 +388,22 @@ internal fun LightningReadout(
         delay((image.window.expiresAt.toEpochMilli() - System.currentTimeMillis()).coerceAtLeast(0))
         if (frame === image) { frame = null; problem = R.string.lightning_stale }
     }
-    DisposableEffect(image) {
-        val layer = if (image != null && image.marks.isNotEmpty() && bounds != null) style() else null
-        if (layer != null) layer.drawLightning(checkNotNull(image), checkNotNull(bounds), anchor)
-        onDispose { if (layer != null && style() === layer) layer.clearLightning() }
+    val mapStyle = if (image != null && image.marks.isNotEmpty() && bounds != null) style() else null
+    if (mapStyle != null && image != null && bounds != null) {
+        val rendered = remember(mapStyle, bounds, anchor) { object { var frame: LightningImage = image } }
+        DisposableEffect(rendered) {
+            mapStyle.drawLightning(image, bounds, anchor)
+            onDispose { if (style() === mapStyle) mapStyle.clearLightning() }
+        }
+        SideEffect {
+            if (rendered.frame !== image) {
+                mapStyle.updateLightning(rendered.frame, image)
+                rendered.frame = image
+            }
+        }
     }
     val trail = prior?.takeIf { history && it.window.end == image?.window?.start && it.marks.isNotEmpty() }
-    DisposableEffect(image, trail) {
+    DisposableEffect(image, trail, mapStyle, anchor) {
         val layer = if (trail != null) style() else null
         if (layer != null && trail != null) {
             layer.addSource(GeoJsonSource(TRAIL, trail.features))
@@ -396,11 +432,14 @@ internal fun LightningReadout(
     }
     val format = remember(zone) { DateTimeFormatter.ofPattern("HH:mm", Locale.ROOT).withZone(zone) }
     fun interval(window: LightningWindow) = "${format.format(window.start)}–${format.format(window.end)}"
-    val focus by key(image, visibleArea, place) {
-        produceState<FlashProximity?>(null) {
-            if (image != null && detected && bounds != null) value = withContext(Dispatchers.Default) {
-                flashProximity(image.lit, bounds, visibleArea, place.latitude, place.longitude)
-            }
+    val focus = when {
+        image == null || bounds == null || !detected -> null
+        image.focus == location -> image.proximity
+        // Panning can change the visible area without requiring another download.
+        else -> key(image, location) {
+            produceState<FlashProximity?>(null) {
+                value = withContext(Dispatchers.Default) { location.measure(image.lit, bounds) }
+            }.value
         }
     }
     val observedAt = image?.window?.end

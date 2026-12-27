@@ -73,7 +73,7 @@ function paint(canvas, bitmap) {
 }
 
 // The provider renders the live map. Only mount it after an explicit request.
-export function setupLiveMap() {
+export function setupLiveMap(onOpen, onClose) {
   const button = document.getElementById("live-open");
   const dialog = document.getElementById("live-map");
   const body = document.getElementById("live-content");
@@ -102,11 +102,16 @@ export function setupLiveMap() {
   button.onclick = () => {
     if (!dialog.showModal) { site.click(); return; }
     dialog.showModal();
+    onOpen?.();
     load();
   };
   document.getElementById("live-reload").onclick = load;
   document.getElementById("live-close").onclick = () => dialog.close();
-  dialog.onclose = () => { if (!dialog.open) body.replaceChildren(); };
+  dialog.onclose = () => {
+    if (dialog.open) return;
+    body.replaceChildren();
+    onClose?.();
+  };
   const close = () => {
     if (dialog.open) {
       body.replaceChildren();
@@ -120,7 +125,7 @@ export function setupLiveMap() {
 }
 
 export function setupLightning(box, timeOf, picture, showLatest, refreshRain) {
-  const closeLive = setupLiveMap();
+  const closeLive = setupLiveMap(pause, () => { if (!request) load(); });
   const button = document.getElementById("lightning");
   const canvas = document.getElementById("flashes");
   const panel = document.getElementById("lightning-info");
@@ -137,7 +142,7 @@ export function setupLightning(box, timeOf, picture, showLatest, refreshRain) {
   }
 
   async function load() {
-    if (!enabled || document.hidden) return;
+    if (!enabled || document.hidden || document.getElementById("live-map").open) return;
     if (!navigator.onLine) { clear("Blesky nejsou dostupné offline."); return; }
     const ctl = new AbortController();
     request = ctl;
@@ -187,12 +192,16 @@ export function setupLightning(box, timeOf, picture, showLatest, refreshRain) {
     }
   }
 
-  function update(active) {
-    if (!active) closeLive();
-    enabled = active;
+  function pause() {
     request?.abort();
     request = null;
     clearTimeout(refresh);
+  }
+
+  function update(active) {
+    enabled = active;
+    if (!active) closeLive();
+    pause();
     clear(active ? "Načítám blesky…" : "");
     panel.hidden = !active;
     button.setAttribute("aria-pressed", String(active));

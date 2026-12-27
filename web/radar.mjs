@@ -191,6 +191,6 @@ export function setupRadar(initialPlace) {
    advance();
  };
  addEventListener("offline",()=>{if(onScreen)reload()});addEventListener("online",()=>{if(onScreen)reload()});document.addEventListener("visibilitychange",()=>{if(document.hidden)pause();else if(onScreen&&(mode==="obs"&&times.length&&Date.now()-times[times.length-1]>20*60000||mode==="model"&&times.length&&times[times.length-1]<Date.now()))reload()});
- setInterval(()=>{if(!onScreen||document.hidden||pending||!times.length)return;if(mode==="obs"&&Date.now()-times[times.length-1]>20*60000||mode==="model"&&times[times.length-1]<Date.now())reload()},60000);
+ setInterval(()=>{if(!onScreen||document.hidden||$("live-map").open||pending||!times.length)return;if(mode==="obs"&&Date.now()-times[times.length-1]>20*60000||mode==="model"&&times[times.length-1]<Date.now())reload()},60000);
  updatePin(selected);return {updatePin};
 }

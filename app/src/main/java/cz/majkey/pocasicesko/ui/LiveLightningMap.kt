@@ -22,40 +22,43 @@ import androidx.compose.ui.viewinterop.AndroidView
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import cz.majkey.pocasicesko.R
-import cz.majkey.pocasicesko.data.NativeRadarBounds
-import cz.majkey.pocasicesko.data.liveLightningMap
 import kotlinx.coroutines.delay
 
 @Composable
-internal fun LiveLightningMap(bounds: NativeRadarBounds, onBack: () -> Unit) {
-    val url = remember(bounds) { liveLightningMap(bounds) }
-    val openLink = radarLinkOpener()
-    var attempt by remember { mutableIntStateOf(0) }
+internal fun LiveLightningMap(url: String, onBack: () -> Unit) {
     Dialog(onDismissRequest = onBack, properties = DialogProperties(
         usePlatformDefaultWidth = false, decorFitsSystemWindows = false
     )) {
-        Surface(Modifier.fillMaxSize().testTag("live-map")) {
-            Column(Modifier.safeDrawingPadding()) {
-                Row(Modifier.fillMaxWidth().padding(4.dp), verticalAlignment = Alignment.CenterVertically) {
-                    IconButton(onClick = onBack, modifier = Modifier.testTag("live-back")) {
-                        Icon(Icons.AutoMirrored.Rounded.ArrowBack, stringResource(R.string.back))
-                    }
-                    Column(Modifier.weight(1f).padding(horizontal = 4.dp)) {
-                        Text(stringResource(R.string.live_strikes), style = MaterialTheme.typography.titleMedium,
-                            maxLines = 2, overflow = TextOverflow.Ellipsis)
-                        Text("Blitzortung.org", style = MaterialTheme.typography.labelMedium,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant)
-                    }
-                    IconButton(onClick = { attempt++ }) {
-                        Icon(Icons.Rounded.Refresh, stringResource(R.string.live_reload))
-                    }
-                    IconButton(onClick = { openLink(url) }) {
-                        Icon(Icons.AutoMirrored.Rounded.OpenInNew, stringResource(R.string.live_browser))
-                    }
+        DialogSystemBars()
+        WithTextScale { LiveMapContent(url, onBack) }
+    }
+}
+
+@Composable
+private fun LiveMapContent(url: String, onBack: () -> Unit) {
+    val openLink = radarLinkOpener()
+    var attempt by remember { mutableIntStateOf(0) }
+    Surface(Modifier.fillMaxSize().testTag("live-map")) {
+        Column(Modifier.safeDrawingPadding()) {
+            Row(Modifier.fillMaxWidth().padding(4.dp), verticalAlignment = Alignment.CenterVertically) {
+                IconButton(onClick = onBack, modifier = Modifier.testTag("live-back")) {
+                    Icon(Icons.AutoMirrored.Rounded.ArrowBack, stringResource(R.string.back))
                 }
-                key(attempt) {
-                    ProviderMap(url, retry = { attempt++ }, browser = { openLink(url) })
+                Column(Modifier.weight(1f).padding(horizontal = 4.dp)) {
+                    Text(stringResource(R.string.live_strikes), style = MaterialTheme.typography.titleMedium,
+                        maxLines = 2, overflow = TextOverflow.Ellipsis)
+                    Text("Blitzortung.org", style = MaterialTheme.typography.labelMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant)
                 }
+                IconButton(onClick = { attempt++ }) {
+                    Icon(Icons.Rounded.Refresh, stringResource(R.string.live_reload))
+                }
+                IconButton(onClick = { openLink(url) }) {
+                    Icon(Icons.AutoMirrored.Rounded.OpenInNew, stringResource(R.string.live_browser))
+                }
+            }
+            key(attempt) {
+                ProviderMap(url, retry = { attempt++ }, browser = { openLink(url) })
             }
         }
     }
@@ -98,9 +101,17 @@ private fun ProviderMap(url: String, retry: () -> Unit, browser: () -> Unit) {
                     setGeolocationEnabled(false)
                     mixedContentMode = WebSettings.MIXED_CONTENT_NEVER_ALLOW
                 }
-                CookieManager.getInstance().setAcceptThirdPartyCookies(web, false)
+                CookieManager.getInstance().apply {
+                    setAcceptCookie(false)
+                    setAcceptThirdPartyCookies(web, false)
+                }
                 web.webViewClient = object : WebViewClient() {
-                    override fun shouldOverrideUrlLoading(view: WebView, request: WebResourceRequest) = true
+                    // Permit the map's own refresh, but keep links to other pages out of this window.
+                    override fun shouldOverrideUrlLoading(view: WebView, request: WebResourceRequest): Boolean {
+                        val target = request.url
+                        return target.scheme != "https" || target.encodedAuthority != "map.blitzortung.org" ||
+                            target.encodedPath !in setOf("/", "/index.php")
+                    }
 
                     override fun onReceivedError(view: WebView, request: WebResourceRequest, error: WebResourceError) {
                         if (request.isForMainFrame) state = LiveLoad.FAILED
@@ -120,7 +131,15 @@ private fun ProviderMap(url: String, retry: () -> Unit, browser: () -> Unit) {
                     override fun onPageFinished(view: WebView, page: String) {
                         if (state != LiveLoad.WAITING) return
                         // A successful HTTP response alone leaves a blank map on devices without WebGL.
-                        view.evaluateJavascript("!!document.createElement('canvas').getContext('webgl2')") { supported ->
+                        view.evaluateJavascript("""
+                            (() => {
+                              const gl = document.createElement('canvas').getContext('webgl2');
+                              if (!gl) return false;
+                              const ext = gl.getExtension('WEBGL_lose_context');
+                              if (ext) ext.loseContext();
+                              return true;
+                            })()
+                        """.trimIndent()) { supported ->
                             if (state == LiveLoad.WAITING) {
                                 state = if (supported == "true") LiveLoad.READY else LiveLoad.FAILED
                             }

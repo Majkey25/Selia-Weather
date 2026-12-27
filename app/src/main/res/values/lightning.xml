@@ -14,5 +14,5 @@
     <string name="live_reload">Reload live map</string>
     <string name="live_browser">Open in browser</string>
     <string name="live_failed">The live map could not load. Check your connection or try a browser with WebGL support.</string>
-    <string name="lightning_note">Violet shading shows the area detected by the satellite. Nearby symbols may merge at low zoom. The bolts mark areas where the satellite detected flashes in the five minutes shown. Rings show the previous five minutes. They do not give strike counts or ground impact locations. Data arrives with a delay and can miss lightning.</string>
+    <string name="lightning_note">Violet shading shows the area detected by the satellite. Nearby symbols may merge at low zoom. The bolts mark areas where the satellite detected flashes in the five minutes shown. Rings show the previous five minutes. They do not give strike counts or ground impact locations. Data arrives with a delay and can miss lightning. Live opens the Blitzortung.org map. Reports can be delayed or incomplete.</string>
 </resources>

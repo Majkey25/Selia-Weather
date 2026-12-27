@@ -99,8 +99,8 @@ internal fun NativeRadarScreen(
     val context = LocalContext.current
     val lifecycle = LocalLifecycleOwner.current.lifecycle
     val lifecycleState by lifecycle.currentStateAsState()
-    var liveView by remember(active, location.latitude, location.longitude) { mutableStateOf<NativeRadarBounds?>(null) }
-    val radarActive = active && liveView == null
+    var liveUrl by rememberSaveable(active, location.latitude, location.longitude) { mutableStateOf<String?>(null) }
+    val radarActive = active && liveUrl == null
     val visible = radarActive && lifecycleState.isAtLeast(Lifecycle.State.RESUMED)
     val dark = LocalWeatherAppearance.current.dark
     val styleUrl = "https://tiles.openfreemap.org/styles/" + if (dark) "dark" else "positron"
@@ -716,7 +716,7 @@ internal fun NativeRadarScreen(
                         onLive = {
                             feedback()
                             playing = false
-                            liveView = viewport
+                            liveUrl = liveLightningMap(viewport)
                         },
                         visible = visible, active = visible && availability == LightningAvailability.READY,
                         blocked = availability == LightningAvailability.UNAVAILABLE, style = { renderer.map?.style })
@@ -800,8 +800,8 @@ internal fun NativeRadarScreen(
         )
     }
     // Drop the live page and its connection whenever the app leaves the foreground.
-    if (lifecycleState.isAtLeast(Lifecycle.State.RESUMED)) {
-        liveView?.let { LiveLightningMap(it, onBack = { liveView = null }) }
+    if (active && lifecycleState.isAtLeast(Lifecycle.State.RESUMED)) {
+        liveUrl?.let { LiveLightningMap(it, onBack = { liveUrl = null }) }
     }
     if (showOptions) RadarOptionsSheet(options, onReset = {
         speeds = defaultSpeeds.copyOf()

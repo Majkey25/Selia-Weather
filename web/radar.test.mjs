@@ -22,7 +22,8 @@ async function playback(t, reduced = false) {
     removeAttribute(name) { if (name === "crossorigin") this.crossOrigin = null; }
     replaceChildren(first) { this.firstElementChild = first; }
     append() {}
-    getContext() {
+    getContext(type) {
+      if (type === "webgl2") return { getExtension: () => null };
       return { clearRect() {}, drawImage() {}, putImageData() {},
         getImageData: () => ({ data: new Uint8ClampedArray(4 * 320 * 202) }) };
     }
@@ -368,6 +369,28 @@ test("live map connects only on demand and drops its frame when hidden or offlin
   assert.equal(body.firstElementChild, undefined);
   get("live-close").onclick();
   assert.equal(dialog.open, false);
+});
+
+test("the live view pauses lightning and rain requests until the radar is visible again", async t => {
+  const { get } = await playback(t);
+  const dialog = get("live-map"), rain = [];
+  dialog.showModal = () => { dialog.open = true; };
+  dialog.close = () => { dialog.open = false; dialog.onclose(); };
+  const stop = setupLightning("bounds", String, null, () => {}, signal => rain.push(signal));
+  get("lightning").onclick();
+  assert.equal(rain.length, 1);
+  get("live-open").onclick();
+  assert.equal(rain[0].aborted, true);
+  get("live-reload").onclick();
+  assert.equal(rain.length, 1);
+  get("live-close").onclick();
+  assert.equal(rain.length, 2);
+  assert.equal(rain[1].aborted, false);
+  get("live-open").onclick();
+  stop();
+  assert.equal(dialog.open, false);
+  assert.equal(rain[1].aborted, true);
+  assert.equal(rain.length, 2);
 });
 
 function lightningCatalog(start, cadence = "PT5M") {

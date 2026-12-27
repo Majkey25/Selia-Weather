@@ -371,6 +371,34 @@ test("live map connects only on demand and drops its frame when hidden or offlin
   assert.equal(dialog.open, false);
 });
 
+test("opening Live during the first radar request stops fallback downloads and resumes on Back", async t => {
+  const { get, snapshot } = await playback(t);
+  const dialog = get("live-map"), rain = [];
+  dialog.showModal = () => { dialog.open = true; };
+  dialog.close = () => { dialog.open = false; dialog.onclose(); };
+  globalThis.Image = class extends Image {
+    set src(url) {
+      if (!url.includes("pacz2gmaps3")) return;
+      this.naturalWidth = 680;
+      this.naturalHeight = 460;
+      rain.push(this);
+    }
+  };
+  get("lightning").onclick();
+  get("live-open").onclick();
+  const cancelled = rain[0].onerror === null;
+  rain[0].onerror?.();
+  await flush();
+  const countWhileLive = rain.length;
+  get("live-close").onclick();
+  rain[1].onload();
+  await flush();
+  get("lightning").onclick();
+  assert.equal(cancelled, true);
+  assert.equal(countWhileLive, 1);
+  assert.equal(snapshot()[0], rain[1]);
+});
+
 test("the live view pauses lightning and rain requests until the radar is visible again", async t => {
   const { get } = await playback(t);
   const dialog = get("live-map"), rain = [];

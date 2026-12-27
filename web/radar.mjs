@@ -148,7 +148,7 @@ export function setupRadar(initialPlace) {
  }
  async function reload(){stop();const id=++serial;frameSerial++;abort?.abort();abort=new AbortController();const ctl=abort;times=[];box.replaceChildren();lastSuccess=0;pending=true;range.min=range.max=range.value="0";range.removeAttribute("aria-valuetext");controls(false);$("observed").setAttribute("aria-pressed",mode==="obs");$("predicted").setAttribute("aria-pressed",mode==="model");
  $("radar-info").textContent="";if(!navigator.onLine){status.textContent="Offline. Aktuální mapa srážek není k dispozici.";pending=false;return}legend();status.textContent=mode==="obs"?"Hledám nejnovější ověřený snímek ČHMÚ…":"Načítám časovou osu modelu GDPS…";
- const now=Date.now();try{if(mode==="obs"){for(const t of observedCandidates(now)){if(!current(id))return;try{const im=await picture(observedURL(t),680,460);if(!current(id))return;if(Date.now()-t>20*60000)break;displayObserved(im,t);clearBusy();return}catch{}}throw Error("No observed data")}const timer=setTimeout(()=>ctl.abort(),22000);let xml;try{const response=await fetch(capabilitiesURL,{signal:ctl.signal,credentials:"omit",cache:"no-store",referrerPolicy:"no-referrer"});if(!response.ok)throw Error("WMS");xml=await response.text();if(xml.length>250000)throw Error("Invalid metadata")}finally{clearTimeout(timer)}if(!current(id))return;const m=modelTimeline(xml,now);run=m.run;times=m.times;range.max=String(times.length-1);await show(0);if(current(id))clearBusy();
+ const now=Date.now();try{if(mode==="obs"){for(const t of observedCandidates(now)){if(!current(id))return;try{const im=await picture(observedURL(t),680,460,false,ctl.signal);if(!current(id))return;if(Date.now()-t>20*60000)break;displayObserved(im,t);clearBusy();return}catch{}}throw Error("No observed data")}const timer=setTimeout(()=>ctl.abort(),22000);let xml;try{const response=await fetch(capabilitiesURL,{signal:ctl.signal,credentials:"omit",cache:"no-store",referrerPolicy:"no-referrer"});if(!response.ok)throw Error("WMS");xml=await response.text();if(xml.length>250000)throw Error("Invalid metadata")}finally{clearTimeout(timer)}if(!current(id))return;const m=modelTimeline(xml,now);run=m.run;times=m.times;range.max=String(times.length-1);await show(0);if(current(id))clearBusy();
  }catch{if(!current(id))return;box.replaceChildren();status.textContent=mode==="obs"?"Čerstvý radar není dostupný (limit 20 minut). Absence snímku neznamená sucho.":"Časová osa modelu není dostupná. Nezobrazujeme odhadnuté snímky.";clearBusy()}}
  function displayObserved(image, time) {
    times=Array.from({length:13},(_,i)=>time-(12-i)*step);
@@ -160,6 +160,7 @@ export function setupRadar(initialPlace) {
  // Check for a newer rain frame on the same foreground cadence as lightning.
  // Keep the last measured frame and its own time while a replacement is pending.
  async function refreshRain(signal) {
+   if (pending && abort?.signal.aborted) return reload();
    if (pending || mode!=="obs" || !onScreen || playing) return;
    const id=serial, frame=frameSerial;
    for (const t of observedCandidates(Date.now())) {
@@ -177,7 +178,13 @@ export function setupRadar(initialPlace) {
  const stopLightning = setupLightning(mapBox, timeOf, picture, () => {
    mode = "obs";
    reload();
- }, refreshRain);
+ }, refreshRain, () => {
+   // Live can open while the initial observed frame is still searching older candidates.
+   if (pending) {
+     serial++;
+     abort.abort();
+   }
+ });
  function flip(next){if(mode===next)return;stopLightning();mode=next;reload()}
  $("radar-open").onclick=()=>{onScreen=!onScreen;panel.hidden=!onScreen;$("radar-open").setAttribute("aria-expanded",String(onScreen));$("radar-open").textContent=onScreen?"Skrýt mapu":"Otevřít radar";if(onScreen)reload();else {stopLightning();serial++;frameSerial++;abort?.abort();stop();box.replaceChildren();lastSuccess=0}};
  $("radar-reload").onclick=()=>{canvasAllowed=true;reload()};$("observed").onclick=()=>flip("obs");$("predicted").onclick=()=>flip("model");range.oninput=()=>{stopLightning();stop();show(+range.value)};

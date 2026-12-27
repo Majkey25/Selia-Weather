@@ -123,6 +123,7 @@ footer p { margin:5px 0 }
 #flashes,.lightning-raster{position:absolute;inset:0;width:100%;height:100%;pointer-events:none}
 #lightning-info:not([hidden]){display:flex;align-items:center;gap:8px;justify-content:space-between;font-size:.88rem}
 #live-open{flex:none;white-space:nowrap;color:var(--accent);font-weight:650}
+#live-open small{display:block;font-weight:500}
 #live-map{padding:0;border:0;border-radius:16px;background:var(--panel);color:var(--ink);width:min(100%,1080px);height:90vh;height:90dvh}
 #live-map[open]{display:flex;flex-direction:column}
 #live-map::backdrop{background:rgb(0 15 24 / 60%)}

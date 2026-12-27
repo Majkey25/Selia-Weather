@@ -124,8 +124,11 @@ export function setupLiveMap(onOpen, onClose) {
   return close;
 }
 
-export function setupLightning(box, timeOf, picture, showLatest, refreshRain) {
-  const closeLive = setupLiveMap(pause, () => { if (!request) load(); });
+export function setupLightning(box, timeOf, picture, showLatest, refreshRain, pauseRain) {
+  const closeLive = setupLiveMap(() => {
+    pause();
+    pauseRain?.();
+  }, () => { if (!request) load(); });
   const button = document.getElementById("lightning");
   const canvas = document.getElementById("flashes");
   const panel = document.getElementById("lightning-info");
@@ -181,7 +184,7 @@ export function setupLightning(box, timeOf, picture, showLatest, refreshRain) {
       const label = detected === null ? "Družicový snímek blesků" :
         detected ? "Oblasti s blesky" : "Bez zachycených blesků";
       status.textContent = label +
-        " · " + timeOf(start) + "–" + timeOf(start + step) + " · © EUMETSAT";
+        " · " + timeOf(start) + "–" + timeOf(start + step) + " · ©\u00a0EUMETSAT";
       clearTimeout(expiry);
       expiry = setTimeout(() => clear("Chybí čerstvé měření blesků."), expiryTime(start) - Date.now());
     } catch {

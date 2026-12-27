@@ -9,6 +9,10 @@
     <string name="lightning_outside">Přibližte Evropu nebo Afriku</string>
     <string name="lightning_previous">Předchozí interval</string>
     <string name="lightning_live">Živě</string>
-    <string name="lightning_live_a11y">Otevřít živé blesky na Blitzortung.org v prohlížeči</string>
-    <string name="lightning_note">Fialová plocha ukazuje oblast záblesků zachycenou družicí. Při oddálení se blízké značky mohou sloučit. Symboly označují oblasti, kde družice během uvedených pěti minut zachytila záblesky. Kroužky ukazují předchozích pět minut. Neurčují počet výbojů ani místo úderu do země. Měření má zpoždění a část blesků může uniknout.</string>
+    <string name="lightning_live_a11y">Živě · výboje z Blitzortung.org</string>
+    <string name="live_strikes">Blesky živě</string>
+    <string name="live_reload">Načíst živou mapu znovu</string>
+    <string name="live_browser">Otevřít v prohlížeči</string>
+    <string name="live_failed">Živou mapu se nepodařilo načíst. Zkontrolujte připojení nebo zkuste prohlížeč s podporou WebGL.</string>
+    <string name="lightning_note">Fialová plocha ukazuje oblast záblesků zachycenou družicí. Při oddálení se blízké značky mohou sloučit. Symboly označují oblasti, kde družice během uvedených pěti minut zachytila záblesky. Kroužky ukazují předchozích pět minut. Neurčují počet výbojů ani místo úderu do země. Měření má zpoždění a část blesků může uniknout. Volba Živě otevře mapu Blitzortung.org. Některé výboje se mohou zobrazit pozdě nebo úplně chybět.</string>
 </resources>

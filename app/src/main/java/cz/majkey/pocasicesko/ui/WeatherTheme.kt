@@ -61,7 +61,7 @@ internal fun WeatherSheet(
 ) {
     ModalBottomSheet(onDismissRequest, sheetState = sheetState, properties = properties,
         containerColor = MaterialTheme.colorScheme.surface, contentColor = MaterialTheme.colorScheme.onSurface) {
-        SheetSystemBars()
+        DialogSystemBars()
         WithTextScale { content() }
     }
 }
@@ -83,7 +83,7 @@ internal fun WeatherDialog(
 }
 
 @Composable
-private fun SheetSystemBars() {
+internal fun DialogSystemBars() {
     val view = LocalView.current
     val lightBars = MaterialTheme.colorScheme.onSurface.luminance() <= 0.5f
     SideEffect {

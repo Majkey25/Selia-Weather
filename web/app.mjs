@@ -1,4 +1,4 @@
-import {setupRadar} from "./radar.mjs?v=5";
+import {setupRadar} from "./radar.mjs?v=7";
 import {
   HOME, validPlace, samePlace, canRefreshPlace, modelFor, makeURL, validateData, metric, sky, hourRows,
   providerName, cacheAge, glyph, hoursForDay, formatters, rainWindow, savedCity, readSnapshot

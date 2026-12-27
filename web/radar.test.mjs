@@ -15,6 +15,7 @@ const module = new WebAssembly.Module(binary);
 // Keep the real playback and transition controllers. Supply delayed image events
 // and a controllable worker instead of waiting for a network or a frame timer.
 async function playback(t, reduced = false) {
+  const events = new EventTarget();
   const elements = new Map(), frames = [], motion = Object.assign(new EventTarget(), { matches: reduced });
   let worker;
   class Element {
@@ -22,7 +23,8 @@ async function playback(t, reduced = false) {
     removeAttribute(name) { if (name === "crossorigin") this.crossOrigin = null; }
     replaceChildren(first) { this.firstElementChild = first; }
     append() {}
-    getContext() {
+    getContext(type) {
+      if (type === "webgl2") return { getExtension: () => null };
       return { clearRect() {}, drawImage() {}, putImageData() {},
         getImageData: () => ({ data: new Uint8ClampedArray(4 * 320 * 202) }) };
     }
@@ -40,7 +42,7 @@ async function playback(t, reduced = false) {
   ];
   const globals = {
     document: { getElementById: get, createElement: () => new Element(), addEventListener() {} },
-    navigator: { onLine: true }, addEventListener() {}, setInterval() {}, matchMedia: () => motion,
+    navigator: { onLine: true }, addEventListener: events.addEventListener.bind(events), setInterval() {}, matchMedia: () => motion,
     fetch: async () => ({ ok: true, text: async () => "" }),
     DOMParser: class {
       parseFromString() { return { querySelector: () => null, getElementsByTagNameNS: () => [{ children }] }; }
@@ -78,7 +80,7 @@ async function playback(t, reduced = false) {
   const initial = snapshot();
   assert.equal(initial[0], frames[0]);
   assert.match(initial[1], /^Předpověď/);
-  return { frames, play, slider, reload: get("radar-reload"), snapshot, initial, get, worker: () => worker };
+  return { frames, play, slider, reload: get("radar-reload"), snapshot, initial, get, events, worker: () => worker };
 }
 
 for (const event of ["load", "error"]) {
@@ -329,7 +331,120 @@ test("the classic worker resolves its module under the site subpath and reuses t
   assert.equal(messages[2], null);
 });
 
-import { lightningFresh, lightningStart, setupLightning } from "./lightning.mjs";
+import { lightningFresh, lightningStart, setupLightning, setupLiveMap } from "./lightning.mjs";
+
+test("live map connects only on demand and drops its frame when hidden or offline", async t => {
+  const { get } = await playback(t);
+  const dialog = get("live-map"), body = get("live-content");
+  dialog.showModal = () => { dialog.open = true; };
+  dialog.close = () => { dialog.open = false; dialog.onclose(); };
+  get("live-site").href = "https://map.blitzortung.org/";
+  let hidden, offline, supported = true;
+  document.addEventListener = (name, fn) => { if (name === "visibilitychange") hidden = fn; };
+  globalThis.addEventListener = (name, fn) => { if (name === "offline") offline = fn; };
+  document.createElement = tag => tag === "canvas"
+    ? { getContext: () => supported && { getExtension: () => null } }
+    : { setAttribute(key, value) { this[key] = value; } };
+  setupLiveMap();
+  assert.equal(body.firstElementChild, undefined);
+  get("live-open").onclick();
+  const original = body.firstElementChild;
+  assert.equal(original.src, get("live-site").href);
+  assert.equal(original.referrerPolicy, "no-referrer");
+  assert.equal(original.sandbox, "allow-scripts allow-same-origin");
+  get("live-reload").onclick();
+  assert.notEqual(body.firstElementChild, original);
+  document.hidden = true;
+  hidden();
+  assert.equal(dialog.open, false);
+  assert.equal(body.firstElementChild, undefined);
+  document.hidden = false;
+  hidden();
+  assert.equal(dialog.open, false);
+  get("live-open").onclick();
+  offline();
+  assert.equal(body.firstElementChild, undefined);
+  supported = false;
+  get("live-open").onclick();
+  assert.match(body.textContent, /WebGL/);
+  assert.equal(body.firstElementChild, undefined);
+  get("live-close").onclick();
+  assert.equal(dialog.open, false);
+});
+
+function holdRainRequests(get) {
+  const dialog = get("live-map"), rain = [];
+  dialog.showModal = () => { dialog.open = true; };
+  dialog.close = () => { dialog.open = false; dialog.onclose(); };
+  globalThis.Image = class extends Image {
+    set src(url) {
+      if (!url.includes("pacz2gmaps3")) return;
+      this.naturalWidth = 680;
+      this.naturalHeight = 460;
+      rain.push(this);
+    }
+  };
+  return rain;
+}
+
+test("opening Live during the first radar request stops fallback downloads and resumes on Back", async t => {
+  const { get, snapshot } = await playback(t);
+  const rain = holdRainRequests(get);
+  get("lightning").onclick();
+  get("live-open").onclick();
+  const cancelled = rain[0].onerror === null;
+  rain[0].onerror?.();
+  await flush();
+  const countWhileLive = rain.length;
+  get("live-close").onclick();
+  rain[1].onload();
+  await flush();
+  get("lightning").onclick();
+  assert.equal(cancelled, true);
+  assert.equal(countWhileLive, 1);
+  assert.equal(snapshot()[0], rain[1]);
+});
+
+test("reconnecting with Live open waits for Back before fetching rain", async t => {
+  const { get, events, snapshot } = await playback(t);
+  const rain = holdRainRequests(get);
+  navigator.onLine = false;
+  events.dispatchEvent(new Event("offline"));
+  get("lightning").onclick();
+  get("live-open").onclick();
+  navigator.onLine = true;
+  events.dispatchEvent(new Event("online"));
+  const countWhileLive = rain.length;
+  get("live-close").onclick();
+  rain[0].onload();
+  await flush();
+  get("lightning").onclick();
+  assert.equal(countWhileLive, 0);
+  assert.equal(rain.length, 1);
+  assert.equal(snapshot()[0], rain[0]);
+});
+
+test("the live view pauses lightning and rain requests until the radar is visible again", async t => {
+  const { get } = await playback(t);
+  const dialog = get("live-map"), rain = [];
+  dialog.showModal = () => { dialog.open = true; };
+  dialog.close = () => { dialog.open = false; dialog.onclose(); };
+  const stop = setupLightning("bounds", String, null, () => {}, signal => rain.push(signal));
+  get("lightning").onclick();
+  assert.equal(rain.length, 1);
+  get("live-open").onclick();
+  assert.equal(rain[0].aborted, true);
+  get("live-reload").onclick();
+  assert.equal(rain.length, 1);
+  get("live-close").onclick();
+  assert.equal(rain.length, 2);
+  assert.equal(rain[1].aborted, false);
+  get("live-open").onclick();
+  stop();
+  assert.equal(dialog.open, false);
+  assert.equal(rain[1].aborted, true);
+  assert.equal(rain.length, 2);
+});
 
 function lightningCatalog(start, cadence = "PT5M") {
   const stamp = new Date(start).toISOString();

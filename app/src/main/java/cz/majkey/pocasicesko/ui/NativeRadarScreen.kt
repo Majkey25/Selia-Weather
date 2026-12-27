@@ -99,7 +99,9 @@ internal fun NativeRadarScreen(
     val context = LocalContext.current
     val lifecycle = LocalLifecycleOwner.current.lifecycle
     val lifecycleState by lifecycle.currentStateAsState()
-    val visible = active && lifecycleState.isAtLeast(Lifecycle.State.RESUMED)
+    var liveUrl by rememberSaveable(active, location.latitude, location.longitude) { mutableStateOf<String?>(null) }
+    val radarActive = active && liveUrl == null
+    val visible = radarActive && lifecycleState.isAtLeast(Lifecycle.State.RESUMED)
     val dark = LocalWeatherAppearance.current.dark
     val styleUrl = "https://tiles.openfreemap.org/styles/" + if (dark) "dark" else "positron"
     val zone = remember(timezone) { runCatching { ZoneId.of(timezone ?: "UTC") }.getOrDefault(ZoneId.of("UTC")) }
@@ -229,9 +231,9 @@ internal fun NativeRadarScreen(
         onDispose { renderer.close() }
     }
     LaunchedEffect(renderer) { displayedFrame = null; playing = false }
-    LaunchedEffect(renderer, active, lifecycleState) {
-        renderer.synchronize(lifecycleState, active)
-        if (!active || !lifecycleState.isAtLeast(Lifecycle.State.RESUMED)) playing = false
+    LaunchedEffect(renderer, radarActive, lifecycleState) {
+        renderer.synchronize(lifecycleState, radarActive)
+        if (!visible) playing = false
     }
     LaunchedEffect(renderer, visible) {
         if (!visible || renderer.map != null) return@LaunchedEffect
@@ -711,6 +713,11 @@ internal fun NativeRadarScreen(
                         nextEnd = if (playing && frames.size > 1)
                             frames[nextRadarPlaybackIndex(frames, frameIndex, speed, playbackRange)].validTime else null,
                         onSettled = { settledLightning = it },
+                        onLive = {
+                            feedback()
+                            playing = false
+                            liveUrl = liveLightningMap(viewport)
+                        },
                         visible = visible, active = visible && availability == LightningAvailability.READY,
                         blocked = availability == LightningAvailability.UNAVAILABLE, style = { renderer.map?.style })
                 }
@@ -791,6 +798,10 @@ internal fun NativeRadarScreen(
             skippedFrames = skippedFrames,
             visible = visible,
         )
+    }
+    // Drop the live page and its connection whenever the app leaves the foreground.
+    if (active && lifecycleState.isAtLeast(Lifecycle.State.RESUMED)) {
+        liveUrl?.let { LiveLightningMap(it, onBack = { liveUrl = null }) }
     }
     if (showOptions) RadarOptionsSheet(options, onReset = {
         speeds = defaultSpeeds.copyOf()

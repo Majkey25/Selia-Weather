@@ -14,7 +14,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.foundation.layout.*
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Bolt
-import androidx.compose.material.icons.automirrored.rounded.OpenInNew
+import androidx.compose.material.icons.rounded.Sensors
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
@@ -252,6 +252,7 @@ internal fun LightningReadout(
     archiveEnd: Instant?,
     nextEnd: Instant?,
     onSettled: (Instant?) -> Unit,
+    onLive: () -> Unit,
     playing: Boolean,
     anchor: String?,
     place: CzechLocation,
@@ -439,7 +440,6 @@ internal fun LightningReadout(
             }
         }
     }
-    val openLink = radarLinkOpener()
     val detected = remember(image, bounds, visibleArea) {
         image != null && bounds != null && visibleLightning(image.lit, bounds, visibleArea)
     }
@@ -519,24 +519,28 @@ internal fun LightningReadout(
                         }
                     }
                 }
-                focus?.let { nearest ->
-                    val text = if (nearest.km < 5) stringResource(R.string.radar_area_local, place.name)
-                    else stringResource(R.string.radar_area_distance, place.name, nearest.km,
-                        stringResource(R.string.radar_directions).split(" ")[nearest.sector])
-                    Text(text, style = MaterialTheme.typography.bodySmall, color = colors.onSurfaceVariant)
+                FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    focus?.let { nearest ->
+                        val text = if (nearest.km < 5) stringResource(R.string.radar_area_local, place.name)
+                        else stringResource(R.string.radar_area_distance, place.name, nearest.km,
+                            stringResource(R.string.radar_directions).split(" ")[nearest.sector])
+                        Text(text, style = MaterialTheme.typography.bodySmall, color = colors.onSurfaceVariant)
+                    }
+                    Text("© EUMETSAT", style = MaterialTheme.typography.labelSmall, color = colors.onSurfaceVariant)
                 }
             }
         }
         val openMap = stringResource(R.string.lightning_live_a11y)
-        Column(horizontalAlignment = Alignment.CenterHorizontally) {
-            TextButton(onClick = { openLink(liveLightningMap(viewport)) }, contentPadding = PaddingValues(horizontal = 8.dp),
-                modifier = Modifier.semantics { contentDescription = openMap }) {
-                Text(stringResource(R.string.lightning_live), color = accent, style = MaterialTheme.typography.labelLarge)
-                Spacer(Modifier.width(4.dp))
-                Icon(Icons.AutoMirrored.Rounded.OpenInNew, null, Modifier.size(15.dp), tint = accent)
+        TextButton(onClick = onLive, contentPadding = PaddingValues(horizontal = 8.dp, vertical = 6.dp),
+            modifier = Modifier.testTag("lightning-live").semantics { contentDescription = openMap }) {
+            Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Icon(Icons.Rounded.Sensors, null, Modifier.size(18.dp), tint = accent)
+                    Spacer(Modifier.width(4.dp))
+                    Text(stringResource(R.string.lightning_live), color = accent, style = MaterialTheme.typography.labelLarge)
+                }
+                Text("Blitzortung", color = accent, style = MaterialTheme.typography.labelSmall)
             }
-            Text("© EUMETSAT", Modifier.padding(horizontal = 6.dp),
-                style = MaterialTheme.typography.labelSmall, color = colors.onSurfaceVariant)
         }
     }
 }

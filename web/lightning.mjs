@@ -72,7 +72,63 @@ function paint(canvas, bitmap) {
   return found;
 }
 
-export function setupLightning(box, timeOf, picture, showLatest, refreshRain) {
+// The provider renders the live map. Only mount it after an explicit request.
+export function setupLiveMap(onOpen, onClose) {
+  const button = document.getElementById("live-open");
+  const dialog = document.getElementById("live-map");
+  const body = document.getElementById("live-content");
+  const site = document.getElementById("live-site");
+
+  function load() {
+    body.replaceChildren();
+    if (!navigator.onLine) {
+      body.textContent = "Pro živou mapu potřebujete připojení k internetu.";
+      return;
+    }
+    const gl = document.createElement("canvas").getContext("webgl2");
+    if (!gl) {
+      body.textContent = "Živá mapa vyžaduje WebGL. Zkuste jiný prohlížeč.";
+      return;
+    }
+    gl.getExtension("WEBGL_lose_context")?.loseContext();
+    const frame = document.createElement("iframe");
+    frame.title = "Živé blesky na mapě Blitzortung.org";
+    frame.referrerPolicy = "no-referrer";
+    frame.setAttribute("sandbox", "allow-scripts allow-same-origin");
+    frame.setAttribute("allow", "geolocation 'none'; camera 'none'; microphone 'none'");
+    frame.src = site.href;
+    body.replaceChildren(frame);
+  }
+  button.onclick = () => {
+    if (!dialog.showModal) { site.click(); return; }
+    dialog.showModal();
+    onOpen?.();
+    load();
+  };
+  document.getElementById("live-reload").onclick = load;
+  document.getElementById("live-close").onclick = () => dialog.close();
+  dialog.onclose = () => {
+    if (dialog.open) return;
+    body.replaceChildren();
+    onClose?.();
+  };
+  const close = () => {
+    if (dialog.open) {
+      body.replaceChildren();
+      dialog.close();
+    }
+  };
+  document.addEventListener("visibilitychange", () => { if (document.hidden) close(); });
+  addEventListener("pagehide", close);
+  addEventListener("offline", close);
+  return close;
+}
+
+export function setupLightning(box, timeOf, picture, showLatest, refreshRain, pauseRain) {
+  const closeLive = setupLiveMap(() => {
+    pause();
+    pauseRain?.();
+  }, () => { if (!request) load(); });
   const button = document.getElementById("lightning");
   const canvas = document.getElementById("flashes");
   const panel = document.getElementById("lightning-info");
@@ -89,7 +145,7 @@ export function setupLightning(box, timeOf, picture, showLatest, refreshRain) {
   }
 
   async function load() {
-    if (!enabled || document.hidden) return;
+    if (!enabled || document.hidden || document.getElementById("live-map").open) return;
     if (!navigator.onLine) { clear("Blesky nejsou dostupné offline."); return; }
     const ctl = new AbortController();
     request = ctl;
@@ -128,7 +184,7 @@ export function setupLightning(box, timeOf, picture, showLatest, refreshRain) {
       const label = detected === null ? "Družicový snímek blesků" :
         detected ? "Oblasti s blesky" : "Bez zachycených blesků";
       status.textContent = label +
-        " · " + timeOf(start) + "–" + timeOf(start + step) + " · © EUMETSAT";
+        " · " + timeOf(start) + "–" + timeOf(start + step) + " · ©\u00a0EUMETSAT";
       clearTimeout(expiry);
       expiry = setTimeout(() => clear("Chybí čerstvé měření blesků."), expiryTime(start) - Date.now());
     } catch {
@@ -139,11 +195,16 @@ export function setupLightning(box, timeOf, picture, showLatest, refreshRain) {
     }
   }
 
-  function update(active) {
-    enabled = active;
+  function pause() {
     request?.abort();
     request = null;
     clearTimeout(refresh);
+  }
+
+  function update(active) {
+    enabled = active;
+    if (!active) closeLive();
+    pause();
     clear(active ? "Načítám blesky…" : "");
     panel.hidden = !active;
     button.setAttribute("aria-pressed", String(active));

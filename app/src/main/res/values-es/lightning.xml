@@ -9,6 +9,10 @@
     <string name="lightning_outside">Acerca el mapa a Europa o África</string>
     <string name="lightning_previous">Intervalo anterior</string>
     <string name="lightning_live">En vivo</string>
-    <string name="lightning_live_a11y">Abrir los rayos en vivo en Blitzortung.org en el navegador</string>
-    <string name="lightning_note">La zona violeta indica el área detectada por el satélite. Al alejar el mapa, los símbolos cercanos pueden agruparse. Los símbolos indican las zonas donde el satélite detectó destellos durante los cinco minutos indicados. Los anillos muestran los cinco minutos anteriores. No muestran el número de rayos ni dónde tocaron tierra. Los datos llegan con retraso y pueden omitir descargas.</string>
+    <string name="lightning_live_a11y">Mostrar rayos en vivo de Blitzortung.org</string>
+    <string name="live_strikes">Rayos en vivo</string>
+    <string name="live_reload">Volver a cargar el mapa en vivo</string>
+    <string name="live_browser">Abrir en el navegador</string>
+    <string name="live_failed">No se pudo cargar el mapa en vivo. Comprueba la conexión o prueba un navegador compatible con WebGL.</string>
+    <string name="lightning_note">La zona violeta indica el área detectada por el satélite. Al alejar el mapa, los símbolos cercanos pueden agruparse. Los símbolos indican las zonas donde el satélite detectó destellos durante los cinco minutos indicados. Los anillos muestran los cinco minutos anteriores. No muestran el número de rayos ni dónde tocaron tierra. Los datos llegan con retraso y pueden omitir descargas. En vivo abre el mapa de Blitzortung.org. Algunas descargas pueden aparecer con retraso o faltar.</string>
 </resources>

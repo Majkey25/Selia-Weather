@@ -6,6 +6,25 @@ import org.junit.Test
 import kotlinx.coroutines.*
 
 class LightningTest {
+    @Test fun liveMapUsesOnlyTheApproximateRegionAndStartsSilent() {
+        val url = liveLightningMap(NativeRadarBounds(49.82, 14.19, 50.33, 14.68))
+        assertEquals("https://map.blitzortung.org/index.php", url.substringBefore('?'))
+        assertEquals("7/50/14", url.substringAfter('#'))
+        assertTrue(url.contains("Cookies=0"))
+        assertTrue(url.contains("Advertisment=0"))
+        assertTrue(url.contains("AudioCheckboxChecked=0"))
+        assertTrue(url.contains("LightningCheckboxChecked=1"))
+        assertEquals(url, liveLightningMap(NativeRadarBounds(49.80, 14.12, 50.36, 14.74)))
+    }
+
+    @Test fun liveMapHandlesWorldCopiesAndTheDateLine() {
+        fun region(west: Double) = liveLightningMap(NativeRadarBounds(-5.0, west, 5.0, west + 10)).substringAfter('#')
+        assertEquals("5/0/-179", region(176.0))
+        assertEquals(region(176.0), region(-184.0))
+        assertEquals(region(176.0), region(536.0))
+        assertEquals("3/0/0", liveLightningMap(NativeRadarBounds(-85.0, -180.0, 85.0, 180.0)).substringAfter('#'))
+    }
+
     private val now = Instant.parse("2026-12-26T18:15:00Z")
     private val start = now.minusSeconds(600)
     private val xml = """

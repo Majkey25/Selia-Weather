@@ -109,10 +109,21 @@ internal fun lightningBounds(view: NativeRadarBounds, previous: NativeRadarBound
     } ?: box
 }
 
-// The external map opens only on request, near the viewed region, without a precise location.
+// Only open the provider's hosted map on request. Never send precise coordinates.
 internal fun liveLightningMap(view: NativeRadarBounds): String {
-    val lat = Math.round((view.north + view.south) / 2)
-    val lon = Math.round((view.east + view.west) / 2)
-    val zoom = if (view.east - view.west < 12.0) 6 else 3
-    return "https://map.blitzortung.org/?Cookies=0#$zoom/$lat/${if (lon > 180) lon - 360 else lon}"
+    val lat = Math.round((view.north + view.south) / 2).coerceIn(-85L, 85L)
+    val lon = Math.round((view.east + view.west) / 2 % 360)
+    val normalized = Math.floorMod(lon + 180, 360L) - 180
+    val span = maxOf(view.east - view.west, view.north - view.south)
+    val zoom = when {
+        span <= 3 -> 7
+        span <= 9 -> 6
+        span <= 18 -> 5
+        span <= 36 -> 4
+        else -> 3
+    }
+    // "Advertisment" is the spelling used by the provider's documented embed settings.
+    return "https://map.blitzortung.org/index.php?interactive=1&Cookies=0&Advertisment=0" +
+        "&LightningCheckboxChecked=1&CirclesCheckboxChecked=1&LinksCheckboxChecked=0" +
+        "&AudioCheckboxChecked=0#$zoom/$lat/$normalized"
 }

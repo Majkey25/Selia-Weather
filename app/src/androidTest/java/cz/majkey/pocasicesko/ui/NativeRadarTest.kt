@@ -110,7 +110,7 @@ class NativeRadarTest {
             <WMS_Capabilities xmlns="http://www.opengis.net/wms" version="1.3.0">
               <Capability><Layer>
                 <Name>li_afa</Name>
-                <Dimension name="time" units="ISO8601" default="$start">$start/$start/PT5M</Dimension>
+                <Dimension name="time" units="ISO8601" default="$start">${start.minusSeconds(10800)}/$start/PT5M</Dimension>
               </Layer></Capability>
             </WMS_Capabilities>
         """.trimIndent()
@@ -153,7 +153,9 @@ class NativeRadarTest {
         } }
         compose.setContent {
             WeatherTheme(config = AppearanceConfig()) {
-                NativeRadarScreen(CzechLocation("Prague", "", 50.0755, 14.4378, "CZ"), timezone = "Europe/Prague", provider = provider)
+                CompositionLocalProvider(LocalDensity provides Density(LocalDensity.current.density, 1.3f)) {
+                    NativeRadarScreen(CzechLocation("Prague", "", 50.0755, 14.4378, "CZ"), timezone = "Europe/Prague", provider = provider)
+                }
             }
         }
         val context = compose.activity
@@ -184,6 +186,13 @@ class NativeRadarTest {
             }
         }
         checkLayerOrder()
+        fun cameraTarget() = compose.runOnIdle { map.join().cameraPosition.target }
+        SystemClock.sleep(350)
+        val stable = cameraTarget()
+        repeat(4) {
+            SystemClock.sleep(150)
+            assertEquals(stable, cameraTarget())
+        }
         compose.onNodeWithTag("radar-timeline").performSemanticsAction(SemanticsActions.SetProgress) { it(0f) }
         compose.waitUntil(20_000) {
             hasLabel(context.getString(R.string.radar_archive)) && hasLabel(context.getString(R.string.lightning_areas))

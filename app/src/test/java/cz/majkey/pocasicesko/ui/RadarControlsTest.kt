@@ -29,6 +29,17 @@ class RadarControlsTest {
             HapticFeedbackConstants.CONTEXT_CLICK), effects)
     }
 
+    @Test fun recenterFitsTheEntireRingOnACompactDisplay() {
+        val home = 7.5
+        assertEquals(home, radarRingZoom(50.08, 0, 360.0, home), 0.0)
+        assertEquals(home, radarRingZoom(50.08, 25, 360.0, home), 0.0)
+        for (span in listOf(160.0, 360.0, 640.0)) {
+            val zoom = radarRingZoom(50.08, 100, span, home)
+            val radius = 100 * 512 * 2.0.pow(zoom) / (40075.0 * cos(Math.toRadians(50.08)))
+            assertTrue(radius < span / 2)
+        }
+    }
+
     @Test fun ringStaysAtTheChosenDistanceAcrossLatitudesAndTheDateLine() {
         assertTrue(distanceRing(50.0, 14.0, 0).isEmpty())
         for ((lat, lon) in listOf(50.08 to 14.42, -43.0 to 179.99, 78.1 to -10.0)) {

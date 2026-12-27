@@ -13,6 +13,15 @@ private const val RING = "radar-distance"
 private const val CAPTION = "radar-distance-label"
 private const val CASING = "radar-distance-casing"
 
+// A MapLibre world at zoom zero spans 512 dp. Reserve space around the line for its label.
+internal fun radarRingZoom(latitude: Double, km: Int, spanDp: Double, homeZoom: Double): Double {
+    if (km <= 0 || spanDp <= 0) return homeZoom
+    val scale = cos(Math.toRadians(abs(latitude) + Math.toDegrees(km / 6371.0)))
+    if (scale <= 0.0) return homeZoom
+    val fit = log2((spanDp * 0.42) * 40075.0 * scale / (512.0 * km))
+    return minOf(homeZoom, fit.coerceAtLeast(0.0))
+}
+
 // Compute on the sphere and keep longitudes continuous across the date line.
 // A circle enclosing a pole cannot be drawn as a closed path on a Mercator map.
 internal fun distanceRing(lat: Double, lon: Double, km: Int): List<Point> {

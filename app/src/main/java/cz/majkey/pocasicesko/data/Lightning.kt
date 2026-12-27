@@ -6,6 +6,9 @@ import java.util.Locale
 import kotlin.math.ceil
 import kotlin.math.cos
 import kotlin.math.floor
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Deferred
+import kotlinx.coroutines.async
 
 private const val SERVICE = "https://view.eumetsat.int/geoserver/mtg_fd/ows?service=WMS&version=1.3.0"
 internal const val LIGHTNING_INDEX = "$SERVICE&request=GetCapabilities"
@@ -37,7 +40,38 @@ internal fun archivedLightning(end: Instant, now: Instant): LightningWindow? =
     if (end > now || end.nano != 0 || end.epochSecond % 300L != 0L) null
     else LightningWindow(end.minusSeconds(300))
 
-internal fun lightningWindow(xml: String): LightningWindow {
+internal data class LightningCatalogue(val first: Instant, val latest: LightningWindow) {
+    operator fun contains(window: LightningWindow) = window.start in first..latest.start
+}
+
+// Calls are confined to the UI thread. The screen owns the request, so advancing or
+// scrubbing a frame cannot repeatedly cancel a slow capabilities response.
+internal class LightningSchedule(
+    private val scope: CoroutineScope,
+    private val clock: () -> Long,
+    private val fetch: suspend () -> LightningCatalogue,
+) {
+    private var request: Deferred<Result<LightningCatalogue>>? = null
+    private var refreshAt = 0L
+
+    suspend fun get(): LightningCatalogue {
+        val existing = request
+        val result = if (existing != null && (!existing.isCompleted || clock() < refreshAt)) existing
+        else scope.async {
+            runCatching { fetch() }.also {
+                refreshAt = clock() + if (it.isSuccess) 120_000L else 15_000L
+            }
+        }.also { request = it }
+        return result.await().getOrThrow()
+    }
+
+    fun stop() {
+        request?.cancel()
+        request = null
+    }
+}
+
+internal fun lightningCatalogue(xml: String): LightningCatalogue {
     val layers = radarCapabilities(xml).getElementsByTagNameNS("*", "Layer")
     val layer = (0 until layers.length).map { layers.item(it) as org.w3c.dom.Element }.single {
         it.radarChildren("Name").singleOrNull()?.textContent?.trim() == "li_afa"
@@ -47,7 +81,9 @@ internal fun lightningWindow(xml: String): LightningWindow {
     require(time.getAttribute("units") == "ISO8601" && start.nano == 0 && start.epochSecond % 300L == 0L)
     val period = time.textContent.trim().split('/')
     require(period.size == 3 && period.last() == "PT5M" && Instant.parse(period[1]) == start)
-    return LightningWindow(start)
+    val first = Instant.parse(period.first())
+    require(first <= start && first.nano == 0 && first.epochSecond % 300L == 0L)
+    return LightningCatalogue(first, LightningWindow(start))
 }
 
 // Use coarse, reusable map rectangles. Never send the selected place or exact camera centre.

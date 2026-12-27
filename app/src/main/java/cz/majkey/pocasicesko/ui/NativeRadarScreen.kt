@@ -105,6 +105,7 @@ internal fun NativeRadarScreen(
     var options by remember(prefs) { mutableStateOf(RadarOptions.read(prefs)) }
     var collapsed by rememberSaveable { mutableStateOf(false) }
     var showOptions by rememberSaveable { mutableStateOf(false) }
+    var applyStartOnReturn by rememberSaveable { mutableStateOf(false) }
     val view = LocalView.current
     val touch = remember(view) { RadarTouch(view) }
     fun feedback() = touch.click(options.haptics)
@@ -196,6 +197,25 @@ internal fun NativeRadarScreen(
         snapshot = null
         loading = true
         if (ready) failed = false
+    }
+
+    // The pager retains Maps when Weather is visible. Apply a new opening choice once,
+    // leaving a user's manual time and layer selection alone on other tab switches.
+    LaunchedEffect(active) {
+        if (active && applyStartOnReturn) {
+            applyStartOnReturn = false
+            playing = false
+            selectedTime = null
+            lightning = options.start == RadarStart.LIGHTNING
+            val start = if (options.start == RadarStart.FORECAST) NativeRadarMode.FORECAST else NativeRadarMode.OBSERVED
+            if (start != mode) {
+                renderer.clearFrame()
+                displayedFrame = null
+                displayedBounds = null
+                mode = start
+                loadNewRadarSource()
+            }
+        }
     }
 
     DisposableEffect(renderer) {
@@ -312,11 +332,26 @@ internal fun NativeRadarScreen(
             displayedBounds = null
         } else if (ready) renderer.setDisplayedFrameVisible(displayedCoversView)
     }
-    LaunchedEffect(visible, ready, renderer, controlsHeight, topPadding, bottomPadding) {
+    var fitRing by remember(renderer, location.latitude, location.longitude, options.ringKm) {
+        mutableStateOf(options.ringKm > 0)
+    }
+    fun homePosition(map: MapLibreMap): CameraPosition {
+        val spanPx = minOf(renderer.view.width, renderer.view.height - topPadding - bottomPadding)
+        val spanDp = spanPx / renderer.view.resources.displayMetrics.density.toDouble()
+        val zoom = radarRingZoom(location.latitude, options.ringKm, spanDp, maxOf(7.0, location.radarHomeZoom()))
+        return CameraPosition.Builder(map.cameraPosition)
+            .target(LatLng(location.latitude, location.longitude)).zoom(zoom).build()
+    }
+    LaunchedEffect(visible, ready, renderer, controlsHeight, topPadding, bottomPadding,
+        location.latitude, location.longitude, options.ringKm) {
         val map = renderer.map ?: return@LaunchedEffect
         if (!visible || !ready || controlsHeight == 0 || renderer.view.height == 0) return@LaunchedEffect
         val safeBottom = bottomPadding.coerceAtMost((renderer.view.height - topPadding) * 2 / 3).coerceAtLeast(0)
         map.moveCamera(CameraUpdateFactory.paddingTo(0.0, topPadding.toDouble(), 0.0, safeBottom.toDouble()))
+        if (fitRing && renderer.view.width > 0) {
+            map.moveCamera(CameraUpdateFactory.newCameraPosition(homePosition(map)))
+            fitRing = false
+        }
     }
     val fallback = if (mode == NativeRadarMode.FORECAST && !showClouds && forecastSource != NativeRadarSource.CHMI_NOWCAST) {
         NativeRadarData.sourceFor(viewport)
@@ -581,9 +616,7 @@ internal fun NativeRadarScreen(
             OutlinedIconButton(onClick = {
                 feedback()
                 renderer.map?.let { map ->
-                    val cameraPosition = CameraPosition.Builder(map.cameraPosition)
-                        .target(LatLng(location.latitude, location.longitude)).zoom(maxOf(7.0, location.radarHomeZoom())).build()
-                    val target = CameraUpdateFactory.newCameraPosition(cameraPosition)
+                    val target = CameraUpdateFactory.newCameraPosition(homePosition(map))
                     if (ValueAnimator.areAnimatorsEnabled()) map.animateCamera(target) else map.moveCamera(target)
                 }
             }, modifier = Modifier.size(48.dp).semantics {
@@ -634,6 +667,9 @@ internal fun NativeRadarScreen(
             lightning = if (!lightning) null else ({
                 key(renderer) {
                     val archive = playing || selectedTime != null
+                    var needsLatest by remember { mutableStateOf(true) }
+                    val matches = visibleFrame == null || visibleFrame == selected && displayedCoversView
+                    SideEffect { needsLatest = archive || (needsLatest && !matches) }
                     val availability = if (archive) {
                         when {
                             failed -> LightningAvailability.UNAVAILABLE
@@ -642,9 +678,9 @@ internal fun NativeRadarScreen(
                             else -> LightningAvailability.WAITING
                         }
                     } else {
-                        // Returning from the archive may leave the old rain frame on screen during a slow load.
-                        val matches = visibleFrame == null || visibleFrame == selected && displayedCoversView
-                        lightningAvailability(ready && viewportMeasured && matches, mode, playing, visibleFrame, selectedTime, failed)
+                        // Ordinary rain refreshes must not discard a valid, independently timed observation.
+                        lightningAvailability(ready && viewportMeasured && (!needsLatest || matches),
+                            mode, playing, visibleFrame, selectedTime, failed)
                     }
                     LightningReadout(provider, viewport, uncoveredViewport ?: viewport, zone,
                         history = options.history, anchor = renderer.anchorLayer, place = location,
@@ -732,12 +768,14 @@ internal fun NativeRadarScreen(
     if (showOptions) RadarOptionsSheet(options, onReset = {
         speeds = defaultSpeeds.copyOf()
         prefs.edit().clear().apply()
+        if (options.start != RadarStart.FORECAST) applyStartOnReturn = true
         options = RadarOptions()
         feedback()
     }, onChange = { next ->
         if (next != options) {
             if (next.opacity != options.opacity) touch.seek(next.haptics, next.opacity == 20 || next.opacity == 100)
             else touch.click(next.haptics)
+            if (next.start != options.start) applyStartOnReturn = true
             options = next
             next.save(prefs)
         }

@@ -20,6 +20,9 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import android.widget.Toast
+import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.platform.LocalConfiguration
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.platform.testTag
@@ -220,9 +223,16 @@ internal fun LightningReadout(
             override fun sizeOf(key: LightningWindow, value: ByteArray) = value.size
         }
     }
-    var published by remember(provider) { mutableStateOf<LightningWindow?>(null) }
-    var checkedAt by remember(provider) { mutableLongStateOf(0L) }
     val replay = rememberCoroutineScope()
+    val schedule = remember(provider) {
+        LightningSchedule(replay, android.os.SystemClock::elapsedRealtime) {
+            withContext(Dispatchers.Default) {
+                lightningCatalogue(provider.fetchBytes(LIGHTNING_INDEX, MAX_RADAR_METADATA_BYTES).decodeToString())
+            }
+        }
+    }
+    DisposableEffect(schedule, active, bounds != null) { onDispose { schedule.stop() } }
+    var available by remember(provider) { mutableStateOf<LightningCatalogue?>(null) }
     val pending = remember(provider, bounds) { mutableMapOf<LightningWindow, Deferred<Result<LightningImage>>>() }
     DisposableEffect(pending, active, playing) {
         onDispose {
@@ -245,14 +255,6 @@ internal fun LightningReadout(
             val bytes = cache.get(window) ?: provider.fetchBytes(window.url(bounds), 1_000_000)
             lightningImage(bytes, window, bounds).also { cache.put(window, bytes) }
         }
-        suspend fun latest(): LightningWindow {
-            val result = withContext(Dispatchers.Default) {
-                lightningWindow(provider.fetchBytes(LIGHTNING_INDEX, MAX_RADAR_METADATA_BYTES).decodeToString())
-            }
-            published = result
-            checkedAt = android.os.SystemClock.elapsedRealtime()
-            return result
-        }
         if (archiveEnd != null) {
             // A transparent image for a window not yet published is not evidence of a clear sky.
             val window = archivedLightning(archiveEnd, Instant.now())
@@ -261,34 +263,44 @@ internal fun LightningReadout(
                 return@LaunchedEffect
             }
             if (!playing && cache.get(window) == null) delay(240)
-            try {
-                val last = published?.takeIf { android.os.SystemClock.elapsedRealtime() - checkedAt < 120_000L }
-                    ?: latest()
-                val staged = pending[window]
-                pending.keys.filter { it != window }.forEach { pending.remove(it)?.cancel() }
-                val upcoming = nextEnd?.let { archivedLightning(it, Instant.now()) }
-                if (upcoming != null && upcoming.end <= last.end && upcoming != window) {
-                    pending[upcoming] = replay.async {
-                        runCatching { load(upcoming).also { ahead = it } }
+            while (isActive) {
+                try {
+                    val catalogue = schedule.get()
+                    val staged = pending[window]
+                    pending.keys.filter { it != window }.forEach { pending.remove(it)?.cancel() }
+                    val upcoming = nextEnd?.let { archivedLightning(it, Instant.now()) }
+                    if (upcoming != null && upcoming in catalogue && upcoming != window) {
+                        pending[upcoming] = replay.async {
+                            runCatching { load(upcoming).also { ahead = it } }
+                        }
                     }
-                }
-                if (window.end > last.end) {
-                    problem = R.string.radar_archive_missing
-                } else {
+                    if (window !in catalogue) {
+                        frame = null
+                        problem = R.string.radar_archive_missing
+                        if (playing || window.start < catalogue.first) return@LaunchedEffect
+                        delay(120_000L)
+                        continue
+                    }
                     if (frame == null) frame = staged?.await()?.getOrThrow() ?: load(window)
                     pending.remove(window)
                     problem = 0
+                    return@LaunchedEffect
+                } catch (error: Exception) {
+                    if (error is CancellationException) throw error
+                    pending.remove(window)?.cancel()
+                    problem = R.string.lightning_failed
+                    if (playing) return@LaunchedEffect
+                    delay(30_000L)
                 }
-            } catch (error: Exception) {
-                if (error is CancellationException) throw error
-                problem = R.string.radar_archive_missing
             }
             return@LaunchedEffect
         }
         delay(300)
         while (isActive) {
             try {
-                val candidate = latest()
+                val catalogue = schedule.get()
+                available = catalogue
+                val candidate = catalogue.latest
                 val now = Instant.now()
                 val window = frame?.window?.takeIf { it.keepOver(candidate, now) } ?: candidate
                 if (!window.fresh(now)) {
@@ -320,7 +332,7 @@ internal fun LightningReadout(
     LaunchedEffect(image, history) {
         if (!history || image == null || bounds == null || archiveEnd != null) return@LaunchedEffect
         val previous = LightningWindow(image.window.start.minusSeconds(300))
-        if (prior?.window == previous) return@LaunchedEffect
+        if (prior?.window == previous || available?.contains(previous) != true) return@LaunchedEffect
         try {
             prior = withContext(Dispatchers.Default) {
                 val bytes = cache.get(previous) ?: provider.fetchBytes(previous.url(bounds), 1_000_000)
@@ -391,10 +403,19 @@ internal fun LightningReadout(
     }
     val colors = MaterialTheme.colorScheme
     val accent = lightningAccent()
+    // A wrapping interval can change the camera padding and thus which areas are visible.
+    // Keep the tallest measured status until the available width or font size changes.
+    val density = LocalDensity.current
+    var reserve by remember(LocalConfiguration.current.screenWidthDp, density.fontScale, place.name) {
+        mutableStateOf(60.dp)
+    }
     Row(Modifier.fillMaxWidth().padding(vertical = 3.dp).testTag("lightning-status")
         .background(accent.copy(alpha = 0.085f), RoundedCornerShape(16.dp))
         .padding(start = 10.dp, top = 6.dp, bottom = 6.dp), verticalAlignment = Alignment.CenterVertically) {
-        Column(Modifier.weight(1f).heightIn(min = 60.dp), verticalArrangement = Arrangement.spacedBy(2.dp, Alignment.CenterVertically)) {
+        Column(Modifier.weight(1f).heightIn(min = reserve).onSizeChanged {
+            val height = with(density) { it.height.toDp() }
+            if (height > reserve) reserve = height
+        }, verticalArrangement = Arrangement.spacedBy(2.dp, Alignment.CenterVertically)) {
             val stamp = when {
                 archiveEnd != null -> stringResource(R.string.radar_archive)
                 image != null -> stringResource(R.string.radar_ago, age)

@@ -67,6 +67,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -432,7 +433,7 @@ private fun RadarTimeline(
                 val clock = remember(zone, locale, days) {
                     DateTimeFormatter.ofPattern(if (days) "EEE d · HH:mm" else "HH:mm", locale).withZone(zone)
                 }
-                var width by remember { mutableStateOf(0) }
+                var width by remember { mutableIntStateOf(0) }
                 val edge = with(LocalDensity.current) { 10.dp.roundToPx() }
                 val max = constraints.maxWidth
                 Text(clock.format(frames[frameIndex].validTime),

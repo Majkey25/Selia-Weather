@@ -51,9 +51,15 @@ import androidx.compose.material3.LocalContentColor
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Slider
 import androidx.compose.foundation.interaction.collectIsDraggedAsState
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.offset
 import androidx.compose.material.icons.rounded.SkipNext
+import androidx.compose.material.icons.rounded.KeyboardArrowDown
+import androidx.compose.material.icons.rounded.KeyboardArrowUp
+import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.unit.IntOffset
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -168,6 +174,8 @@ internal fun RadarPlaybackPanel(
     scale: RadarScale? = null,
     lightning: (@Composable () -> Unit)? = null,
     onLatest: (() -> Unit)? = null,
+    collapsed: Boolean = false,
+    onCollapse: (() -> Unit)? = null,
 ) {
     val colors = MaterialTheme.colorScheme
     val locale = LocalConfiguration.current.locales[0]
@@ -185,6 +193,7 @@ internal fun RadarPlaybackPanel(
         } else null
     }
     // The caller's loading flag drops between its load phases; the selection the map has not drawn yet does not.
+    val keyLabel = stringResource(R.string.native_radar_key)
     val pending = frames.getOrNull(frameIndex)?.let { it.validTime != shownTime } == true
     // A hidden page must not keep an animation running.
     val waiting = visible && !failed && (loading || !ready || pending)
@@ -203,7 +212,9 @@ internal fun RadarPlaybackPanel(
                     RadarSpinner(rememberSteady(waiting, if (shownTime == null) 0L else RADAR_SPINNER_DELAY_MILLIS,
                         RADAR_SPINNER_LINGER_MILLIS))
                 }
-                Column(Modifier.weight(1f)) {
+                Box(Modifier.weight(1f)) {
+                Column(Modifier.fillMaxWidth().heightIn(min = 48.dp),
+                    verticalArrangement = Arrangement.Center) {
                     RadarReadout(shownTime?.let { timeFormat.format(it) } ?: stringResource(when {
                         waiting -> R.string.native_radar_loading
                         failed && frames.isEmpty() -> R.string.radar_unavailable
@@ -218,6 +229,9 @@ internal fun RadarPlaybackPanel(
                             style = MaterialTheme.typography.bodySmall, color = colors.onSurfaceVariant)
                     }
                 }
+                Box(Modifier.matchParentSize().clickable(role = Role.Button, onClick = onShowKey)
+                    .semantics { contentDescription = keyLabel })
+                }
                 if (forecast) {
                     val spoken = AnnotatedString(stringResource(R.string.native_radar_smoothed_a11y))
                     // Playback alternates source frames and estimates every step; the marker must not blink with it.
@@ -227,10 +241,16 @@ internal fun RadarPlaybackPanel(
                         color = colors.onSurfaceVariant.copy(alpha = markAlpha),
                         modifier = Modifier.clearAndSetSemantics { if (marked) text = spoken })
                 }
-                IconButton(onClick = onShowKey) { Icon(Icons.Rounded.Info, stringResource(R.string.native_radar_key)) }
+                if (onCollapse != null) {
+                    IconButton(onClick = onCollapse, modifier = Modifier.testTag("radar-collapse")) {
+                        Icon(if (collapsed) Icons.Rounded.KeyboardArrowUp else Icons.Rounded.KeyboardArrowDown,
+                            stringResource(if (collapsed) R.string.radar_show_controls else R.string.radar_hide_controls))
+                    }
+                }
             }
             lightning?.invoke()
             if (scale != null) RadarScaleBar(scale, Modifier.padding(top = 4.dp, bottom = 2.dp))
+            if (collapsed) return@Column
             if (frames.size > 1) {
                 RadarTimeline(frames, frameIndex.coerceIn(0, frames.lastIndex), zone, timeFormat, availableHours, onSeek)
             } else if (frames.isEmpty() && (waiting || failed)) RadarTimelinePlaceholder()
@@ -252,10 +272,10 @@ internal fun RadarPlaybackPanel(
                         }, it.hours)
                     }
                 }
-                if (onLatest != null) {
-                    IconButton(onClick = onLatest, modifier = Modifier.testTag("radar-latest")) {
-                        Icon(Icons.Rounded.SkipNext, stringResource(R.string.radar_back_latest),
-                            tint = colors.primary)
+                if (!forecast) {
+                    IconButton(onClick = { onLatest?.invoke() }, enabled = onLatest != null,
+                        modifier = Modifier.testTag("radar-latest")) {
+                        Icon(Icons.Rounded.SkipNext, stringResource(R.string.radar_back_latest))
                     }
                 }
                 RadarMenu(stringResource(R.string.native_radar_speed), radarSpeedLabel(speed), Icons.Rounded.Speed,
@@ -306,9 +326,13 @@ private fun RadarReadout(text: String, frames: List<NativeRadarFrame>, zone: Zon
             localTime.toLocalDate() to localTime.offset
         }.map { timeFormat.format(it.validTime) }
     }
-    Box {
-        samples.forEach { Text(it, Modifier.alpha(0f).clearAndSetSemantics {}, style = style) }
-        Text(text, Modifier.testTag("radar-frame-time"), style = style)
+    Row(verticalAlignment = Alignment.CenterVertically) {
+        Box(Modifier.weight(1f, fill = false)) {
+            samples.forEach { Text(it, Modifier.alpha(0f).clearAndSetSemantics {}, style = style) }
+            Text(text, Modifier.testTag("radar-frame-time"), style = style)
+        }
+        Icon(Icons.Rounded.Info, null,
+            Modifier.padding(start = 5.dp).size(16.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant)
     }
 }
 
@@ -407,13 +431,19 @@ private fun RadarTimeline(
                 },
             )
             if (dragging) {
-                val width = 72.dp
-                val offset = ((maxWidth - 20.dp) * (frameIndex.toFloat() / last) + 10.dp - width / 2)
-                    .coerceIn(0.dp, (maxWidth - width).coerceAtLeast(0.dp))
-                val clock = remember(zone, locale) { DateTimeFormatter.ofPattern("HH:mm", locale).withZone(zone) }
+                val days = frames.first().validTime.atZone(zone).toLocalDate() != frames.last().validTime.atZone(zone).toLocalDate()
+                val clock = remember(zone, locale, days) {
+                    DateTimeFormatter.ofPattern(if (days) "EEE d · HH:mm" else "HH:mm", locale).withZone(zone)
+                }
+                var width by remember { mutableStateOf(0) }
+                val edge = with(LocalDensity.current) { 10.dp.roundToPx() }
+                val max = constraints.maxWidth
                 Text(clock.format(frames[frameIndex].validTime),
-                    modifier = Modifier.offset(offset, (-17).dp).width(width).clearAndSetSemantics {}
-                        .background(colors.inverseSurface, CircleShape).padding(vertical = 3.dp),
+                    modifier = Modifier.offset {
+                        val x = edge + (max - 2 * edge) * frameIndex.toFloat() / last
+                        IntOffset((x - width / 2).roundToInt().coerceIn(0, (max - width).coerceAtLeast(0)), -20.dp.roundToPx())
+                    }.onSizeChanged { width = it.width }.clearAndSetSemantics {}
+                        .background(colors.inverseSurface, CircleShape).padding(horizontal = 10.dp, vertical = 3.dp),
                     textAlign = TextAlign.Center, color = colors.inverseOnSurface, style = MaterialTheme.typography.labelLarge)
             }
         }
@@ -468,9 +498,9 @@ private fun <T> RadarChoiceRow(
     }.selectableGroup()) {
         options.forEach { option ->
             val chosen = option == selected
-            val container by animateColorAsState(if (chosen) colors.surface else colors.surface.copy(alpha = 0f),
+            val container by animateColorAsState(if (chosen) colors.primary else colors.primary.copy(alpha = 0f),
                 label = "radar-choice-container")
-            val contentColor by animateColorAsState(if (chosen) colors.primary else colors.onSurfaceVariant,
+            val contentColor by animateColorAsState(if (chosen) colors.onPrimary else colors.onSurfaceVariant,
                 label = "radar-choice-content")
             Box(Modifier.weight(1f).fillMaxHeight().heightIn(min = RadarControlHeight)
                 .clip(CircleShape)

@@ -32,6 +32,11 @@ internal data class LightningWindow(val start: Instant) {
     }
 }
 
+// An archive overlay must end exactly at the measured frame, never at the next available time.
+internal fun archivedLightning(end: Instant, now: Instant): LightningWindow? =
+    if (end > now || end.nano != 0 || end.epochSecond % 300L != 0L) null
+    else LightningWindow(end.minusSeconds(300))
+
 internal fun lightningWindow(xml: String): LightningWindow {
     val layers = radarCapabilities(xml).getElementsByTagNameNS("*", "Layer")
     val layer = (0 until layers.length).map { layers.item(it) as org.w3c.dom.Element }.single {

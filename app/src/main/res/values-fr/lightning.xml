@@ -10,5 +10,5 @@
     <string name="lightning_previous">Intervalle précédent</string>
     <string name="lightning_live">En direct</string>
     <string name="lightning_live_a11y">Ouvrir les éclairs en direct sur Blitzortung.org dans le navigateur</string>
-    <string name="lightning_note">Les symboles indiquent les zones où le satellite a détecté des éclairs pendant les cinq minutes indiquées. Les cercles indiquent les cinq minutes précédentes. Ils ne donnent ni le nombre ni les points d’impact au sol. Les données sont différées et certains éclairs peuvent échapper au satellite. La couche se met à jour sur la dernière image radar. En direct ouvre la carte indépendante de Blitzortung.org.</string>
+    <string name="lightning_note">Les symboles indiquent les zones où le satellite a détecté des éclairs pendant les cinq minutes indiquées. Les cercles indiquent les cinq minutes précédentes. Ils ne donnent ni le nombre ni les points d’impact au sol. Les données sont différées et certains éclairs peuvent échapper au satellite.</string>
 </resources>

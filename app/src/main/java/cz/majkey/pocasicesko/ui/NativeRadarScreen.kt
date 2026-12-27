@@ -100,6 +100,7 @@ internal fun NativeRadarScreen(
     val zone = remember(timezone) { runCatching { ZoneId.of(timezone ?: "UTC") }.getOrDefault(ZoneId.of("UTC")) }
     val prefs = remember(context) { context.getSharedPreferences("radar_options", Context.MODE_PRIVATE) }
     var options by remember(prefs) { mutableStateOf(RadarOptions.read(prefs)) }
+    var collapsed by rememberSaveable { mutableStateOf(false) }
     var showOptions by rememberSaveable { mutableStateOf(false) }
     val view = LocalView.current
     val touch = remember(view) { RadarTouch(view) }
@@ -112,7 +113,11 @@ internal fun NativeRadarScreen(
     var showClouds by rememberSaveable { mutableStateOf(false) }
     val defaultSpeeds = remember { (RadarForecastRange.entries.dropLast(1).map { it.defaultSpeed } +
         10 + RadarForecastRange.NOWCAST.defaultSpeed).toIntArray() }
-    var speeds by rememberSaveable { mutableStateOf(defaultSpeeds.copyOf()) }
+    var speeds by rememberSaveable {
+        mutableStateOf(IntArray(defaultSpeeds.size) { index ->
+            prefs.getInt("speed_$index", defaultSpeeds[index]).takeIf { it in 5..720 } ?: defaultSpeeds[index]
+        })
+    }
     // The key keeps a saved view with its own place.
     var camera by key(location.latitude, location.longitude) {
         rememberSaveable {
@@ -398,7 +403,7 @@ internal fun NativeRadarScreen(
             buffer.await(frameIndex)
             renderer.load(selected, renderBounds)
             coroutineContext.ensureActive()
-            renderer.display(selected, renderBounds, 180L)
+            renderer.display(selected, renderBounds, if (options.smooth && !lightning) 180L else 0L)
             displayedFrame = selected
             displayedBounds = renderBounds
             failed = false
@@ -491,7 +496,7 @@ internal fun NativeRadarScreen(
                             }
                         }
                     }
-                    if (skipped || !options.smooth) {
+                    if (skipped || !options.smooth || lightning) {
                         delay(duration - (SystemClock.uptimeMillis() - start))
                         renderer.display(next, renderBounds, 0)
                     } else showRadarPlaybackTransition(renderer, current, next, renderBounds, start, duration, blends) {
@@ -533,12 +538,24 @@ internal fun NativeRadarScreen(
             view.layoutParams = ViewGroup.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT)
             view.visibility = if (active) android.view.View.VISIBLE else android.view.View.INVISIBLE
         }) }
-        Row(Modifier.align(Alignment.TopEnd).padding(top = topInsetDp.dp, end = 12.dp),
+        Row(Modifier.align(Alignment.TopEnd).padding(top = maxOf(8, topInsetDp).dp, end = 12.dp),
             horizontalArrangement = Arrangement.spacedBy(6.dp)) {
             // The outline separates the buttons from the dark map, which has almost the same color.
             val outline = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant)
             val controlColors = IconButtonDefaults.outlinedIconButtonColors(
                 containerColor = MaterialTheme.colorScheme.surface, contentColor = MaterialTheme.colorScheme.onSurface)
+            if (mode == NativeRadarMode.FORECAST) OutlinedIconToggleButton(checked = showClouds, onCheckedChange = { choice ->
+                feedback()
+                showClouds = choice
+                if (choice && range == RadarForecastRange.NOWCAST) range = RadarForecastRange.SIX_HOURS
+                playing = false
+                selectedTime = null
+                loadNewRadarSource()
+            }, modifier = Modifier.size(48.dp), border = outline, colors = IconButtonDefaults.outlinedIconToggleButtonColors(
+                containerColor = MaterialTheme.colorScheme.surface, contentColor = MaterialTheme.colorScheme.onSurface,
+                checkedContainerColor = MaterialTheme.colorScheme.primary, checkedContentColor = MaterialTheme.colorScheme.onPrimary)) {
+                Icon(Icons.Rounded.Cloud, stringResource(R.string.native_radar_clouds))
+            }
             OutlinedIconButton(onClick = {
                 feedback()
                 playing = false
@@ -557,18 +574,6 @@ internal fun NativeRadarScreen(
             }, modifier = Modifier.size(48.dp), border = outline, colors = controlColors) {
                 Icon(Icons.Rounded.MyLocation, stringResource(R.string.native_radar_recenter))
             }
-            if (mode == NativeRadarMode.FORECAST) OutlinedIconToggleButton(checked = showClouds, onCheckedChange = { choice ->
-                feedback()
-                showClouds = choice
-                if (choice && range == RadarForecastRange.NOWCAST) range = RadarForecastRange.SIX_HOURS
-                playing = false
-                selectedTime = null
-                loadNewRadarSource()
-            }, modifier = Modifier.size(48.dp), border = outline, colors = IconButtonDefaults.outlinedIconToggleButtonColors(
-                containerColor = MaterialTheme.colorScheme.surface, contentColor = MaterialTheme.colorScheme.onSurface,
-                checkedContainerColor = MaterialTheme.colorScheme.primary, checkedContentColor = MaterialTheme.colorScheme.onPrimary)) {
-                Icon(Icons.Rounded.Cloud, stringResource(R.string.native_radar_clouds))
-            }
         }
         val boltLabel = stringResource(R.string.lightning)
         val buttonSpace = maxWidth - if (mode == NativeRadarMode.FORECAST) 188.dp else 134.dp
@@ -577,20 +582,18 @@ internal fun NativeRadarScreen(
             feedback()
             lightning = enabled
             if (enabled) {
-                // A failed jump to the latest observation must not leave the scrubbed hour under live lightning.
-                if (visibleFrame != null && (mode != NativeRadarMode.OBSERVED || visibleFrame != frames.lastOrNull())) {
+                if (playing) selectedTime = null
+                playing = false
+                if (mode != NativeRadarMode.OBSERVED) {
                     renderer.clearFrame()
                     displayedFrame = null
                     displayedBounds = null
-                }
-                playing = false
-                selectedTime = null
-                if (mode != NativeRadarMode.OBSERVED) {
+                    selectedTime = null
                     mode = NativeRadarMode.OBSERVED
                     loadNewRadarSource()
                 }
             }
-        }, modifier = Modifier.align(Alignment.TopStart).padding(top = topInsetDp.dp, start = 12.dp)
+        }, modifier = Modifier.align(Alignment.TopStart).padding(top = maxOf(8, topInsetDp).dp, start = 12.dp)
             .testTag("radar-lightning").widthIn(max = buttonSpace.coerceAtLeast(48.dp)),
             shape = MaterialTheme.shapes.extraLarge,
             color = if (lightning) LightningInk else MaterialTheme.colorScheme.surface,
@@ -604,6 +607,8 @@ internal fun NativeRadarScreen(
             }
         }
         RadarPlaybackPanel(
+            collapsed = collapsed,
+            onCollapse = { feedback(); collapsed = !collapsed },
             onLatest = if (mode == NativeRadarMode.OBSERVED && (selectedTime != null || playing)) ({
                 feedback()
                 playing = false
@@ -611,10 +616,18 @@ internal fun NativeRadarScreen(
             }) else null,
             lightning = if (!lightning) null else ({
                 key(renderer) {
-                    val availability = lightningAvailability(ready && viewportMeasured, mode, playing,
-                        visibleFrame, selectedTime, failed)
+                    val archive = playing || selectedTime != null
+                    val availability = if (archive) {
+                        when {
+                            failed -> LightningAvailability.UNAVAILABLE
+                            ready && viewportMeasured && displayedCoversView && visibleFrame != null &&
+                                visibleFrame.source.isObserved && visibleFrame == selected -> LightningAvailability.READY
+                            else -> LightningAvailability.WAITING
+                        }
+                    } else lightningAvailability(ready && viewportMeasured, mode, playing, visibleFrame, selectedTime, failed)
                     LightningReadout(provider, viewport, uncoveredViewport ?: viewport, zone,
                         history = options.history, anchor = renderer.anchorLayer, place = location,
+                        archiveEnd = selected?.validTime?.takeIf { archive }, playing = playing,
                         active = visible && availability == LightningAvailability.READY,
                         blocked = availability == LightningAvailability.UNAVAILABLE, style = { renderer.map?.style })
                 }
@@ -634,14 +647,12 @@ internal fun NativeRadarScreen(
             failed = failed,
             onPlayPause = {
                 feedback()
-                lightning = false
                 if (!playing) skippedFrames = false
                 playing = !playing
             },
             onSeek = {
                 if (it != frameIndex) touch.seek(options.haptics, it == 0 || it == frames.lastIndex)
                 if (it != frameIndex || playing) {
-                    lightning = false
                     playing = false
                     selectedTime = if (mode == NativeRadarMode.OBSERVED && it == frames.lastIndex) null
                         else frames[it].validTime.epochSecond
@@ -673,6 +684,7 @@ internal fun NativeRadarScreen(
                 if (choice != speed) feedback()
                 speeds = IntArray(defaultSpeeds.size) { speeds.getOrElse(it) { defaultSpeeds[it] } }
                     .also { it[speedIndex] = choice }
+                prefs.edit().putInt("speed_$speedIndex", choice).apply()
             },
             onRetry = {
                 failed = false
@@ -693,7 +705,12 @@ internal fun NativeRadarScreen(
             visible = visible,
         )
     }
-    if (showOptions) RadarOptionsSheet(options, onChange = { next ->
+    if (showOptions) RadarOptionsSheet(options, onReset = {
+        speeds = defaultSpeeds.copyOf()
+        prefs.edit().clear().apply()
+        options = RadarOptions()
+        feedback()
+    }, onChange = { next ->
         if (next != options) {
             if (next.opacity != options.opacity) touch.seek(next.haptics, next.opacity == 20 || next.opacity == 100)
             else touch.click(next.haptics)
@@ -710,6 +727,7 @@ internal fun NativeRadarScreen(
                 Text(stringResource(R.string.lightning), style = MaterialTheme.typography.titleSmall)
                 Text(stringResource(R.string.lightning_note))
                 Text(stringResource(R.string.radar_area_note))
+                Text(stringResource(R.string.radar_history_note))
                 TextButton(onClick = {
                     openLink("https://view.eumetsat.int/productviewer/productDetails/mtg_fd%3Ali_afa")
                 }) { Text("© EUMETSAT · Meteosat LI") }
@@ -1067,7 +1085,9 @@ private class NativeRadarRenderer(
 
     private fun addLayer(style: Style, id: String) {
         val layer = RasterLayer(id, id).withProperties(rasterOpacity(0.001f), rasterFadeDuration(0f))
-        style.addLayerBelow(layer, anchorLayer ?: "selected-place")
+        // New rain textures must remain below satellite areas even at full opacity.
+        val above = if (style.getLayer(LIGHTNING_AREA_LAYER) != null) LIGHTNING_AREA_LAYER else anchorLayer
+        style.addLayerBelow(layer, above ?: "selected-place")
     }
 
     private fun removePendingTile() {

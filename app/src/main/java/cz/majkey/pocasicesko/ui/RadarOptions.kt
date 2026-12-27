@@ -70,6 +70,7 @@ internal class RadarTouch(private val view: View) {
 internal fun RadarOptionsSheet(
     options: RadarOptions,
     onChange: (RadarOptions) -> Unit,
+    onReset: () -> Unit,
     onClose: () -> Unit,
 ) {
     WeatherSheet(onDismissRequest = onClose) {
@@ -105,7 +106,7 @@ internal fun RadarOptionsSheet(
                 onChange(options.copy(haptics = it))
             }
             HorizontalDivider()
-            TextButton(onClick = { onChange(RadarOptions()) }, modifier = Modifier.testTag("radar-reset")
+            TextButton(onClick = onReset, modifier = Modifier.testTag("radar-reset")
                 .align(Alignment.CenterHorizontally).padding(vertical = 8.dp)) {
                 Icon(Icons.Rounded.RestartAlt, null, Modifier.size(20.dp))
                 Spacer(Modifier.width(8.dp))

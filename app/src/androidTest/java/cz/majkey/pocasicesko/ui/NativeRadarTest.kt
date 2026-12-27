@@ -68,7 +68,7 @@ import org.maplibre.android.style.sources.ImageSource
 class NativeRadarTest {
     @get:Rule val compose = createAndroidComposeRule<ComponentActivity>()
 
-    @Test fun lightningFollowsLatestObservationOnly() {
+    @Test fun lightningTracksObservedTimeAndNeverLeaksIntoForecast() {
         val radarTime = Instant.now().let { Instant.ofEpochSecond(it.epochSecond / 300L * 300L) }
         val start = radarTime.minusSeconds(600)
         val fmt = java.time.format.DateTimeFormatter.ofPattern("yyyyMMdd.HHmm").withZone(ZoneOffset.UTC)
@@ -131,10 +131,19 @@ class NativeRadarTest {
         }
         compose.onNodeWithTag("radar-lightning").assertIsOn()
         compose.onNodeWithTag("radar-timeline").performSemanticsAction(SemanticsActions.SetProgress) { it(0f) }
-        compose.onNodeWithTag("lightning-status").assertDoesNotExist()
-        compose.onNodeWithTag("radar-lightning").performClick()
-        compose.waitUntil(20_000) { hasLabel(context.getString(R.string.lightning_areas)) }
+        compose.waitUntil(20_000) {
+            hasLabel(context.getString(R.string.radar_archive)) && hasLabel(context.getString(R.string.lightning_areas))
+        }
+        compose.onNodeWithTag("radar-latest").performClick()
+        compose.waitUntil(20_000) {
+            !hasLabel(context.getString(R.string.radar_archive)) && hasLabel(context.getString(R.string.lightning_areas))
+        }
+        compose.onNodeWithTag("radar-collapse").performClick()
+        compose.onNodeWithTag("radar-timeline").assertDoesNotExist()
+        compose.onNodeWithTag("radar-collapse").performClick()
         compose.onNodeWithTag("radar-play").performClick()
+        compose.waitUntil(10_000) { hasLabel(context.getString(R.string.radar_archive)) }
+        compose.onNodeWithTag("radar-lightning").assertIsOn().performClick()
         compose.onNodeWithTag("lightning-status").assertDoesNotExist()
         fail.set(true)
         compose.onNodeWithTag("radar-lightning").performClick()

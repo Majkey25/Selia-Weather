@@ -14,4 +14,9 @@
     <string name="radar_area_local">Near %1$s</string>
     <string name="radar_area_note">Distance and direction refer to a visible flash area relative to the selected place. The satellite cannot pinpoint a ground strike.</string>
     <string name="radar_directions">N NE E SE S SW W NW</string>
+    <string name="radar_archive">Archive</string>
+    <string name="radar_archive_missing">No matching lightning image</string>
+    <string name="radar_hide_controls">Collapse radar controls</string>
+    <string name="radar_show_controls">Expand radar controls</string>
+    <string name="radar_history_note">Drag the timeline or press play to review earlier flashes. An archive image covers the five minutes ending at the radar time. Only the latest view updates automatically. Blitzortung opens a separate live map.</string>
 </resources>

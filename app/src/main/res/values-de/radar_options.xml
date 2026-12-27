@@ -14,4 +14,9 @@
     <string name="radar_area_local">Nahe %1$s</string>
     <string name="radar_area_note">Entfernung und Richtung beziehen sich auf einen sichtbaren Blitzbereich vom gewählten Ort aus. Der Satellit bestimmt keinen genauen Einschlagpunkt.</string>
     <string name="radar_directions">N NO O SO S SW W NW</string>
+    <string name="radar_archive">Archiv</string>
+    <string name="radar_archive_missing">Kein Blitzbild für diese Zeit</string>
+    <string name="radar_hide_controls">Bedienelemente einklappen</string>
+    <string name="radar_show_controls">Bedienelemente ausklappen</string>
+    <string name="radar_history_note">Bewegen Sie die Zeitleiste oder starten Sie die Wiedergabe. Archivbilder zeigen die fünf Minuten vor der Radarzeit. Nur die letzte Ansicht wird automatisch aktualisiert. Blitzortung öffnet eine separate Livekarte.</string>
 </resources>

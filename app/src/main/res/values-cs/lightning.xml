@@ -10,5 +10,5 @@
     <string name="lightning_previous">Předchozí interval</string>
     <string name="lightning_live">Živě</string>
     <string name="lightning_live_a11y">Otevřít živé blesky na Blitzortung.org v prohlížeči</string>
-    <string name="lightning_note">Symboly označují oblasti, kde družice během uvedených pěti minut zachytila záblesky. Kroužky ukazují předchozích pět minut. Neurčují počet výbojů ani místo úderu do země. Měření má zpoždění a část blesků může uniknout. Vrstva se na posledním snímku radaru aktualizuje automaticky. Tlačítko Živě otevře samostatnou mapu Blitzortung.org.</string>
+    <string name="lightning_note">Symboly označují oblasti, kde družice během uvedených pěti minut zachytila záblesky. Kroužky ukazují předchozích pět minut. Neurčují počet výbojů ani místo úderu do země. Měření má zpoždění a část blesků může uniknout.</string>
 </resources>

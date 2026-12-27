@@ -14,4 +14,9 @@
     <string name="radar_area_local">V okolí místa %1$s</string>
     <string name="radar_area_note">Vzdálenost a směr jsou přibližné a vztahují se k oblasti záblesků na mapě vůči vybranému místu. Družice neurčí přesné místo úderu.</string>
     <string name="radar_directions">S SV V JV J JZ Z SZ</string>
+    <string name="radar_archive">Archiv</string>
+    <string name="radar_archive_missing">Pro tento čas chybí snímek blesků</string>
+    <string name="radar_hide_controls">Sbalit ovládání radaru</string>
+    <string name="radar_show_controls">Rozbalit ovládání radaru</string>
+    <string name="radar_history_note">Posunem času nebo přehráváním zobrazíte starší blesky. Archivní měření pokrývá pět minut před časem snímku. Automaticky se obnovuje jen nejnovější měření. Blitzortung otevře samostatnou živou mapu.</string>
 </resources>

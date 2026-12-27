@@ -5,14 +5,12 @@ import android.graphics.BitmapFactory
 import android.graphics.Canvas
 import android.graphics.Paint
 import android.graphics.Path
-import android.location.Location
+import android.util.LruCache
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.text.font.FontWeight
-import kotlin.math.roundToInt
 import androidx.compose.foundation.layout.*
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Bolt
@@ -55,12 +53,13 @@ import org.maplibre.geojson.Feature
 import org.maplibre.geojson.Point
 
 private const val TRAIL = "lightning-trail"
-private const val AREA = "lightning-area"
+internal const val LIGHTNING_AREA_LAYER = "lightning-area"
 private const val BOLTS = "lightning-bolts"
 private data class LightningImage(
     val window: LightningWindow,
     val bitmap: Bitmap,
     val marks: List<Point>,
+    val features: FeatureCollection,
     val lit: BitSet,
 )
 
@@ -98,7 +97,7 @@ internal fun radarLinkOpener(): (String) -> Unit {
     }
 }
 
-// Keep the original footprint. One symbol per occupied block makes small areas legible.
+// Keep the full footprint even where crowded symbols are thinned.
 // A symbol always sits on a detected pixel. The number of symbols is not a flash count.
 private fun lightningImage(bytes: ByteArray, window: LightningWindow, bounds: NativeRadarBounds): LightningImage {
     val size = LIGHTNING_SIZE
@@ -126,7 +125,7 @@ private fun lightningImage(bytes: ByteArray, window: LightningWindow, bounds: Na
         Point.fromLngLat(lon, lat)
     }
     val footprint = Bitmap.createBitmap(tint, size, size, Bitmap.Config.ARGB_8888)
-    return LightningImage(window, footprint, marks, lit)
+    return LightningImage(window, footprint, marks, FeatureCollection.fromFeatures(marks.map { Feature.fromGeometry(it) }), lit)
 }
 
 internal val LightningInk = Color(0xFF5F34CB)
@@ -159,19 +158,19 @@ private fun boltIcon(): Bitmap = createBitmap(60, 60).also { bitmap ->
 private fun Style.drawLightning(frame: LightningImage, bounds: NativeRadarBounds, anchor: String?) {
     val corners = LatLngQuad(LatLng(bounds.north, bounds.west), LatLng(bounds.north, bounds.east),
         LatLng(bounds.south, bounds.east), LatLng(bounds.south, bounds.west))
-    addSource(ImageSource(AREA, corners, frame.bitmap))
-    addLayerBelow(RasterLayer(AREA, AREA).withProperties(rasterOpacity(0.42f), rasterFadeDuration(0f)), anchor ?: "selected-place")
+    addSource(ImageSource(LIGHTNING_AREA_LAYER, corners, frame.bitmap))
+    addLayerBelow(RasterLayer(LIGHTNING_AREA_LAYER, LIGHTNING_AREA_LAYER).withProperties(rasterOpacity(0.42f), rasterFadeDuration(0f)), anchor ?: "selected-place")
     addImage(BOLTS, boltIcon())
-    addSource(GeoJsonSource(BOLTS, FeatureCollection.fromFeatures(frame.marks.map { Feature.fromGeometry(it) })))
+    addSource(GeoJsonSource(BOLTS, frame.features))
     addLayerBelow(SymbolLayer(BOLTS, BOLTS).withProperties(iconImage(BOLTS), iconPadding(2f),
-        iconSize(1f), iconIgnorePlacement(true)), "selected-place")
+        iconSize(1f)), "selected-place")
 }
 
 private fun Style.clearLightning() {
     removeLayer(BOLTS)
-    removeLayer(AREA)
+    removeLayer(LIGHTNING_AREA_LAYER)
     removeSource(BOLTS)
-    removeSource(AREA)
+    removeSource(LIGHTNING_AREA_LAYER)
     removeImage(BOLTS)
 }
 
@@ -203,6 +202,8 @@ internal fun LightningReadout(
     active: Boolean,
     blocked: Boolean,
     history: Boolean,
+    archiveEnd: Instant?,
+    playing: Boolean,
     anchor: String?,
     place: CzechLocation,
     style: () -> Style?,
@@ -210,13 +211,36 @@ internal fun LightningReadout(
     var previousBounds by remember { mutableStateOf<NativeRadarBounds?>(null) }
     val bounds = lightningBounds(viewport, previousBounds)
     SideEffect { previousBounds = bounds }
-    var frame by remember(bounds, active, provider) { mutableStateOf<LightningImage?>(null) }
-    var prior by remember(bounds, active, provider) { mutableStateOf<LightningImage?>(null) }
-    var problem by remember(bounds, active, provider) { mutableIntStateOf(0) }
-    LaunchedEffect(bounds, active, provider) {
+    // A replay reuses compressed PNGs and never caches another viewport or an error.
+    val cache = remember(bounds, provider) {
+        object : LruCache<LightningWindow, ByteArray>(4 * 1024 * 1024) {
+            override fun sizeOf(key: LightningWindow, value: ByteArray) = value.size
+        }
+    }
+    var frame by remember(bounds, active, provider, archiveEnd) { mutableStateOf<LightningImage?>(null) }
+    var prior by remember(bounds, active, provider, archiveEnd) { mutableStateOf<LightningImage?>(null) }
+    var problem by remember(bounds, active, provider, archiveEnd) { mutableIntStateOf(0) }
+    LaunchedEffect(bounds, active, provider, archiveEnd) {
         if (!active || bounds == null) return@LaunchedEffect
         suspend fun load(window: LightningWindow) = withContext(Dispatchers.Default) {
-            lightningImage(provider.fetchBytes(window.url(bounds), 1_000_000), window, bounds)
+            val bytes = cache.get(window) ?: provider.fetchBytes(window.url(bounds), 1_000_000)
+            lightningImage(bytes, window, bounds).also { cache.put(window, bytes) }
+        }
+        if (archiveEnd != null) {
+            // Never substitute the live layer when viewing a historical radar frame.
+            val window = archivedLightning(archiveEnd, Instant.now())
+            if (window == null) {
+                problem = R.string.radar_archive_missing
+                return@LaunchedEffect
+            }
+            if (!playing && cache.get(window) == null) delay(240)
+            try {
+                frame = load(window)
+            } catch (error: Exception) {
+                if (error is CancellationException) throw error
+                problem = R.string.radar_archive_missing
+            }
+            return@LaunchedEffect
         }
         delay(300)
         while (isActive) {
@@ -253,12 +277,13 @@ internal fun LightningReadout(
     val image = frame
     // Loading history separately keeps the latest frame on screen during an optional archive request.
     LaunchedEffect(image, history) {
-        if (!history || image == null || bounds == null) return@LaunchedEffect
+        if (!history || image == null || bounds == null || archiveEnd != null) return@LaunchedEffect
         val previous = LightningWindow(image.window.start.minusSeconds(300))
         if (prior?.window == previous) return@LaunchedEffect
         try {
             prior = withContext(Dispatchers.Default) {
-                lightningImage(provider.fetchBytes(previous.url(bounds), 1_000_000), previous, bounds)
+                val bytes = cache.get(previous) ?: provider.fetchBytes(previous.url(bounds), 1_000_000)
+                lightningImage(bytes, previous, bounds).also { cache.put(previous, bytes) }
             }
         } catch (error: Exception) {
             if (error is CancellationException) throw error
@@ -267,7 +292,7 @@ internal fun LightningReadout(
     }
     // Expire the overlay even if the next request stalls.
     LaunchedEffect(image) {
-        if (image == null) return@LaunchedEffect
+        if (image == null || archiveEnd != null) return@LaunchedEffect
         delay((image.window.expiresAt.toEpochMilli() - System.currentTimeMillis()).coerceAtLeast(0))
         if (frame === image) { frame = null; problem = R.string.lightning_stale }
     }
@@ -280,7 +305,7 @@ internal fun LightningReadout(
     DisposableEffect(image, trail) {
         val layer = if (trail != null) style() else null
         if (layer != null && trail != null) {
-            layer.addSource(GeoJsonSource(TRAIL, FeatureCollection.fromFeatures(trail.marks.map { Feature.fromGeometry(it) })))
+            layer.addSource(GeoJsonSource(TRAIL, trail.features))
             layer.addLayerBelow(CircleLayer(TRAIL, TRAIL).withProperties(circleColor("#FFFFFF"),
                 circleRadius(2.5f), circleStrokeWidth(1.6f), circleStrokeColor("#6944CC")),
                 if (layer.getLayer(BOLTS) != null) BOLTS else "selected-place")
@@ -306,14 +331,21 @@ internal fun LightningReadout(
     }
     val format = remember(zone) { DateTimeFormatter.ofPattern("HH:mm", Locale.ROOT).withZone(zone) }
     fun interval(window: LightningWindow) = "${format.format(window.start)}–${format.format(window.end)}"
-    val focus = remember(image, visibleArea, place) {
-        image?.marks?.let { referenceArea(it, visibleArea, place) }
+    val focus by key(image, visibleArea, place) {
+        produceState<FlashProximity?>(null) {
+            if (image != null && detected && bounds != null) value = withContext(Dispatchers.Default) {
+                flashProximity(image.lit, bounds, visibleArea, place.latitude, place.longitude)
+            }
+        }
     }
-    val age by produceState(0, image) {
-        if (image != null) while (isActive) {
-            val elapsed = (System.currentTimeMillis() - image.window.end.toEpochMilli()).coerceAtLeast(0)
-            value = (elapsed / 60_000L).toInt()
-            delay(60_000L - elapsed % 60_000L)
+    val observedAt = image?.window?.end
+    val age by key(observedAt) {
+        fun elapsed() = (System.currentTimeMillis() - (observedAt?.toEpochMilli() ?: 0L)).coerceAtLeast(0)
+        produceState((elapsed() / 60_000L).toInt()) {
+            if (observedAt != null && archiveEnd == null) while (isActive) {
+                delay(60_000L - elapsed() % 60_000L)
+                value = (elapsed() / 60_000L).toInt()
+            }
         }
     }
     val colors = MaterialTheme.colorScheme
@@ -322,9 +354,13 @@ internal fun LightningReadout(
         .background(accent.copy(alpha = 0.085f), RoundedCornerShape(16.dp))
         .padding(start = 10.dp, top = 6.dp, bottom = 6.dp), verticalAlignment = Alignment.CenterVertically) {
         Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-            val ageText = if (image != null) " · " + stringResource(R.string.radar_ago, age) else ""
-            Text(stringResource(label) + ageText, style = MaterialTheme.typography.labelLarge,
-                color = accent, modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite })
+            val stamp = when {
+                archiveEnd != null -> stringResource(R.string.radar_archive)
+                image != null -> stringResource(R.string.radar_ago, age)
+                else -> ""
+            }
+            Text(listOf(stringResource(label), stamp).filter { it.isNotEmpty() }.joinToString(" · "),
+                style = MaterialTheme.typography.labelLarge, color = accent)
             if (image != null) {
                 FlowRow(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                     Row(verticalAlignment = Alignment.CenterVertically) {
@@ -346,10 +382,10 @@ internal fun LightningReadout(
                         }
                     }
                 }
-                if (focus != null && detected) {
-                    val text = if (focus.first < 5) stringResource(R.string.radar_area_local, place.name)
-                    else stringResource(R.string.radar_area_distance, place.name, focus.first,
-                        stringResource(R.string.radar_directions).split(" ")[focus.second])
+                focus?.let { nearest ->
+                    val text = if (nearest.km < 5) stringResource(R.string.radar_area_local, place.name)
+                    else stringResource(R.string.radar_area_distance, place.name, nearest.km,
+                        stringResource(R.string.radar_directions).split(" ")[nearest.sector])
                     Text(text, style = MaterialTheme.typography.bodySmall, color = colors.onSurfaceVariant)
                 }
             }
@@ -358,29 +394,12 @@ internal fun LightningReadout(
         Column(horizontalAlignment = Alignment.CenterHorizontally) {
             TextButton(onClick = { openLink(liveLightningMap(viewport)) },
                 modifier = Modifier.semantics { contentDescription = openMap }) {
-                Text(stringResource(R.string.lightning_live), color = accent)
+                Text("Blitzortung", color = accent, style = MaterialTheme.typography.labelMedium)
                 Spacer(Modifier.width(4.dp))
                 Icon(Icons.AutoMirrored.Rounded.OpenInNew, null, Modifier.size(15.dp), tint = accent)
             }
-            if (image != null) Text("© EUMETSAT", Modifier.padding(horizontal = 8.dp),
+            Text("© EUMETSAT", Modifier.padding(horizontal = 8.dp),
                 style = MaterialTheme.typography.labelSmall, color = colors.onSurfaceVariant)
         }
     }
-}
-
-// Report an approximate direction to a visible cluster, never a strike location or a safety radius.
-private fun referenceArea(marks: List<Point>, visible: NativeRadarBounds, place: CzechLocation): Pair<Int, Int>? {
-    var distance = Float.POSITIVE_INFINITY
-    var bearing = 0f
-    val result = FloatArray(2)
-    for (point in marks) {
-        if (!visible.includes(point)) continue
-        Location.distanceBetween(place.latitude, place.longitude, point.latitude(), point.longitude(), result)
-        if (result[0] < distance) {
-            distance = result[0]
-            bearing = result[1]
-        }
-    }
-    if (!distance.isFinite()) return null
-    return (distance / 5000).roundToInt() * 5 to Math.floorMod((bearing / 45).roundToInt(), 8)
 }

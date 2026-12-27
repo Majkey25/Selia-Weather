@@ -14,4 +14,9 @@
     <string name="radar_area_local">Près de %1$s</string>
     <string name="radar_area_note">La distance et la direction situent une zone d’éclairs visible par rapport au lieu choisi. Le satellite ne localise pas le point d’impact.</string>
     <string name="radar_directions">N NE E SE S SO O NO</string>
+    <string name="radar_archive">Archives</string>
+    <string name="radar_archive_missing">Pas d’image des éclairs à cette heure</string>
+    <string name="radar_hide_controls">Réduire les commandes</string>
+    <string name="radar_show_controls">Développer les commandes</string>
+    <string name="radar_history_note">Faites glisser la chronologie ou lancez la lecture. Les archives couvrent les cinq minutes précédant l’heure du radar. Seule la dernière vue se met à jour automatiquement. Blitzortung ouvre une carte en direct séparée.</string>
 </resources>

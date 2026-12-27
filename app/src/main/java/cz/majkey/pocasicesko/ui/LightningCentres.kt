@@ -1,13 +1,28 @@
 package cz.majkey.pocasicesko.ui
 
+import cz.majkey.pocasicesko.data.LIGHTNING_SIZE
+import cz.majkey.pocasicesko.data.NativeRadarBounds
+import cz.majkey.pocasicesko.data.radarMercatorX
+import cz.majkey.pocasicesko.data.radarMercatorY
 import java.util.BitSet
+import kotlin.math.*
 
-// One bolt per connected flash area. Use a real detected pixel even for a crescent or ring.
+// Thin crowded areas before passing them to MapLibre. Use a real detected pixel even for a crescent or ring.
 internal fun lightningCentres(lit: BitSet, size: Int): List<Int> {
     if (lit.isEmpty) return emptyList()
     val remaining = lit.clone() as BitSet
     val queue = IntArray(lit.cardinality())
+    val spacing = maxOf(1, size / 32)
+    val across = (size + spacing - 1) / spacing
+    val occupied = BitSet(across * across)
     val centres = mutableListOf<Int>()
+    fun mark(pixel: Int) {
+        val cell = pixel / size / spacing * across + pixel % size / spacing
+        if (!occupied[cell]) {
+            occupied.set(cell)
+            centres += pixel
+        }
+    }
     var seed = remaining.nextSetBit(0)
     while (seed >= 0) {
         queue[0] = seed
@@ -47,8 +62,64 @@ internal fun lightningCentres(lit: BitSet, size: Int): List<Int> {
                 centre = queue[i]
             }
         }
-        centres += centre
+        mark(centre)
+        // Keep widely separated parts of a large area visible when its centre is off screen.
+        if (count > spacing * spacing) {
+            for (i in 0 until count) {
+                val p = queue[i]
+                if (p % size % (spacing * 2) == spacing && p / size % (spacing * 2) == spacing) mark(p)
+            }
+        }
         seed = remaining.nextSetBit(seed + 1)
     }
     return centres
+}
+
+// Scan the two closest lit columns per visible row. Distance to the centre of a
+// large storm can be tens of kilometres even while the selected place is inside it.
+internal data class FlashProximity(val km: Int, val sector: Int)
+
+internal fun flashProximity(
+    lit: BitSet,
+    bounds: NativeRadarBounds,
+    view: NativeRadarBounds,
+    latitude: Double,
+    longitude: Double,
+): FlashProximity? {
+    val size = LIGHTNING_SIZE
+    val north = radarMercatorY(bounds.north)
+    val dy = (north - radarMercatorY(bounds.south)) / size
+    val dx = (bounds.east - bounds.west) / size
+    val left = floor((view.west - bounds.west) / dx).toInt().coerceIn(0, size)
+    val right = ceil((view.east - bounds.west) / dx).toInt().coerceIn(0, size)
+    if (left >= right) return null
+    val first = floor((north - radarMercatorY(view.north)) / dy).toInt().coerceIn(0, size)
+    val last = ceil((north - radarMercatorY(view.south)) / dy).toInt().coerceIn(0, size)
+    val radius = radarMercatorX(180.0) / Math.PI
+    val phi = Math.toRadians(latitude)
+    val split = floor((longitude - bounds.west) / dx).toInt().coerceIn(left, right - 1)
+    var best = Double.POSITIVE_INFINITY
+    var bearing = 0.0
+    for (row in first until last) {
+        val offset = row * size
+        val x0 = lit.previousSetBit(offset + split) - offset
+        val x1 = lit.nextSetBit(offset + split) - offset
+        if (x0 !in left until right && x1 !in left until right) continue
+        val lat = atan(sinh((north - dy * (row + 0.5)) / radius))
+        fun checkPixel(x: Int) {
+            if (x !in left until right) return
+            val delta = Math.toRadians(bounds.west + (x + 0.5) * dx - longitude)
+            val h = sin((lat - phi) / 2).pow(2) + cos(phi) * cos(lat) * sin(delta / 2).pow(2)
+            if (h < best) {
+                best = h
+                bearing = atan2(sin(delta) * cos(lat), cos(phi) * sin(lat) - sin(phi) * cos(lat) * cos(delta))
+            }
+        }
+        checkPixel(x0)
+        if (x1 != x0) checkPixel(x1)
+    }
+    if (!best.isFinite()) return null
+    val km = 12742.0 * asin(sqrt(best.coerceIn(0.0, 1.0)))
+    return FlashProximity(if (km < 5) 0 else (km / 5).roundToInt() * 5,
+        Math.floorMod((Math.toDegrees(bearing) / 45).roundToInt(), 8))
 }

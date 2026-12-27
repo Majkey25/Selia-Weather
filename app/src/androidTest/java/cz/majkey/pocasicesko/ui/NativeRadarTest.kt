@@ -119,7 +119,7 @@ class NativeRadarTest {
             out.toByteArray()
         }
         val empty = png(Bitmap.createBitmap(680, 460, Bitmap.Config.ARGB_8888))
-        val requested = AtomicBoolean()
+        val indexRequests = AtomicInteger()
         val slow = AtomicBoolean()
         val completedSlowImages = AtomicInteger()
         val fail = AtomicBoolean()
@@ -127,7 +127,7 @@ class NativeRadarTest {
             url.endsWith("pseudocappi2km/png/") -> index.toByteArray()
             url.endsWith(".0.png") -> empty
             url == cz.majkey.pocasicesko.data.LIGHTNING_INDEX -> {
-                requested.set(true)
+                indexRequests.incrementAndGet()
                 if (fail.get()) throw IOException("Lightning feed offline")
                 metadata.toByteArray()
             }
@@ -163,7 +163,7 @@ class NativeRadarTest {
         fun hasLabel(label: String) = compose.onAllNodes(hasText(label, substring = true)).fetchSemanticsNodes().isNotEmpty()
         compose.onNodeWithText(context.getString(R.string.native_radar_observed)).performClick()
         compose.waitUntil(30_000) { hasLabel(observed) && hasLabel("·") }
-        assertFalse(requested.get())
+        assertEquals(0, indexRequests.get())
         compose.onNodeWithTag("radar-lightning").performClick()
         compose.waitUntil(20_000) { hasLabel(context.getString(R.string.lightning_areas)) }
         val priorLabel = context.getString(R.string.lightning_previous)
@@ -203,6 +203,7 @@ class NativeRadarTest {
             !hasLabel(context.getString(R.string.radar_archive)) && hasLabel(context.getString(R.string.lightning_areas))
         }
         checkLayerOrder()
+        assertEquals(1, indexRequests.get())
         compose.onNodeWithTag("radar-collapse").performClick()
         compose.onNodeWithTag("radar-timeline").assertDoesNotExist()
         compose.onNodeWithTag("radar-collapse").performClick()

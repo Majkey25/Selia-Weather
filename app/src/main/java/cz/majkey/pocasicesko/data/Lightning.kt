@@ -54,14 +54,19 @@ internal class LightningSchedule(
     private var request: Deferred<Result<LightningCatalogue>>? = null
     private var refreshAt = 0L
 
-    suspend fun get(): LightningCatalogue {
+    private var known: LightningCatalogue? = null
+
+    suspend fun get(archive: LightningWindow? = null): LightningCatalogue {
         val existing = request
         val result = if (existing != null && (!existing.isCompleted || clock() < refreshAt)) existing
         else scope.async {
             runCatching { fetch() }.also {
+                it.onSuccess { catalogue -> known = catalogue }
                 refreshAt = clock() + if (it.isSuccess) 120_000L else 15_000L
             }
         }.also { request = it }
+        // Refresh in the background without blocking already published archive windows.
+        if (archive != null) known?.takeIf { archive in it }?.let { return it }
         return result.await().getOrThrow()
     }
 

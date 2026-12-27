@@ -26,6 +26,7 @@ import androidx.compose.ui.layout.onSizeChanged
 import android.content.Context
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.platform.LocalContext
+import androidx.core.content.edit
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.semantics
@@ -201,8 +202,11 @@ internal fun NativeRadarScreen(
 
     // The pager retains Maps when Weather is visible. Apply a new opening choice once,
     // leaving a user's manual time and layer selection alone on other tab switches.
+    var wasActive by rememberSaveable { mutableStateOf(active) }
     LaunchedEffect(active) {
-        if (active && applyStartOnReturn) {
+        val returning = active && !wasActive
+        wasActive = active
+        if (returning && applyStartOnReturn) {
             applyStartOnReturn = false
             playing = false
             selectedTime = null
@@ -332,13 +336,16 @@ internal fun NativeRadarScreen(
             displayedBounds = null
         } else if (ready) renderer.setDisplayedFrameVisible(displayedCoversView)
     }
-    var fitRing by remember(renderer, location.latitude, location.longitude, options.ringKm) {
-        mutableStateOf(options.ringKm > 0)
+    // A style reload or rotation restores the camera too. Never discard a manual pan or zoom.
+    var fittedZoom by rememberSaveable(location.latitude, location.longitude, options.ringKm) {
+        mutableStateOf<Double?>(null)
     }
+    fun cameraInset() = bottomPadding.coerceIn(0, ((renderer.view.height - topPadding) * 2 / 3).coerceAtLeast(0))
     fun homePosition(map: MapLibreMap): CameraPosition {
-        val spanPx = minOf(renderer.view.width, renderer.view.height - topPadding - bottomPadding)
-        val spanDp = spanPx / renderer.view.resources.displayMetrics.density.toDouble()
-        val zoom = radarRingZoom(location.latitude, options.ringKm, spanDp, maxOf(7.0, location.radarHomeZoom()))
+        val spanPx = minOf(renderer.view.width, renderer.view.height - topPadding - cameraInset())
+        val density = renderer.view.resources.displayMetrics.density.toDouble()
+        val zoom = radarRingZoom(location.latitude, options.ringKm, spanPx / density,
+            maxOf(7.0, location.radarHomeZoom()), maxOf(renderer.view.width, renderer.view.height) / density)
         return CameraPosition.Builder(map.cameraPosition)
             .target(LatLng(location.latitude, location.longitude)).zoom(zoom).build()
     }
@@ -346,11 +353,20 @@ internal fun NativeRadarScreen(
         location.latitude, location.longitude, options.ringKm) {
         val map = renderer.map ?: return@LaunchedEffect
         if (!visible || !ready || controlsHeight == 0 || renderer.view.height == 0) return@LaunchedEffect
-        val safeBottom = bottomPadding.coerceAtMost((renderer.view.height - topPadding) * 2 / 3).coerceAtLeast(0)
-        map.moveCamera(CameraUpdateFactory.paddingTo(0.0, topPadding.toDouble(), 0.0, safeBottom.toDouble()))
-        if (fitRing && renderer.view.width > 0) {
-            map.moveCamera(CameraUpdateFactory.newCameraPosition(homePosition(map)))
-            fitRing = false
+        val previous = map.cameraPosition
+        val atHome = previous.target?.let {
+            kotlin.math.abs(it.latitude - location.latitude) < 0.0001 &&
+                kotlin.math.abs(it.longitude - location.longitude) < 0.0001 &&
+                fittedZoom?.let { zoom -> kotlin.math.abs(previous.zoom - zoom) < 0.001 } == true
+        } == true
+        map.moveCamera(CameraUpdateFactory.paddingTo(0.0, topPadding.toDouble(), 0.0, cameraInset().toDouble()))
+        if (options.ringKm > 0 && renderer.view.width > 0 && (fittedZoom == null || atHome)) {
+            val home = homePosition(map)
+            // A taller legend may need more room. Do not zoom back and forth as labels change.
+            if (fittedZoom == null || home.zoom < previous.zoom - 0.001) {
+                fittedZoom = home.zoom
+                map.moveCamera(CameraUpdateFactory.newCameraPosition(home))
+            }
         }
     }
     val fallback = if (mode == NativeRadarMode.FORECAST && !showClouds && forecastSource != NativeRadarSource.CHMI_NOWCAST) {
@@ -616,7 +632,9 @@ internal fun NativeRadarScreen(
             OutlinedIconButton(onClick = {
                 feedback()
                 renderer.map?.let { map ->
-                    val target = CameraUpdateFactory.newCameraPosition(homePosition(map))
+                    val home = homePosition(map)
+                    fittedZoom = home.zoom
+                    val target = CameraUpdateFactory.newCameraPosition(home)
                     if (ValueAnimator.areAnimatorsEnabled()) map.animateCamera(target) else map.moveCamera(target)
                 }
             }, modifier = Modifier.size(48.dp).semantics {
@@ -688,7 +706,7 @@ internal fun NativeRadarScreen(
                         nextEnd = if (playing && frames.size > 1)
                             frames[nextRadarPlaybackIndex(frames, frameIndex, speed, playbackRange)].validTime else null,
                         onSettled = { settledLightning = it },
-                        active = visible && availability == LightningAvailability.READY,
+                        visible = visible, active = visible && availability == LightningAvailability.READY,
                         blocked = availability == LightningAvailability.UNAVAILABLE, style = { renderer.map?.style })
                 }
             }),
@@ -744,7 +762,7 @@ internal fun NativeRadarScreen(
                 if (choice != speed) feedback()
                 speeds = IntArray(defaultSpeeds.size) { speeds.getOrElse(it) { defaultSpeeds[it] } }
                     .also { it[speedIndex] = choice }
-                prefs.edit().putInt("speed_$speedIndex", choice).apply()
+                prefs.edit { putInt("speed_$speedIndex", choice) }
             },
             onRetry = {
                 failed = false
@@ -755,8 +773,9 @@ internal fun NativeRadarScreen(
                 .padding(start = 12.dp, end = 12.dp, bottom = controlsGapDp.dp)
                 .widthIn(max = 640.dp).fillMaxWidth()
                 // Leave room for the map buttons in the top corner.
-                .heightIn(max = (maxHeight - (topInsetDp + controlsGapDp + 56).dp)
-                    .coerceAtLeast(120.dp))
+                .heightIn(max = (if (options.ringKm > 0)
+                    (maxHeight - topInsetDp.dp) * (2f / 3f) - controlsGapDp.dp
+                else maxHeight - (topInsetDp + controlsGapDp + 56).dp).coerceAtLeast(120.dp))
                 .onSizeChanged { controlsHeight = it.height },
             smoothed = estimating,
             offerNowcast = czechRadar && !showClouds,
@@ -767,7 +786,7 @@ internal fun NativeRadarScreen(
     }
     if (showOptions) RadarOptionsSheet(options, onReset = {
         speeds = defaultSpeeds.copyOf()
-        prefs.edit().clear().apply()
+        prefs.edit { clear() }
         if (options.start != RadarStart.FORECAST) applyStartOnReturn = true
         options = RadarOptions()
         feedback()

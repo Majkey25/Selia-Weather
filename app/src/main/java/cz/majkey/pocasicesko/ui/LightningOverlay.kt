@@ -21,7 +21,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import android.widget.Toast
 import androidx.compose.ui.layout.onSizeChanged
-import androidx.compose.ui.platform.LocalConfiguration
+import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalUriHandler
@@ -203,6 +203,7 @@ internal fun LightningReadout(
     viewport: NativeRadarBounds,
     visibleArea: NativeRadarBounds,
     zone: ZoneId,
+    visible: Boolean,
     active: Boolean,
     blocked: Boolean,
     history: Boolean,
@@ -231,10 +232,10 @@ internal fun LightningReadout(
             }
         }
     }
-    DisposableEffect(schedule, active, bounds != null) { onDispose { schedule.stop() } }
+    DisposableEffect(schedule, visible, bounds != null) { onDispose { schedule.stop() } }
     var available by remember(provider) { mutableStateOf<LightningCatalogue?>(null) }
     val pending = remember(provider, bounds) { mutableMapOf<LightningWindow, Deferred<Result<LightningImage>>>() }
-    DisposableEffect(pending, active, playing) {
+    DisposableEffect(pending, visible, playing) {
         onDispose {
             pending.values.forEach { it.cancel() }
             pending.clear()
@@ -265,14 +266,24 @@ internal fun LightningReadout(
             if (!playing && cache.get(window) == null) delay(240)
             while (isActive) {
                 try {
-                    val catalogue = schedule.get()
-                    val staged = pending[window]
-                    pending.keys.filter { it != window }.forEach { pending.remove(it)?.cancel() }
-                    val upcoming = nextEnd?.let { archivedLightning(it, Instant.now()) }
-                    if (upcoming != null && upcoming in catalogue && upcoming != window) {
-                        pending[upcoming] = replay.async {
-                            runCatching { load(upcoming).also { ahead = it } }
+                    val catalogue = schedule.get(window)
+                    // Keep at most two playback downloads. A slow one can finish into the cache
+                    // even if the rain timeline has already moved on to the next frame.
+                    pending.entries.removeAll { it.key != window && it.value.isCompleted }
+                    fun stage(target: LightningWindow) = pending.getOrPut(target) {
+                        replay.async { runCatching { load(target).also { ahead = it } } }
+                    }
+                    if (playing && window in catalogue && frame == null && window !in pending) {
+                        if (pending.size >= 2) {
+                            val oldest = pending.entries.first()
+                            oldest.value.join()
+                            pending.remove(oldest.key)
                         }
+                        stage(window)
+                    }
+                    val upcoming = nextEnd?.let { archivedLightning(it, Instant.now()) }
+                    if (playing && pending.size < 2 && upcoming != null && upcoming in catalogue && upcoming != window) {
+                        stage(upcoming)
                     }
                     if (window !in catalogue) {
                         frame = null
@@ -281,7 +292,7 @@ internal fun LightningReadout(
                         delay(120_000L)
                         continue
                     }
-                    if (frame == null) frame = staged?.await()?.getOrThrow() ?: load(window)
+                    if (frame == null) frame = pending[window]?.await()?.getOrThrow() ?: load(window)
                     pending.remove(window)
                     problem = 0
                     return@LaunchedEffect
@@ -324,7 +335,7 @@ internal fun LightningReadout(
                 // Keep a still-valid observation with its timestamp until the independent expiry.
                 if (frame == null) problem = R.string.lightning_failed
             }
-            delay(120_000L)
+            delay(if (frame == null) 30_000L else 120_000L)
         }
     }
     val image = frame
@@ -406,7 +417,7 @@ internal fun LightningReadout(
     // A wrapping interval can change the camera padding and thus which areas are visible.
     // Keep the tallest measured status until the available width or font size changes.
     val density = LocalDensity.current
-    var reserve by remember(LocalConfiguration.current.screenWidthDp, density.fontScale, place.name) {
+    var reserve by remember(LocalWindowInfo.current.containerSize.width, density, place.name) {
         mutableStateOf(60.dp)
     }
     Row(Modifier.fillMaxWidth().padding(vertical = 3.dp).testTag("lightning-status")

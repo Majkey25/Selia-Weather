@@ -88,6 +88,25 @@ class LightningTest {
         schedule.stop()
     }
 
+    @Test fun aFailedRefreshDoesNotBlockKnownArchiveWindowsOrPretendTheyAreLive() = runBlocking {
+        var time = 0L
+        var requests = 0
+        val schedule = LightningSchedule(this, { time }) {
+            if (++requests == 2) error("Index offline")
+            lightningCatalogue(xml)
+        }
+        val published = schedule.get().latest
+        time += 120_001L
+        assertEquals(published, schedule.get(published).latest)
+        assertTrue(runCatching { schedule.get() }.isFailure)
+        assertEquals(published, schedule.get(published).latest)
+        assertTrue(runCatching { schedule.get(LightningWindow(start.plusSeconds(300))) }.isFailure)
+        time += 30_000L
+        assertEquals(published, schedule.get().latest)
+        assertEquals(3, requests)
+        schedule.stop()
+    }
+
     @Test fun paddingCrossingAGridLineDoesNotAlternateRequests() {
         val view = NativeRadarBounds(49.0, 13.42, 51.99, 15.92)
         val larger = lightningBounds(view.copy(north = 52.01))!!

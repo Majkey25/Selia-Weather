@@ -1,7 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="lightning">Lightning</string>
-    <string name="lightning_areas">Lightning areas</string>
+    <string name="lightning_areas">Lightning in view</string>
     <string name="lightning_empty">No flashes detected in view</string>
     <string name="lightning_loading">Loading lightning…</string>
     <string name="lightning_failed">Lightning unavailable</string>

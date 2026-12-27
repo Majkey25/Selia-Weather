@@ -1,7 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="lightning">Blesky</string>
-    <string name="lightning_areas">Oblasti s blesky</string>
+    <string name="lightning_areas">Blesky na mapě</string>
     <string name="lightning_empty">Bez zachycených blesků</string>
     <string name="lightning_loading">Načítám blesky…</string>
     <string name="lightning_failed">Blesky nejsou dostupné</string>

@@ -4,7 +4,7 @@
     <string name="radar_options_close">Zavřít nastavení</string>
     <string name="radar_opacity">Krytí srážek a oblačnosti</string>
     <string name="radar_history">Ukázat i blesky z předchozích 5 minut</string>
-    <string name="radar_smooth">Plynulé přechody bez vrstvy blesků</string>
+    <string name="radar_smooth">Plynulé přechody při vypnutých blescích</string>
     <string name="radar_ring">Poloměr kružnice (km)</string>
     <string name="radar_ring_off">Vyp.</string>
     <string name="radar_start">Při otevření radaru zobrazit</string>
@@ -17,6 +17,7 @@
     <string name="radar_area_note">Vzdálenost a směr jsou přibližné a vztahují se k oblasti záblesků na mapě vůči vybranému místu. Družice neurčí přesné místo úderu.</string>
     <string name="radar_directions">S SV V JV J JZ Z SZ</string>
     <string name="radar_archive">Archiv</string>
+    <string name="radar_archive_pending">Na snímek blesků se ještě čeká</string>
     <string name="radar_archive_missing">Pro tento čas chybí snímek blesků</string>
     <string name="radar_hide_controls">Sbalit ovládání radaru</string>
     <string name="radar_show_controls">Rozbalit ovládání radaru</string>

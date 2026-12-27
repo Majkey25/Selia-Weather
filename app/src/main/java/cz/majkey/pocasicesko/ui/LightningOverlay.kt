@@ -287,7 +287,8 @@ internal fun LightningReadout(
                     }
                     if (window !in catalogue) {
                         frame = null
-                        problem = R.string.radar_archive_missing
+                        problem = if (window.start > catalogue.latest.start) R.string.radar_archive_pending
+                            else R.string.radar_archive_missing
                         if (playing || window.start < catalogue.first) return@LaunchedEffect
                         delay(120_000L)
                         continue
@@ -371,7 +372,7 @@ internal fun LightningReadout(
         if (layer != null && trail != null) {
             layer.addSource(GeoJsonSource(TRAIL, trail.features))
             layer.addLayerBelow(CircleLayer(TRAIL, TRAIL).withProperties(circleColor("#FFFFFF"),
-                circleRadius(2.5f), circleStrokeWidth(1.6f), circleStrokeColor("#6944CC")),
+                circleRadius(3.2f), circleStrokeWidth(1.8f), circleStrokeColor("#5F34CB")),
                 if (layer.getLayer(BOLTS) != null) BOLTS else "selected-place")
         }
         onDispose {
@@ -451,7 +452,7 @@ internal fun LightningReadout(
                         Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.clearAndSetSemantics {
                             contentDescription = "$priorLabel $time"
                         }) {
-                            Spacer(Modifier.size(9.dp).background(Color.White, CircleShape)
+                            Spacer(Modifier.size(10.dp).background(Color.White, CircleShape)
                                 .border(2.dp, LightningInk, CircleShape))
                             Spacer(Modifier.width(4.dp))
                             Text(time, style = MaterialTheme.typography.labelMedium)

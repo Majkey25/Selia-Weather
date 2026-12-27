@@ -4,7 +4,7 @@
     <string name="radar_options_close">Fermer les réglages</string>
     <string name="radar_opacity">Opacité des pluies et des nuages</string>
     <string name="radar_history">Afficher les éclairs des 5 minutes précédentes</string>
-    <string name="radar_smooth">Transitions fluides sans la couche des éclairs</string>
+    <string name="radar_smooth">Transitions fluides quand les éclairs sont masqués</string>
     <string name="radar_ring">Rayon du cercle (km)</string>
     <string name="radar_ring_off">Aucun</string>
     <string name="radar_start">À l’ouverture du radar</string>
@@ -17,6 +17,7 @@
     <string name="radar_area_note">La distance et la direction situent une zone d’éclairs visible par rapport au lieu choisi. Le satellite ne localise pas le point d’impact.</string>
     <string name="radar_directions">N NE E SE S SO O NO</string>
     <string name="radar_archive">Archives</string>
+    <string name="radar_archive_pending">Image des éclairs pas encore publiée</string>
     <string name="radar_archive_missing">Pas d’image des éclairs à cette heure</string>
     <string name="radar_hide_controls">Réduire les commandes</string>
     <string name="radar_show_controls">Développer les commandes</string>

@@ -1,7 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="lightning">Éclairs</string>
-    <string name="lightning_areas">Zones avec éclairs</string>
+    <string name="lightning_areas">Éclairs sur la carte</string>
     <string name="lightning_empty">Aucune détection dans cette vue</string>
     <string name="lightning_loading">Chargement des éclairs…</string>
     <string name="lightning_failed">Éclairs indisponibles</string>

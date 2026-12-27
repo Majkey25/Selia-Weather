@@ -210,6 +210,8 @@ class NativeRadarTest {
         slow.set(true)
         compose.onNodeWithTag("radar-play").performClick()
         compose.waitUntil(15_000) {
+            // The archive must begin with a past frame, not the still-unpublished newest window.
+            assertFalse(hasLabel(context.getString(R.string.radar_archive_pending)))
             completedSlowImages.get() >= 2 && hasLabel(context.getString(R.string.radar_archive)) &&
                 hasLabel(context.getString(R.string.lightning_areas))
         }

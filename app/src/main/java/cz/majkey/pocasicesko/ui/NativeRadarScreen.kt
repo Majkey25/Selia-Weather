@@ -26,6 +26,7 @@ import androidx.compose.ui.layout.onSizeChanged
 import android.content.Context
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.core.content.edit
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
@@ -349,8 +350,10 @@ internal fun NativeRadarScreen(
         return CameraPosition.Builder(map.cameraPosition)
             .target(LatLng(location.latitude, location.longitude)).zoom(zoom).build()
     }
+    val windowSize = LocalWindowInfo.current.containerSize
+    var fittedHere by remember(renderer, windowSize) { mutableStateOf(false) }
     LaunchedEffect(visible, ready, renderer, controlsHeight, topPadding, bottomPadding,
-        location.latitude, location.longitude, options.ringKm) {
+        location.latitude, location.longitude, options.ringKm, windowSize) {
         val map = renderer.map ?: return@LaunchedEffect
         if (!visible || !ready || controlsHeight == 0 || renderer.view.height == 0) return@LaunchedEffect
         val previous = map.cameraPosition
@@ -362,8 +365,9 @@ internal fun NativeRadarScreen(
         map.moveCamera(CameraUpdateFactory.paddingTo(0.0, topPadding.toDouble(), 0.0, cameraInset().toDouble()))
         if (options.ringKm > 0 && renderer.view.width > 0 && (fittedZoom == null || atHome)) {
             val home = homePosition(map)
-            // A taller legend may need more room. Do not zoom back and forth as labels change.
-            if (fittedZoom == null || home.zoom < previous.zoom - 0.001) {
+            // Refit both ways after rotation. Changes to the legend alone may only zoom out.
+            if (!fittedHere || fittedZoom == null || home.zoom < previous.zoom - 0.001) {
+                fittedHere = true
                 fittedZoom = home.zoom
                 map.moveCamera(CameraUpdateFactory.newCameraPosition(home))
             }
@@ -726,6 +730,12 @@ internal fun NativeRadarScreen(
             onPlayPause = {
                 feedback()
                 if (!playing) skippedFrames = false
+                if (mode == NativeRadarMode.OBSERVED && frameIndex == frames.lastIndex && frames.size > 1) {
+                    // New radar can arrive before satellite coverage. Start replay in the archive
+                    // and resume automatic updates when pausing on the newest observation.
+                    if (playing) selectedTime = null
+                    else if (lightning) selectedTime = frames.first().validTime.epochSecond
+                }
                 playing = !playing
             },
             onSeek = {

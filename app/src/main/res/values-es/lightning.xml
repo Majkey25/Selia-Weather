@@ -1,7 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="lightning">Rayos</string>
-    <string name="lightning_areas">Zonas con rayos</string>
+    <string name="lightning_areas">Rayos en el mapa</string>
     <string name="lightning_empty">Sin detecciones en esta vista</string>
     <string name="lightning_loading">Cargando rayos…</string>
     <string name="lightning_failed">Rayos no disponibles</string>

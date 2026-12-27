@@ -112,6 +112,8 @@ class RadarControlsTest {
         assertTrue(marks.size in 2..1024)
         assertEquals(0, flashProximity(lit, bounds, view, 49.5, 12.5)?.km)
         assertEquals(6, flashProximity(lit, bounds, view, 49.5, 14.0)?.sector)
+        assertNull(flashProximity(lit, bounds, view, 49.5, 20.0))
+        assertNull(flashProximity(lit, bounds, view, 53.0, 12.5))
         lit.clear()
         assertNull(flashProximity(lit, bounds, view, 49.5, 12.5))
     }

@@ -4,7 +4,7 @@
     <string name="radar_options_close">Close settings</string>
     <string name="radar_opacity">Rain and cloud opacity</string>
     <string name="radar_history">Show the previous 5 minutes of lightning</string>
-    <string name="radar_smooth">Smooth playback without lightning</string>
+    <string name="radar_smooth">Smooth transitions when lightning is off</string>
     <string name="radar_ring">Distance ring (km)</string>
     <string name="radar_ring_off">Off</string>
     <string name="radar_start">Open radar with</string>
@@ -17,6 +17,7 @@
     <string name="radar_area_note">Distance and direction refer to a visible flash area relative to the selected place. The satellite cannot pinpoint a ground strike.</string>
     <string name="radar_directions">N NE E SE S SW W NW</string>
     <string name="radar_archive">Archive</string>
+    <string name="radar_archive_pending">Lightning image not yet published</string>
     <string name="radar_archive_missing">No matching lightning image</string>
     <string name="radar_hide_controls">Collapse radar controls</string>
     <string name="radar_show_controls">Expand radar controls</string>

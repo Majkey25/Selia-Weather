@@ -91,6 +91,8 @@ internal fun flashProximity(
     latitude: Double,
     longitude: Double,
 ): FlashProximity? {
+    // Panning to another region must not imply that the map covers the selected place.
+    if (latitude !in bounds.south..bounds.north || longitude !in bounds.west..bounds.east) return null
     val size = LIGHTNING_SIZE
     val north = radarMercatorY(bounds.north)
     val dy = (north - radarMercatorY(bounds.south)) / size

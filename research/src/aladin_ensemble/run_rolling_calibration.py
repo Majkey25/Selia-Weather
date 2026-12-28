@@ -6,8 +6,9 @@ import argparse
 import hashlib
 import json
 import sqlite3
+import sys
 from collections import Counter, defaultdict
-from collections.abc import Callable, Sequence
+from collections.abc import Callable, Iterable, Sequence
 from contextlib import closing
 from dataclasses import astuple
 from datetime import UTC, datetime
@@ -182,14 +183,16 @@ def update_candidates(
     connection: sqlite3.Connection, now: int,
 ) -> tuple[dict[str, Counter[str]], list[JsonValue]]:
     grouped: dict[Segment, list[Case]] = defaultdict(list)
-    cases = cast(Sequence[tuple[str, int, str, int, int, str, float]], connection.execute("""
+    # Stream the join so raw predictor JSON and decoded cases don't both fill memory.
+    cases = cast(Iterable[tuple[str, int, str, int, int, str, float]], connection.execute("""
         SELECT f.station, f.valid, f.variable, f.horizon, f.captured, f.predictors, o.value
         FROM forecasts AS f JOIN observations AS o USING (station, valid, variable)
         WHERE o.value IS NOT NULL AND f.captured < f.valid AND f.valid <= ?
         ORDER BY f.station, f.valid, f.variable, f.horizon
-        """, (now,)).fetchall())
+        """, (now,)))
     coverage: dict[str, Counter[str]] = {region: Counter() for region in COHORT}
     for site, valid, variable, horizon, captured, predictors, observed in cases:
+        site = sys.intern(site)
         region = STATION_REGIONS[site]
         coverage[region][site] += 1
         segment = Segment(region, variable, *HORIZONS[horizon])
@@ -265,8 +268,9 @@ def _station_anchors(
 
 
 def _weights(value: str) -> dict[str, float]:
-    # Predictor vectors are written by the checked provider parser in the same schema.
-    return cast(dict[str, float], json.loads(value))
+    # Each JSON row repeats the same handful of provider model names.
+    weights = cast(dict[str, float], json.loads(value))
+    return {sys.intern(name): weight for name, weight in weights.items()}
 
 
 def _digest(data: bytes) -> str:

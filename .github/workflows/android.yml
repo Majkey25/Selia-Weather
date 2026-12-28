@@ -4,8 +4,23 @@ on:
   workflow_dispatch:
   push:
     branches: [main]
+    # Research has its own CI. Android tests still read docs/play.html and store metadata.
+    paths-ignore:
+      - "research/**"
+      - "*.md"
+      - "docs/**/*.md"
+      - ".github/FUNDING.yml"
+      - ".github/ISSUE_TEMPLATE/**"
+      - ".github/pull_request_template.md"
   pull_request:
     branches: [main]
+    paths-ignore:
+      - "research/**"
+      - "*.md"
+      - "docs/**/*.md"
+      - ".github/FUNDING.yml"
+      - ".github/ISSUE_TEMPLATE/**"
+      - ".github/pull_request_template.md"
 
 permissions:
   contents: read

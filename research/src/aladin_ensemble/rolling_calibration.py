@@ -6,6 +6,7 @@ from collections import Counter, defaultdict
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 from datetime import UTC, date, datetime, timedelta
+from functools import lru_cache
 from statistics import fmean, median
 from typing import NamedTuple
 
@@ -34,6 +35,12 @@ class Segment(NamedTuple):
     lead_end: int
 
 
+# All stations and segments share four six-hourly timestamps per UTC day.
+@lru_cache(maxsize=KEEP_DAYS * 4)
+def _utc_day(valid: int) -> date:
+    return datetime.fromtimestamp(valid, UTC).date()
+
+
 @dataclass(frozen=True, slots=True)
 class Case:
     station: str
@@ -44,7 +51,7 @@ class Case:
 
     @property
     def day(self) -> date:
-        return datetime.fromtimestamp(self.valid, UTC).date()
+        return _utc_day(self.valid)
 
 
 @dataclass(frozen=True, slots=True)

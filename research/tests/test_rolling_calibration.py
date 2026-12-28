@@ -53,6 +53,17 @@ def test_training_uses_recent_complete_days_and_freezes_the_training_sites() -> 
     assert train_segment(_cases(-89, 0), LOCK) is None
 
 
+def test_training_counts_utc_days_across_midnight() -> None:
+    recent = _cases(-89, 0)
+    midnight = LOCK - 89 * DAY
+
+    def extra(valid: int) -> tuple[Case, ...]:
+        return tuple(Case(site, valid - 6 * HOUR, valid, 10.0, MODELS) for site in SITES)
+
+    assert train_segment((*extra(midnight - 1), *recent), LOCK) is not None
+    assert train_segment((*extra(midnight + 1), *recent), LOCK) is None
+
+
 def test_only_post_lock_forecasts_with_enough_sites_can_pass() -> None:
     candidate = Candidate({"a": 0.5, "b": 0.5}, SITES)
     holdout = _cases(HOLDOUT_START, HOLDOUT_END)
@@ -210,6 +221,22 @@ def test_join_shares_names_but_keeps_each_forecast(monkeypatch: pytest.MonkeyPat
     assert first.station is second.station
     assert all(a is b for a, b in zip(first.models, second.models, strict=True))
     assert [row.models["icon_seamless"] for row in collected] == [2, 1]
+
+
+def test_join_accepts_whitespace_but_rejects_trailing_predictor_data() -> None:
+    with closing(sqlite3.connect(":memory:")) as connection, connection:
+        connection.executescript(SCHEMA)
+        key = (SITES[0], LOCK, VARIABLES[0])
+        connection.execute("INSERT INTO observations VALUES (?, ?, ?, 10, 'test')", key)
+        connection.execute(
+            "INSERT INTO forecasts VALUES (?, ?, ?, 0, ?, ?, 'test', 0)",
+            (*key, LOCK - 6 * HOUR, json.dumps(MODELS) + "\n"),
+        )
+        coverage, _ = update_candidates(connection, LOCK)
+        assert coverage["CZECHIA"][SITES[0]] == 1
+        connection.execute("UPDATE forecasts SET predictors = predictors || '{}'")
+        with pytest.raises(json.JSONDecodeError, match="Extra data"):
+            update_candidates(connection, LOCK)
 
 
 def test_monthly_lock_and_mature_verdict_are_persisted(tmp_path: Path) -> None:

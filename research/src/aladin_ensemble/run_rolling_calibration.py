@@ -48,6 +48,7 @@ from .types import ForecastPoint
 
 SCHEMA_VERSION = 2
 MAX_STATE_BYTES = 250_000_000
+_PREDICTOR_DECODER = json.JSONDecoder()
 SCHEMA = """
 CREATE TABLE IF NOT EXISTS contract (identity TEXT PRIMARY KEY, stations TEXT NOT NULL);
 CREATE TABLE IF NOT EXISTS forecasts (
@@ -182,7 +183,7 @@ def run(
 def update_candidates(
     connection: sqlite3.Connection, now: int,
 ) -> tuple[dict[str, Counter[str]], list[JsonValue]]:
-    grouped: dict[Segment, list[Case]] = defaultdict(list)
+    grouped: dict[tuple[str, str, int, int], list[Case]] = defaultdict(list)
     # Stream the join so raw predictor JSON and decoded cases don't both fill memory.
     cases = cast(Iterable[tuple[str, int, str, int, int, str, float]], connection.execute("""
         SELECT f.station, f.valid, f.variable, f.horizon, f.captured, f.predictors, o.value
@@ -195,8 +196,10 @@ def update_candidates(
         site = sys.intern(site)
         region = STATION_REGIONS[site]
         coverage[region][site] += 1
-        segment = Segment(region, variable, *HORIZONS[horizon])
-        grouped[segment].append(Case(site, captured, valid, observed, _weights(predictors)))
+        first, last = HORIZONS[horizon]
+        grouped[region, variable, first, last].append(
+            Case(site, captured, valid, observed, _weights(predictors))
+        )
 
     month = datetime.fromtimestamp(now, UTC).strftime("%Y-%m")
     existing = connection.execute("SELECT 1 FROM candidates WHERE month=?", (month,)).fetchone()
@@ -267,9 +270,15 @@ def _station_anchors(
     return anchors
 
 
-def _weights(value: str) -> dict[str, float]:
+def _weights(value: str | bytes) -> dict[str, float]:
+    # _json writes compact objects. Fall back to loads for whitespace or trailing data.
+    if isinstance(value, str) and value.startswith("{"):
+        weights, end = _PREDICTOR_DECODER.raw_decode(value)
+        if end != len(value):
+            weights = json.loads(value)
+    else:
+        weights = json.loads(value)
     # Each JSON row repeats the same handful of provider model names.
-    weights = cast(dict[str, float], json.loads(value))
     return {sys.intern(name): weight for name, weight in weights.items()}
 
 

@@ -20,7 +20,7 @@ from aladin_ensemble.rolling_calibration import (
     evaluate_segment,
     train_segment,
 )
-from aladin_ensemble.run_rolling_calibration import run, update_candidates
+from aladin_ensemble.run_rolling_calibration import SCHEMA, run, update_candidates
 from aladin_ensemble.sources.rolling_weather import COHORT, STATION_REGIONS, parse_observations
 from aladin_ensemble.types import ForecastPoint
 
@@ -184,6 +184,32 @@ def test_workflow_state_resumes_and_preserves_a_failed_update(tmp_path: Path) ->
     with pytest.raises(OSError, match="provider unavailable"):
         run_fixture()
     assert state.read_bytes() == before_call
+
+
+def test_join_shares_names_but_keeps_each_forecast(monkeypatch: pytest.MonkeyPatch) -> None:
+    collected: list[Case] = []
+
+    def collect(cases: list[Case], locked_at: int) -> None:
+        collected.extend(cases)
+
+    monkeypatch.setattr("aladin_ensemble.run_rolling_calibration.train_segment", collect)
+    with closing(sqlite3.connect(":memory:")) as connection, connection:
+        connection.executescript(SCHEMA)
+        for day in (2, 1):
+            valid = LOCK - day * DAY
+            key = (SITES[0], valid, VARIABLES[0])
+            models = {"icon_seamless": day, "gfs_seamless": 5, "ecmwf_ifs025": 10}
+            connection.execute(
+                "INSERT INTO forecasts VALUES (?, ?, ?, 0, ?, ?, 'test', 0)",
+                (*key, valid - 6 * HOUR, json.dumps(models)),
+            )
+            connection.execute("INSERT INTO observations VALUES (?, ?, ?, 10, 'test')", key)
+        update_candidates(connection, LOCK)
+
+    first, second = collected
+    assert first.station is second.station
+    assert all(a is b for a, b in zip(first.models, second.models, strict=True))
+    assert [row.models["icon_seamless"] for row in collected] == [2, 1]
 
 
 def test_monthly_lock_and_mature_verdict_are_persisted(tmp_path: Path) -> None:

@@ -74,3 +74,101 @@ test("hourly weather symbols follow precipitation onset and clearing in both vie
   hourly.time[1]+=60;
   assert.equal(hourRows(data,start*1000)[0].code,0);
 });
+
+async function forecastPage(t) {
+  const events = new EventTarget(), elements = new Map();
+  class Element {
+    children = [];
+    dataset = {};
+    classList = {toggle(){}, remove(){}};
+    get childElementCount() { return this.children.length; }
+    append(...nodes) { this.children.push(...nodes); }
+    replaceChildren(...nodes) { this.children = nodes; }
+    setAttribute(key,value) { this[key] = String(value); }
+    removeAttribute(key) { delete this[key]; }
+    focus() {}
+    querySelector() { return new Element(); }
+    querySelectorAll(selector) {
+      if (selector==="details[open]") return this.children.filter(d=>d.open);
+      if (selector===".hour") return this.children[0].children.filter(b=>b.className==="hour");
+      throw Error(selector);
+    }
+  }
+  const get = id => {
+    if (!elements.has(id)) elements.set(id,new Element());
+    return elements.get(id);
+  };
+  const start = fixture.current.time, time = Array.from({length:25},(_,i)=>start+3600*i);
+  const zeros = time.map(()=>0);
+  const data = {...fixture,hourly:{time,temperature_2m:zeros,weather_code:zeros,precipitation:zeros}};
+  let now = start*1000-60000;
+  t.mock.method(Date,"now",()=>now);
+  const addEventListener = events.addEventListener.bind(events), network = {onLine:true};
+  const fire = type=>events.dispatchEvent(new Event(type));
+  const globals = {
+    addEventListener, navigator:network, window:{scrollTo(){}}, setInterval:cb=>addEventListener("tick",cb),
+    document:{addEventListener,getElementById:get,querySelector:get,createElement:()=>new Element(),createElementNS:()=>new Element()},
+    fetch:async()=>({ok:network.onLine,json:async()=>({...data,current:{...data.current,temperature_2m:8}})})
+  };
+  for (const [key,value] of Object.entries(globals)) {
+    const saved = Object.getOwnPropertyDescriptor(globalThis,key);
+    Object.defineProperty(globalThis,key,{configurable:true,value});
+    t.after(()=>saved ? Object.defineProperty(globalThis,key,saved) : delete globalThis[key]);
+  }
+  await import("./app.mjs?"+encodeURIComponent(t.name));
+  const forecast = {place:HOME,stamp:now,preferred:"best",actual:"best",data};
+  const file = {text:async()=>JSON.stringify({version:1,forecast})};
+  await get("open").onchange({target:{files:[file]}});
+  assert.equal(get("temp").textContent,"0°");
+  const hours = ()=>get("hours").querySelectorAll(".hour");
+  return {get,hours,network,fire,advance:ms=>{ now+=ms; }};
+}
+
+test("connectivity changes and repeated refresh failures keep the selected hour and open day", async t => {
+  const {get,hours,network,fire} = await forecastPage(t);
+  const selected = hours()[3], day = get("days").children[0], icon = get(".hero-sky").children[0];
+  selected.onclick();
+  day.open = true;
+  day.ontoggle();
+  network.onLine = false;
+  fire("offline");
+  assert.match(get("status").textContent,/Offline/);
+  for (let i=0;i<2;i++) {
+    await get("refresh").onclick();
+    assert.match(get("status").textContent,/nezdařilo/);
+  }
+  network.onLine = true;
+  fire("online");
+  assert.doesNotMatch(get("status").textContent,/Offline/);
+  assert.ok(hours()[3]===selected);
+  assert.ok(get("days").children[0]===day);
+  assert.ok(get(".hero-sky").children[0]===icon);
+  assert.equal(selected["aria-pressed"],"true");
+});
+
+test("a new snapshot, first interval start, cache age and hour rollover update the forecast", async t => {
+  const {get,hours,network,fire,advance} = await forecastPage(t);
+  hours()[3].onclick();
+  await get("refresh").onclick();
+  assert.equal(get("temp").textContent,"8°");
+  assert.doesNotMatch(get("status").textContent,/nezdařilo|Uložená/);
+  assert.equal(get("outlook").textContent,"");
+  advance(60000); // The same 24 dry intervals now cover the present.
+  fire("tick");
+  assert.match(get("outlook").textContent,/Bez srážek/);
+  const first = hours()[0];
+  advance(59*60000);
+  fire("tick");
+  assert.match(get("status").textContent,/Uložená/);
+  assert.ok(hours()[0]===first);
+  advance(60000);
+  network.onLine = false;
+  fire("offline");
+  assert.equal(hours()[2]["aria-pressed"],"true");
+  advance(3600000);
+  fire("tick");
+  assert.equal(get("temp").textContent,"8°");
+  advance(1);
+  fire("tick");
+  assert.equal(get("temp").textContent,"—");
+});

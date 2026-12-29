@@ -3,10 +3,12 @@ package cz.majkey.pocasicesko.data
 import cz.majkey.pocasicesko.BuildConfig
 import java.io.File
 import java.io.IOException
+import java.lang.ref.WeakReference
 import java.net.HttpURLConnection
 import java.net.URL
 import java.nio.file.Files
 import java.nio.file.StandardCopyOption
+import java.security.MessageDigest
 import java.time.Instant
 import java.time.LocalDate
 import java.time.ZoneOffset
@@ -23,6 +25,16 @@ internal class HistoryRepository(
     private val fetchText: (String) -> String = ::requestPowerHistory,
     private val now: () -> Instant = Instant::now,
 ) {
+    // Guarded by CACHE_LOCK. Only parsed content is reusable, never the request location or file time.
+    private var memo: ParsedHistory? = null
+
+    private class ParsedHistory(
+        val digest: ByteArray,
+        // The screen holds this list while it displays history. Allow collection after dismissal.
+        val days: WeakReference<List<HistoricalDay>>,
+        val sourceVersion: String,
+    )
+
     suspend fun fetch(location: CzechLocation): HistoryArchive = withContext(Dispatchers.IO) {
         val requestedAt = now()
         val cache = cacheFile(location)
@@ -39,7 +51,7 @@ internal class HistoryRepository(
             val archive = parsePowerHistory(json, location, requestedAt.toEpochMilli())
             currentCoroutineContext().ensureActive()
             try {
-                writeCache(cache, bytes, requestedAt.toEpochMilli())
+                writeCache(cache, bytes, archive)
             } catch (_: IOException) {
                 // Cache failures must not discard a valid downloaded archive.
             }
@@ -62,7 +74,17 @@ internal class HistoryRepository(
     private fun readCacheOrNull(file: File, location: CzechLocation): HistoryArchive? = synchronized(CACHE_LOCK) {
         if (!file.isFile || file.length() > MAX_RESPONSE_BYTES) return@synchronized null
         try {
-            parsePowerHistory(file.readText(Charsets.UTF_8), location, file.lastModified())
+            val bytes = file.readBytes()
+            val modifiedAt = file.lastModified()
+            val digest = digest(bytes)
+            val previous = memo
+            val days = previous?.days?.get()
+            if (days != null && previous.digest.contentEquals(digest)) {
+                HistoryArchive(location, days, previous.sourceVersion, modifiedAt)
+            } else {
+                parsePowerHistory(bytes.toString(Charsets.UTF_8), location, modifiedAt)
+                    .also { remember(digest, it) }
+            }
         } catch (_: IOException) {
             null
         } catch (_: JSONException) {
@@ -70,7 +92,17 @@ internal class HistoryRepository(
         }
     }
 
-    private fun writeCache(file: File, bytes: ByteArray, modifiedAtEpochMillis: Long) = synchronized(CACHE_LOCK) {
+    private fun digest(bytes: ByteArray): ByteArray = MessageDigest.getInstance("SHA-256").digest(bytes)
+
+    private fun remember(digest: ByteArray, archive: HistoryArchive) {
+        memo = if (archive.days.size <= MAX_MEMO_DAYS && archive.sourceVersion.length <= MAX_MEMO_VERSION_LENGTH) {
+            ParsedHistory(digest, WeakReference(archive.days), archive.sourceVersion)
+        } else {
+            null
+        }
+    }
+
+    private fun writeCache(file: File, bytes: ByteArray, archive: HistoryArchive) = synchronized(CACHE_LOCK) {
         if (!cacheDirectory.isDirectory && !cacheDirectory.mkdirs()) {
             throw IOException("History cache directory could not be created.")
         }
@@ -84,10 +116,11 @@ internal class HistoryRepository(
                 output.write(bytes)
                 output.fd.sync()
             }
-            if (!temporary.toFile().setLastModified(modifiedAtEpochMillis)) {
+            if (!temporary.toFile().setLastModified(archive.accessedAtEpochMillis)) {
                 throw IOException("History cache timestamp could not be set.")
             }
             Files.move(temporary, file.toPath(), StandardCopyOption.ATOMIC_MOVE, StandardCopyOption.REPLACE_EXISTING)
+            remember(digest(bytes), archive)
         } finally {
             Files.deleteIfExists(temporary)
         }
@@ -111,6 +144,8 @@ internal class HistoryRepository(
         private const val BASE_URL = "https://power.larc.nasa.gov/api/temporal/daily/point"
         private val PARAMETERS = POWER_HISTORY_UNITS.keys.joinToString(",")
         private const val HISTORY_YEAR_COUNT = 5L
+        private const val MAX_MEMO_DAYS = HISTORY_YEAR_COUNT * 365 + 2 // At most two leap days in five years.
+        private const val MAX_MEMO_VERSION_LENGTH = 128
         private const val SOURCE_LAG_DAYS = 2L
         private const val CACHE_TTL_MILLIS = 24L * 60L * 60L * 1_000L
         private const val MAX_CACHE_FILES = 12

@@ -2,6 +2,7 @@ package cz.majkey.pocasicesko.data
 
 import java.time.LocalDate
 import java.time.format.DateTimeFormatter
+import java.util.Collections
 import org.json.JSONException
 import org.json.JSONObject
 
@@ -157,7 +158,7 @@ internal fun parsePowerHistory(
     if (days.none(HistoricalDay::hasData)) throw JSONException("NASA POWER response contains no usable daily history.")
     return HistoryArchive(
         location = location,
-        days = days,
+        days = Collections.unmodifiableList(days),
         sourceVersion = header?.optJSONObject("api")?.optString("version")
             ?.takeIf(String::isNotBlank) ?: "unknown",
         accessedAtEpochMillis = accessedAtEpochMillis,

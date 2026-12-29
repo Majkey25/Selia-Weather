@@ -7,6 +7,15 @@ import kotlin.math.max
 import kotlin.math.min
 import kotlin.math.roundToInt
 
+/** A fresh identity per fetch, even at the same URL. Treat the bytes and their decoded pixels as immutable. */
+internal class RadarImage<T> private constructor(val value: T, val id: Id) {
+    constructor(value: T) : this(value, Id())
+    class Id
+
+    /** Only for deterministic decoding and scaling of this image. The result retains no reference to [value]. */
+    fun <R> withPixels(pixels: R) = RadarImage(pixels, id)
+}
+
 /** Row-major, non-premultiplied ARGB pixels in `Bitmap.getPixels` order. */
 internal class RadarRaster(val width: Int, val height: Int, val pixels: IntArray) {
     init { require(width > 0 && height > 0 && pixels.size == width * height) { "Invalid radar raster." } }
@@ -130,6 +139,38 @@ internal class RadarInterpolation private constructor(
         }
 
         fun color(): Int = unpremultiply(a, r, g, b)
+    }
+
+    /** One playback session. Keep at most a day of hourly matches, never their input images. */
+    class MotionCache {
+        private data class Key(val from: RadarImage.Id, val to: RadarImage.Id, val width: Int, val height: Int)
+        private class Match(val field: RadarMotionField, val usesBlood: Boolean)
+        private val matches = object : LinkedHashMap<Key, Match>(32, 0.75f, true) {
+            override fun removeEldestEntry(eldest: MutableMap.MutableEntry<Key, Match>?) = size > 24
+        }
+
+        fun prepare(
+            first: RadarImage<RadarRaster>,
+            second: RadarImage<RadarRaster>,
+            canContinue: () -> Boolean = { true },
+        ): RadarInterpolation? {
+            val from = first.value
+            val to = second.value
+            if (from.width != to.width || from.height != to.height) return null
+            val key = Key(first.id, second.id, from.width, from.height)
+            synchronized(matches) { matches[key] }?.let {
+                return if (canContinue()) RadarInterpolation(from, to, it.field, it.usesBlood)
+                else RadarInterpolation(from, to, null)
+            }
+            val blend = create(from, to, canContinue = canContinue) ?: return null
+            val field = blend.motion ?: return blend
+            if (!canContinue()) return RadarInterpolation(from, to, null)
+            // At most 24 x 4096 vectors (768 KiB). Cancelled lookahead can overlap a new preparation.
+            if (field.dx.size <= 4096) {
+                synchronized(matches) { matches[key] = Match(field, blend.usesBlood) }
+            }
+            return blend
+        }
     }
 
     companion object {

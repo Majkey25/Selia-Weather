@@ -1413,7 +1413,7 @@ private class NativeRadarRenderer(
         } catch (error: Exception) {
             if (!closed) {
                 ids.forEach { style.removeLayer(it); style.removeSource(it) }
-                oldLayers.forEach { it.setProperties(rasterOpacity(weatherOpacity)) }
+                if (currentLayers === old) oldLayers.forEach { it.setProperties(rasterOpacity(weatherOpacity)) }
             }
             throw error
         }

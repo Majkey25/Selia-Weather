@@ -6,6 +6,9 @@ import java.time.ZoneOffset
 import java.time.format.DateTimeFormatter
 import java.util.Base64
 import java.util.Locale
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.async
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -54,13 +57,103 @@ class ChmiRadarDataTest {
         assertEquals(2, requests.size)
     }
 
+    private fun observationIndex(latest: Instant, count: Int = 24) = (count - 1 downTo 0).joinToString("") {
+        link("$observedPrefix${format.format(latest.minusSeconds(300L * it))}.0.png")
+    }.encodeToByteArray()
+
+    @Test fun automaticReturnsReuseOnlyTheCurrentIssueAndKeepItsLoadTime() = runBlocking {
+        for (mode in NativeRadarMode.entries) {
+            var listings = 0
+            var images = 0
+            var latest = run
+            val provider = NativeRadarData { url, _ ->
+                if (url.endsWith("/")) {
+                    listings++
+                    if (mode == NativeRadarMode.OBSERVED) observationIndex(latest)
+                    else link("$forecastPrefix${format.format(latest)}.ft60s10.tar").encodeToByteArray()
+                } else {
+                    images++
+                    if (mode == NativeRadarMode.OBSERVED) png() else archive(latest)
+                }
+            }
+            suspend fun load(at: Instant, reuse: Boolean = true) = (provider.fetch(
+                mode, chmiRadarCoverage, at, NativeRadarSource.CHMI_NOWCAST, czechObservations = true,
+                allowChmiReuse = reuse,
+            ) as NativeRadarResult.Success).snapshot
+            val first = load(now, reuse = false)
+            val next = run.plusSeconds(300)
+            assertEquals(first, load(next.minusNanos(1)))
+            assertTrue(provider.chmiFrameBytes(first.frames.last()).contentEquals(png()))
+            assertEquals(1, listings)
+            assertEquals(1, images)
+            load(now.plusSeconds(1)) // Clock moved back since the return.
+            load(now.plusSeconds(2), reuse = false)
+            assertEquals(3, listings)
+            assertEquals(first.frames, load(next).frames)
+            assertEquals(4, listings)
+            latest = next
+            val fresh = load(next.plusSeconds(1))
+            assertEquals(next, fresh.frames.first().run ?: fresh.horizon)
+            assertEquals(5, listings)
+            assertEquals(2, images)
+        }
+    }
+
+    @Test fun observationHistoryCanExpireOrFillInWithinTheSameIssue() = runBlocking {
+        var count = 25
+        val source = ChmiRadarData { url, _ -> if (url.endsWith("/")) observationIndex(run, count) else png() }
+        assertEquals(25, source.observations(run).frames.size)
+        count = 23
+        assertEquals(23, source.observations(now, allowReuse = true).frames.size)
+        count = 24
+        assertEquals(24, source.observations(now.plusSeconds(1), allowReuse = true).frames.size)
+    }
+
+    @Test fun failedOrCancelledRefreshCannotTurnIntoACachedSuccess() = runBlocking {
+        var listings = 0
+        val source = ChmiRadarData { url, _ ->
+            if (!url.endsWith("/")) archive(run) else when (++listings) {
+                2 -> throw java.io.IOException()
+                4 -> throw CancellationException()
+                else -> link("$forecastPrefix${format.format(run)}.ft60s10.tar").encodeToByteArray()
+            }
+        }
+        val first = source.nowcast(now)
+        assertThrows(java.io.IOException::class.java) { runBlocking { source.nowcast(now) } }
+        assertEquals(first, source.nowcast(now, allowReuse = true))
+        assertThrows(CancellationException::class.java) { runBlocking { source.nowcast(now) } }
+        assertEquals(first, source.nowcast(now, allowReuse = true))
+        assertEquals(5, listings)
+    }
+
+    @Test fun lateDownloadReplacingTheLatestRasterForcesRevalidation() = runBlocking {
+        val started = CompletableDeferred<Unit>()
+        val finish = CompletableDeferred<Unit>()
+        var listings = 0
+        val source = ChmiRadarData { url, _ ->
+            when {
+                url.endsWith("/") -> observationIndex(if (++listings == 1) run.minusSeconds(300) else run)
+                url.contains("1605.0.png") -> { started.complete(Unit); finish.await(); png() }
+                else -> png()
+            }
+        }
+        val pending = async { source.observations(now.minusSeconds(300)) }
+        started.await()
+        val latest = source.observations(now)
+        finish.complete(Unit)
+        pending.await()
+        assertEquals(latest.frames, source.observations(now.plusSeconds(1), allowReuse = true).frames)
+        assertEquals(3, listings)
+    }
+
     @Test fun invalidLatestArchiveFallsBackToOneCompleteRunWithRealTimes() = runBlocking {
         val preceding = run.minusSeconds(300)
+        var published = false
         val source = ChmiRadarData { url, _ ->
             when {
                 url.endsWith("/") -> (link("$forecastPrefix${format.format(preceding)}.ft60s10.tar") +
                     link("$forecastPrefix${format.format(run)}.ft60s10.tar")).encodeToByteArray()
-                url.contains(format.format(run)) -> ByteArray(1024)
+                url.contains(format.format(run)) -> if (published) archive(run) else ByteArray(1024)
                 else -> archive(preceding)
             }
         }
@@ -69,6 +162,8 @@ class ChmiRadarDataTest {
         assertEquals((10..60 step 10).map { preceding.plusSeconds(it * 60L) }, forecast.frames.map { it.validTime })
         assertTrue(forecast.frames.all { it.run == preceding && it.accumulationHours == 0 })
         assertTrue(source.frameBytes(forecast.frames.last()).contentEquals(png()))
+        published = true
+        assertEquals(run, source.nowcast(now.plusSeconds(1), allowReuse = true).frames.first().run)
     }
 
     @Test fun archiveRejectsMissingWrongOrCorruptMembers() {

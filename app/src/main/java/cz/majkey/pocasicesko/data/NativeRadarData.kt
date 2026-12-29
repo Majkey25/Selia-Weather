@@ -139,6 +139,7 @@ class NativeRadarData internal constructor(
         czechObservations: Boolean = false,
         preferHourlyDay: Boolean = false,
         czechFallbackForMax: Boolean = false,
+        allowChmiReuse: Boolean = false,
         checkForecastImage: suspend (NativeRadarSnapshot) -> Unit = {},
     ): NativeRadarResult {
         require(forecastSource.isGeomet || forecastSource.isChmi && !forecastSource.isObserved)
@@ -166,12 +167,12 @@ class NativeRadarData internal constructor(
             withTimeoutOrNull(fetchTimeoutMillis) {
                 if (mode == NativeRadarMode.OBSERVED && czechObservations && czechCoverage) {
                     // The file listing alone is 320 kB. A first request over a slow connection needs more than 2.5 seconds.
-                    val observations = attempt(6_000) { chmi.observations(now) }
+                    val observations = attempt(6_000) { chmi.observations(now, allowChmiReuse) }
                     if (observations != null) return@withTimeoutOrNull NativeRadarResult.Success(observations)
                 }
                 if (source == NativeRadarSource.CHMI_NOWCAST) {
                     requireAvailable(czechCoverage)
-                    return@withTimeoutOrNull NativeRadarResult.Success(chmi.nowcast(now))
+                    return@withTimeoutOrNull NativeRadarResult.Success(chmi.nowcast(now, allowChmiReuse))
                 }
                 if (czechFallbackForMax && czechCoverage &&
                     (source == NativeRadarSource.GDPS || source == NativeRadarSource.GDPS_CLOUDS)) {
@@ -634,7 +635,7 @@ private fun radarInstant(value: String): Instant {
     } }
 }
 
-private fun immutableFrames(frames: List<NativeRadarFrame>): List<NativeRadarFrame> =
+internal fun immutableFrames(frames: List<NativeRadarFrame>): List<NativeRadarFrame> =
     Collections.unmodifiableList(frames.toList())
 
 private fun requireFresh(valid: Boolean, message: String) {

@@ -385,6 +385,8 @@ internal fun NativeRadarScreen(
     val requestedForecastBounds = forecastBounds.takeIf {
         mode == NativeRadarMode.FORECAST && (!forecastSource.isChmi || snapshot?.source?.isChmi == false)
     }
+    // A retry changes reload or recreates the renderer. Always check the listing again in either case.
+    var canReuseChmi by remember(renderer, reload, mode, forecastSource, czechObservations) { mutableStateOf(false) }
     LaunchedEffect(mode, forecastSource, czechObservations, preferHourlyDay, czechFallbackForMax, fallback, outsideRegionalCoverage,
         requestedForecastBounds, viewportMeasured, reload, ready, visible, provider, renderer) {
         if (!visible || !ready || !viewportMeasured) return@LaunchedEffect
@@ -397,16 +399,19 @@ internal fun NativeRadarScreen(
             loading = snapshot == null || requestedForecastBounds != null && checkedForecastBounds != bounds
             when (val result = provider.fetch(mode, coverageViewport, forecastSource = forecastSource,
                 czechObservations = czechObservations, preferHourlyDay = preferHourlyDay,
+                allowChmiReuse = canReuseChmi && !failed && displayedFrame in snapshot?.frames.orEmpty(),
                 czechFallbackForMax = czechFallbackForMax, checkForecastImage = { candidate ->
                     val available = radarForecastWindow(candidate.frames, effectiveRange)
                     val first = available[radarFrameIndex(available, selectedTime, observed = false)]
                     renderer.loadForecastImage(first, if (first.source.isAladin) chmiRadarCoverage else bounds)
                 })) {
                 is NativeRadarResult.Success -> {
+                    canReuseChmi = result.snapshot.source.isChmi
                     if (mode == NativeRadarMode.FORECAST) checkedForecastBounds = bounds
                     snapshot = result.snapshot
                 }
                 is NativeRadarResult.Failure -> {
+                    canReuseChmi = false
                     if (BuildConfig.DEBUG) Log.w("NativeRadar", "${result.source}: ${result.reason}: ${result.message}")
                     if (result.reason != NativeRadarFailure.NETWORK ||
                         snapshot?.canKeepForecastAt(Instant.now(), coverageViewport) != true ||

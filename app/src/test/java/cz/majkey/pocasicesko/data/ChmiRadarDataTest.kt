@@ -126,6 +126,28 @@ class ChmiRadarDataTest {
         assertEquals(5, listings)
     }
 
+    @Test fun aDelayedSuccessCannotUndoAFailedRefreshInTheSameIssue() = runBlocking {
+        val started = CompletableDeferred<Unit>()
+        val finish = CompletableDeferred<Unit>()
+        var listings = 0
+        val source = ChmiRadarData { url, _ ->
+            if (!url.endsWith("/")) png() else {
+                when (++listings) {
+                    1 -> { started.complete(Unit); finish.await() }
+                    2 -> throw java.io.IOException()
+                }
+                observationIndex(run)
+            }
+        }
+        val pending = async { source.observations(now) }
+        started.await()
+        assertThrows(java.io.IOException::class.java) { runBlocking { source.observations(now) } }
+        finish.complete(Unit)
+        pending.await()
+        source.observations(now.plusSeconds(1), allowReuse = true)
+        assertEquals(3, listings)
+    }
+
     @Test fun lateDownloadReplacingTheLatestRasterForcesRevalidation() = runBlocking {
         val started = CompletableDeferred<Unit>()
         val finish = CompletableDeferred<Unit>()

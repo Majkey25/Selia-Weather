@@ -84,6 +84,13 @@ class RadarInterpolationTest {
         }
     }
 
+    @Test fun aSmallMovingPatchDoesNotMoveAnOtherwiseStaticFrame() {
+        val fixed = Blob(90f, 96f, 60f)
+        fun frame(x: Float) = raster(fixed, Blob(x, 96f, 4f), width = 320, height = 192)
+        val blend = checkNotNull(RadarInterpolation.create(frame(270f), frame(274f), useBlood = false))
+        assertFalse(blend.usesMotion)
+    }
+
     @Test fun aChangeAtTheLastPixelStillRunsMatchingAndCrossfades() {
         val from = raster(width = 320, height = 202)
         val to = raster(width = 320, height = 202)

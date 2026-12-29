@@ -104,7 +104,9 @@ class RadarBloodTest {
         assertArrayEquals(first.pixels, pixels)
         blend.render(1f, pixels)
         assertArrayEquals(last.pixels, pixels)
-        assertFalse(checkNotNull(RadarInterpolation.create(first, first)).usesMotion)
+        assertEquals(2, RadarBlood.compute(
+            first.pixels, first.pixels, vectors.dx, vectors.dy, null, width, height, 0, 0, 0f,
+        ))
         var calls = 0
         assertFalse(checkNotNull(RadarInterpolation.create(first, last) { ++calls == 1 }).usesMotion)
         assertEquals(0, RadarBlood.compute(

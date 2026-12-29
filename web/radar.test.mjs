@@ -165,7 +165,107 @@ test("manual selection cancels the previous hour and keeps playback disabled unt
   assert.match(snapshot()[1], /nepodařilo/);
 });
 
+async function startDrag(t) {
+  const controls = await playback(t);
+  t.mock.timers.enable({ apis: ["setTimeout"] });
+  const { slider, events, frames } = controls;
+  const select = i => { slider.value = String(i); slider.oninput(); };
+  const release = (type, pointerId = 1) => events.dispatchEvent(Object.assign(new Event(type), { pointerId }));
+  slider.onpointerdown({ button: 0, pointerId: 1 });
+  select(1);
+  assert.equal(frames.length, 2); // The first selection starts synchronously.
+  return { ...controls, select, release };
+}
+
+test("a single pointer choice loads once and subsequent keyboard input stays immediate", async t => {
+  const { frames, slider, select, release } = await startDrag(t);
+  release("pointerup");
+  slider.onchange();
+  assert.equal(frames.length, 2);
+  slider.onkeydown({ key: "ArrowRight" });
+  select(2);
+  assert.equal(frames.length, 3);
+  slider.onkeydown({ key: "Home" });
+  select(0);
+  assert.equal(frames.length, 4);
+  frames[3].onload();
+  await flush();
+  t.mock.timers.tick(1000);
+  assert.equal(frames.length, 4);
+});
+
+test("a long drag keeps the selected time current and periodically loads only the latest frame", async t => {
+  const { frames, play, slider, snapshot, initial, select, release } = await startDrag(t);
+  const queuedError = frames[1].onerror;
+  for (let i = 0; i < 9; i++) {
+    t.mock.timers.tick(20);
+    select(i % 2 ? 2 : 0);
+  }
+  queuedError();
+  await flush();
+  assert.equal(frames.length, 2);
+  assert.equal(frames[1].srcRemoved, true);
+  assert.equal(play.disabled, true);
+  assert.equal(slider["aria-valuetext"], initial[4]);
+  assert.ok(snapshot()[1].includes(initial[4]));
+  t.mock.timers.tick(20);
+  assert.equal(frames[2].url, frames[0].url);
+  frames[2].onload();
+  await flush();
+  assert.equal(snapshot()[0], frames[2]);
+  select(2);
+  assert.equal(snapshot()[0], undefined);
+  assert.equal(frames.length, 3);
+  release("pointerup", 2);
+  assert.equal(frames.length, 3);
+  release("pointerup");
+  assert.equal(frames.length, 4);
+  frames[3].onload();
+  await flush();
+  assert.equal(snapshot()[0], frames[3]);
+  assert.equal(slider.value, "2");
+  assert.equal(play.disabled, false);
+});
+
+for (const end of ["change", "pointercancel", "blur", "visibilitychange"]) {
+  test(`${end} immediately flushes a queued pointer selection once`, async t => {
+    const { frames, slider, select, release } = await startDrag(t);
+    select(2);
+    assert.equal(frames.length, 2);
+    if (end === "pointercancel") release(end);
+    else if (end === "visibilitychange") {
+      document.hidden = true;
+      document.dispatchEvent(new Event(end));
+    } else slider["on" + end]();
+    assert.equal(frames.length, 3);
+    frames[2].onload();
+    await flush();
+    release("pointerup");
+    slider.onchange();
+    t.mock.timers.tick(1000);
+    assert.equal(frames.length, 3);
+    assert.equal(slider.value, "2");
+  });
+}
+
 for (const action of ["radar-open", "observed", "radar-reload"]) {
+  test(`${action} discards a queued drag before a late release`, async t => {
+    const { frames, get, select, release, snapshot } = await startDrag(t);
+    select(2);
+    get(action).onclick();
+    await flush();
+    if (action === "radar-reload") {
+      frames[2].onload();
+      await flush();
+    }
+    const after = snapshot();
+    release("pointerup");
+    t.mock.timers.tick(1000);
+    await flush();
+    assert.equal(frames.length, action === "radar-reload" ? 3 : 2);
+    assert.deepEqual(snapshot(), after);
+  });
+
   test(`${action} cancels a pending manual forecast and prevents a late CORS retry`, async t => {
     const { frames, slider, get, snapshot } = await playback(t);
     slider.value = "1";

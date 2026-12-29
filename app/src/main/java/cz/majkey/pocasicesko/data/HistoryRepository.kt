@@ -3,6 +3,7 @@ package cz.majkey.pocasicesko.data
 import cz.majkey.pocasicesko.BuildConfig
 import java.io.File
 import java.io.IOException
+import java.lang.ref.WeakReference
 import java.net.HttpURLConnection
 import java.net.URL
 import java.nio.file.Files
@@ -29,7 +30,8 @@ internal class HistoryRepository(
 
     private class ParsedHistory(
         val digest: ByteArray,
-        val days: List<HistoricalDay>,
+        // The screen holds this list while it displays history. Allow collection after dismissal.
+        val days: WeakReference<List<HistoricalDay>>,
         val sourceVersion: String,
     )
 
@@ -76,8 +78,9 @@ internal class HistoryRepository(
             val modifiedAt = file.lastModified()
             val digest = digest(bytes)
             val previous = memo
-            if (previous != null && previous.digest.contentEquals(digest)) {
-                HistoryArchive(location, previous.days, previous.sourceVersion, modifiedAt)
+            val days = previous?.days?.get()
+            if (days != null && previous.digest.contentEquals(digest)) {
+                HistoryArchive(location, days, previous.sourceVersion, modifiedAt)
             } else {
                 parsePowerHistory(bytes.toString(Charsets.UTF_8), location, modifiedAt)
                     .also { remember(digest, it) }
@@ -93,7 +96,7 @@ internal class HistoryRepository(
 
     private fun remember(digest: ByteArray, archive: HistoryArchive) {
         memo = if (archive.days.size <= MAX_MEMO_DAYS && archive.sourceVersion.length <= MAX_MEMO_VERSION_LENGTH) {
-            ParsedHistory(digest, archive.days, archive.sourceVersion)
+            ParsedHistory(digest, WeakReference(archive.days), archive.sourceVersion)
         } else {
             null
         }

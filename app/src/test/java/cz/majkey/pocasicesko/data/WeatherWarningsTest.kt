@@ -7,6 +7,7 @@ import java.util.concurrent.CancellationException
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertSame
 import org.junit.Assert.assertThrows
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -116,6 +117,50 @@ class WeatherWarningsTest {
     }
 
     @Test
+    fun cachedCzechBulletinRechecksEffectiveTimeExpiryLanguageAndLocation() = runBlocking {
+        val local = info("cs", "6203", "Vítr")
+            .replace("<onset>2026-09-22T11:00:00Z", "<effective>2026-09-22T10:00:10Z</effective><onset>2026-09-22T10:00:20Z")
+            .replace("2026-09-22T14:00:00Z", "2026-09-22T10:00:30Z")
+        val xml = cap(local + info("en", "6203", "Wind") + info("en", "1100", "Ice"))
+        val prague = CzechLocation("Prague", "", 50.0755, 14.4378, "CZ")
+        var downloads = 0
+        val repository = WeatherWarningsRepository(mapOf(1317 to "6203", 19 to "1100")) { url ->
+            when (url) {
+                WeatherWarningsRepository.orpUrl(brno) -> """{"features":[{"attributes":{"kod":1317}}]}"""
+                WeatherWarningsRepository.orpUrl(prague) -> """{"features":[{"attributes":{"kod":19}}]}"""
+                else -> xml.also { downloads++ }
+            }
+        }
+        suspend fun headlines(seconds: Long, language: String = "cs", location: CzechLocation = brno): List<String> {
+            val result = repository.fetch(location, language, now.plusSeconds(seconds))
+            assertEquals(WeatherWarningsStatus.AVAILABLE, result.status)
+            assertEquals(now, result.checkedAt)
+            return result.warnings.map { it.headline }
+        }
+        assertTrue(headlines(0).isEmpty())
+        assertEquals(listOf("Vítr"), headlines(10))
+        assertTrue(headlines(30).isEmpty())
+        assertEquals(listOf("Wind"), headlines(31, "en"))
+        assertEquals(listOf("Ice"), headlines(32, "en", prague))
+        assertEquals(1, downloads)
+    }
+
+    @Test
+    fun anIncompleteLocalWarningOnlyInvalidatesTheBulletinWhileEffective() = runBlocking {
+        val xml = cap(info("cs", "6203", "Wind")
+            .replace("<severity>Moderate</severity>", "<effective>2026-09-22T10:00:10Z</effective>")
+            .replace("2026-09-22T14:00:00Z", "2026-09-22T10:00:30Z"))
+        val repository = WeatherWarningsRepository(mapOf(1317 to "6203")) { url ->
+            if (url == WeatherWarningsRepository.orpUrl(brno)) """{"features":[{"attributes":{"kod":1317}}]}""" else xml
+        }
+        suspend fun status(seconds: Long) = repository.fetch(brno, "cs", now.plusSeconds(seconds)).status
+        assertEquals(WeatherWarningsStatus.AVAILABLE, status(0))
+        assertEquals(WeatherWarningsStatus.UNAVAILABLE, status(10))
+        assertEquals(WeatherWarningsStatus.AVAILABLE, status(30))
+    }
+
+    @Test
+
     fun unchangedCzechFeedIsReusedFromDiskByANewProcessAndReplacedWhenItChanges() = runBlocking {
         val file = File.createTempFile("warnings", ".xml").apply { delete() }
         try {
@@ -139,6 +184,20 @@ class WeatherWarningsTest {
             assertTrue(headlines().single() != first.single())
             assertEquals(2, downloads.size)
 
+            val shared = repository()
+            val ice = shared.fetch(brno, "cs", now).warnings.single()
+            assertEquals("Ice", ice.headline)
+            assertSame(ice, shared.fetch(brno, "cs", now.plusSeconds(1)).warnings.single())
+            assertSame(ice, shared.fetch(brno, "cs", now.plusSeconds(60)).warnings.single())
+            file.writeText(cap(info("cs", "6203", "Fog")))
+            assertTrue(file.setLastModified(version))
+            val refreshed = shared.fetch(brno, "cs", now.plusSeconds(120))
+            assertEquals("Fog", refreshed.warnings.single().headline)
+            assertEquals(now.plusSeconds(120), refreshed.checkedAt)
+            assertEquals(2, downloads.size)
+            val stale = shared.fetch(brno, "cs", Instant.parse("2026-09-24T08:00:01Z"))
+            assertEquals(WeatherWarningsStatus.UNAVAILABLE, stale.status)
+
             for ((index, damaged) in listOf("<alert", "<!DOCTYPE html><html/>").withIndex()) {
                 file.writeText(damaged)
                 file.setLastModified(version)
@@ -146,6 +205,68 @@ class WeatherWarningsTest {
                 assertEquals("A damaged copy must be downloaded again", 1, headlines().size)
                 assertEquals(3 + index, downloads.size)
             }
+        } finally {
+            file.delete()
+        }
+    }
+
+    @Test
+    fun missingFileAfterNotModifiedRequiresOneCompleteResponse() {
+        val file = File.createTempFile("warnings", ".xml")
+        try {
+            val version = 1_790_000_000_000L
+            assertTrue(file.setLastModified(version))
+            val requests = mutableListOf<Long>()
+            val feed = SavedFeed(file) { _, known ->
+                requests += known
+                if (known == version) {
+                    assertTrue(file.delete())
+                    WarningResponse(null, version)
+                } else WarningResponse("replacement", version)
+            }
+            assertEquals("replacement", feed.fetch("local"))
+            assertEquals(listOf(version, 0L), requests)
+            assertEquals("replacement", file.readText())
+        } finally {
+            file.delete()
+        }
+    }
+
+    @Test
+    fun notModifiedCannotValidateAnOlderAllClearWrittenDuringTheRequest() = runBlocking {
+        val file = File.createTempFile("warnings", ".xml").apply { delete() }
+        try {
+            val version = 1_790_000_000_000L
+            val wind = cap(info("cs", "6203", "Wind"))
+            val requests = mutableListOf<Long>()
+            var offline = false
+            val repository = WeatherWarningsRepository(mapOf(1317 to "6203"), SavedFeed(file) { _, known ->
+                requests += known
+                if (known == version) {
+                    // An older request from another repository finishes before this 304.
+                    file.writeText(cap("").replace("<msgType>Update", "<msgType>Cancel"))
+                    assertTrue(file.setLastModified(version - 60_000))
+                    WarningResponse(null, known)
+                } else {
+                    if (offline) throw IOException("Offline")
+                    WarningResponse(wind, version)
+                }
+            }) { """{"features":[{"attributes":{"kod":1317}}]}""" }
+            val first = repository.fetch(brno, "cs", now)
+            val refreshed = repository.fetch(brno, "cs", now.plusSeconds(60))
+            assertEquals(listOf("Wind"), refreshed.warnings.map { it.headline })
+            assertEquals(now.plusSeconds(60), refreshed.checkedAt)
+            assertSame(first.warnings.single(), refreshed.warnings.single())
+            assertEquals(listOf(0L, version, 0L), requests)
+
+            offline = true
+            val failed = repository.fetch(brno, "cs", now.plusSeconds(120))
+            assertEquals(WeatherWarningsStatus.UNAVAILABLE, failed.status)
+            assertTrue(failed.warnings.isEmpty())
+            offline = false
+            val recovered = repository.fetch(brno, "cs", now.plusSeconds(121))
+            assertEquals(first.warnings, recovered.warnings)
+            assertEquals(now.plusSeconds(121), recovered.checkedAt)
         } finally {
             file.delete()
         }

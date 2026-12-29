@@ -106,6 +106,9 @@ class WeatherRepository(context: Context) {
             }
             if (!fix.isFresh()) throw LocationTimeoutException()
             val language = AppLocale.languageTag(appContext)
+            if (followDevice && fix.nameLanguage != null && fix.nameLanguage != language) {
+                throw CancellationException("Location language changed during device lookup")
+            }
             val stayed = followDevice && locationMode() == LocationMode.FOLLOW_DEVICE &&
                 preferences.getString(KEY_DEVICE_LOCATION_LANGUAGE, language) == language &&
                 lastDeviceLocationTimeMillis() != null && lastLocation().stillDescribes(fix.location)
@@ -127,7 +130,21 @@ class WeatherRepository(context: Context) {
 
     suspend fun refreshFollowedLocation(requireBackgroundPermission: Boolean = false): CzechLocation =
         refreshFollowedLocation {
-            DeviceLocationRepository(appContext).currentFix(requireBackgroundPermission, preferNetwork = true)
+            DeviceLocationRepository(appContext).currentFix(
+                requireBackgroundPermission, preferNetwork = true, knownPlace = ::knownFollowedPlace,
+            )
+        }
+
+    internal fun knownFollowedPlace(latitude: Double, longitude: Double, language: String): CzechLocation? =
+        synchronized(PERSISTENCE_LOCK) {
+            if (locationMode() != LocationMode.FOLLOW_DEVICE || lastDeviceLocationTimeMillis() == null ||
+                preferences.getString(KEY_DEVICE_LOCATION_LANGUAGE, null) != language
+            ) return null
+            val saved = lastLocation()
+            // Only a known country makes stillDescribes independent of the geocoder's answer.
+            if (saved.countryCode.isNullOrBlank()) return null
+            val fix = saved.copy(latitude = latitude, longitude = longitude)
+            fix.takeIf { saved.stillDescribes(it) }
         }
 
     internal suspend fun refreshFollowedLocation(resolveFix: suspend () -> DeviceLocationFix): CzechLocation {

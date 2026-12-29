@@ -5,6 +5,7 @@ import android.content.ContextWrapper
 import android.content.pm.PackageManager
 import android.os.SystemClock
 import androidx.test.platform.app.InstrumentationRegistry
+import cz.majkey.pocasicesko.locale.AppLocale
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitCancellation
@@ -152,6 +153,47 @@ class FollowLocationTest {
         repository.beginFollowingLocation()
         repository.selectCurrentFix(fix(unnamed), followDevice = true)
         assertEquals("A nameless place takes the next resolved name", prague, repository.refreshFollowedLocation { fix(prague) })
+    }
+
+    @Test
+    fun onlyANamedNearbyFollowFixCanSkipGeocodingInTheSameLanguage() = runBlocking {
+        val repository = WeatherRepository(context)
+        val language = AppLocale.languageTag(context)
+        val nearby = prague.copy(latitude = prague.latitude + 0.008)
+        fun known(place: CzechLocation) = repository.knownFollowedPlace(place.latitude, place.longitude, language)
+
+        repository.selectCurrentFix(fix(prague), followDevice = false)
+        assertNull(known(nearby))
+        repository.beginFollowingLocation()
+        assertNull(known(nearby))
+        repository.selectCurrentFix(fix(prague.copy(countryCode = null)), followDevice = true)
+        assertNull(known(nearby))
+        repository.selectCurrentFix(fix(prague), followDevice = true)
+        assertNull(repository.knownFollowedPlace(nearby.latitude, nearby.longitude, "xx"))
+        assertEquals(nearby, known(nearby))
+        assertEquals(prague, repository.refreshFollowedLocation { fix(requireNotNull(known(nearby))) })
+        // Measure the next fix from the saved place, even if the last fix was close to it.
+        assertNull(known(prague.copy(latitude = prague.latitude + 0.010)))
+    }
+
+    @Test
+    fun languageChangeDuringLookupCannotRelabelTheOldNameOrValidateTheOldFix() {
+        val repository = WeatherRepository(context)
+        repository.selectCurrentFix(fix(prague), followDevice = true)
+        assertTrue(preferences.edit().putString("device_location_language", "xx").commit())
+        val revision = repository.locationSelectionRevision()
+        assertThrows(CancellationException::class.java) {
+            runBlocking {
+                repository.refreshFollowedLocation {
+                    val reused = repository.knownFollowedPlace(prague.latitude + 0.001, prague.longitude, "xx")
+                    fix(requireNotNull(reused)).copy(nameLanguage = "xx")
+                }
+            }
+        }
+        assertEquals(revision, repository.locationSelectionRevision())
+        assertEquals(prague, repository.lastLocation())
+        assertEquals("xx", preferences.getString("device_location_language", null))
+        assertFalse(preferences.contains("device_location_boot_count"))
     }
 
     @Test

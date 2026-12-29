@@ -24,7 +24,7 @@ dev = [
 
 [package.metadata]
 requires-dist = [
-    { name = "eccodes", specifier = "==2.50.1" },
+    { name = "eccodes", specifier = "==2.51.0" },
     { name = "ecmwf-opendata", specifier = "==0.3.35" },
     { name = "h5py", specifier = "==3.16.0" },
     { name = "numpy", specifier = "==2.5.5" },
@@ -132,7 +132,7 @@ wheels = [
 
 [[package]]
 name = "eccodes"
-version = "2.50.1"
+version = "2.51.0"
 source = { registry = "https://pypi.org/simple" }
 dependencies = [
     { name = "attrs" },
@@ -140,10 +140,10 @@ dependencies = [
     { name = "findlibs" },
     { name = "numpy" },
 ]
-sdist = { url = "https://files.pythonhosted.org/packages/a3/96/eb83541e85ff3943e9d55de17f952814192eccc8a3deb8c1daf25801cddf/eccodes-2.50.1.tar.gz", hash = "sha256:e8e2172e95b60f395adb92fa608db693d47938370d4c870a3eebc0a740237296", size = 2470584, upload-time = "2026-11-11T16:23:51.711Z" }
+sdist = { url = "https://files.pythonhosted.org/packages/38/bf/7f9105dfa04297aa8f8c37bacec1d992b2b77ea7b5dc1fd34ddc1225a99d/eccodes-2.51.0.tar.gz", hash = "sha256:bc285becd6024bcd4febf96905264caffbd64945f38c2aaf3e861c53c7ac076d", size = 2470586, upload-time = "2026-12-20T16:41:28.123Z" }
 wheels = [
-    { url = "https://files.pythonhosted.org/packages/63/d9/2c30fd206ea0f63756eeb97dd3a41053b113fc2f6a574fe9f7a83b7cd4c5/eccodes-2.50.1-cp312-cp312-win_amd64.whl", hash = "sha256:7167c983e4c98cc1090d3f72efa12f4f3649a8ef11086fff64fe7da3e301234e", size = 7557393, upload-time = "2026-11-11T16:23:19.977Z" },
-    { url = "https://files.pythonhosted.org/packages/8f/4f/c8779a841b87ef2aeb737ed557a34722e2df1bad5591083a7cd76a6f8b23/eccodes-2.50.1-py3-none-any.whl", hash = "sha256:2fd6c5f86183ca156778fd9a97425a5e6ff0449d0a11edbe70a96417c3a0cc35", size = 91619, upload-time = "2026-11-11T16:23:50.822Z" },
+    { url = "https://files.pythonhosted.org/packages/84/25/d6423f6afa904cebb858a7a20cf8abc67afe453fea41c4432f3df411e653/eccodes-2.51.0-cp312-cp312-win_amd64.whl", hash = "sha256:dd4b6e9d05e9ebe8070f37bcf2c1c698165f327b3fb6dc721c9ad75a1cac674f", size = 8151410, upload-time = "2026-12-20T16:40:55.956Z" },
+    { url = "https://files.pythonhosted.org/packages/15/6c/e2183191901532897723d121861cfa196d8c5034eeeafa523f49170af669/eccodes-2.51.0-py3-none-any.whl", hash = "sha256:67d291c4cec0fd413be3d8a39b1fd95ef4134fa6892844c2141d077381e6d8e6", size = 91619, upload-time = "2026-12-20T16:41:27.107Z" },
 ]
 
 [[package]]

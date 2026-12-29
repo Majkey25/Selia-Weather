@@ -128,6 +128,25 @@ class RadarControlsTest {
         assertNull(flashProximity(lit, bounds, view, 50.0, 15.01))
     }
 
+    @Test fun proximityChecksBothSidesAfterAGapAndBreaksTiesToTheWest() {
+        val bounds = NativeRadarBounds(49.0, 6.0, 51.0, 18.0)
+        val row = 384 * 768
+        val lit = BitSet().apply { set(384); set(row + 351); set(row + 416) }
+        assertEquals(FlashProximity(35, 6), flashProximity(lit, bounds, bounds, 50.0, 12.0))
+        lit.set(row + 400)
+        assertEquals(FlashProximity(20, 2), flashProximity(lit, bounds, bounds, 50.0, 12.0))
+    }
+
+    @Test fun proximitySkipsClippedHitsAndChecksTheLastWestwardHit() {
+        val bounds = NativeRadarBounds(49.0, 6.0, 51.0, 18.0)
+        val view = bounds.copy(west = 11.0, east = 12.0)
+        // Only columns 320 through 383 are visible.
+        val lit = BitSet().apply { set(380 * 768 + 384); set(383 * 768 + 319) }
+        assertNull(flashProximity(lit, bounds, view, 50.0, 12.0))
+        lit.set(384 * 768 + 351)
+        assertEquals(FlashProximity(35, 6), flashProximity(lit, bounds, view, 50.0, 12.0))
+    }
+
     @Test fun separateStormsInOneCellKeepBothSymbolsOnASparseMap() {
         val lit = BitSet().apply { set(2 * 768 + 2); set(21 * 768 + 21) }
         assertEquals(listOf(2 * 768 + 2, 21 * 768 + 21), lightningCentres(lit, 768))

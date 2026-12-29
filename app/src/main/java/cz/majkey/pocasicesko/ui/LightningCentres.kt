@@ -108,10 +108,15 @@ internal fun flashProximity(
     val split = floor((longitude - bounds.west) / dx).toInt().coerceIn(left, right - 1)
     var best = Double.POSITIVE_INFINITY
     var bearing = 0.0
-    for (row in first until last) {
+    var nextRow = first
+    while (nextRow < last) {
+        val row = nextRow
         val offset = row * size
         val x0 = lit.previousSetBit(offset + split) - offset
-        val x1 = lit.nextSetBit(offset + split) - offset
+        val next = lit.nextSetBit(offset + split)
+        // A hit in a later row rules out all intervening rows. Still check this row's west side.
+        nextRow = if (next < 0) last else maxOf(row + 1, next / size)
+        val x1 = next - offset
         if (x0 !in left until right && x1 !in left until right) continue
         val lat = atan(sinh((north - dy * (row + 0.5)) / radius))
         fun checkPixel(x: Int) {

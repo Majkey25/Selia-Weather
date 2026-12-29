@@ -77,14 +77,21 @@ test("hourly weather symbols follow precipitation onset and clearing in both vie
 
 async function forecastPage(t) {
   const events = new EventTarget(), elements = new Map();
+  const presses = [];
   class Element {
     children = [];
     dataset = {};
     classList = {toggle(){}, remove(){}};
     get childElementCount() { return this.children.length; }
     append(...nodes) { this.children.push(...nodes); }
+    prepend(node) { this.children.unshift(node); node.parent = this; }
+    remove() { this.parent.children.splice(this.parent.children.indexOf(this),1); }
     replaceChildren(...nodes) { this.children = nodes; }
-    setAttribute(key,value) { this[key] = String(value); }
+    setAttribute(key,value) {
+      if (key==="aria-pressed") presses.push(this);
+      this[key] = String(value);
+    }
+    getAttribute(key) { return this[key] ?? null; }
     removeAttribute(key) { delete this[key]; }
     focus() {}
     querySelector() { return new Element(); }
@@ -98,6 +105,11 @@ async function forecastPage(t) {
     if (!elements.has(id)) elements.set(id,new Element());
     return elements.get(id);
   };
+  for (const mode of ["temp","rain","wind"]) {
+    const b = new Element();
+    b.dataset.mode = mode;
+    get("modes").append(b);
+  }
   const start = fixture.current.time, time = Array.from({length:25},(_,i)=>start+3600*i);
   const zeros = time.map(()=>0);
   const data = {...fixture,hourly:{time,temperature_2m:zeros,weather_code:zeros,precipitation:zeros}};
@@ -121,8 +133,71 @@ async function forecastPage(t) {
   await get("open").onchange({target:{files:[file]}});
   assert.equal(get("temp").textContent,"0°");
   const hours = ()=>get("hours").querySelectorAll(".hour");
-  return {get,hours,network,fire,advance:ms=>{ now+=ms; }};
+  return {get,hours,network,fire,presses,data,advance:ms=>{ now+=ms; }};
 }
+
+test("hour selection updates only the changed buttons and survives chart switches", async t => {
+  const {get,hours,presses} = await forecastPage(t);
+  const panel = get("hours"), cells = hours(), [temp,rain,wind] = get("modes").children;
+  const plot = panel.children[0].children[0];
+  panel.scrollLeft = 321;
+  assert.equal(cells.length,24);
+  for (let i=1;i<cells.length;i++) {
+    presses.length = 0;
+    cells[i].onclick();
+    assert.deepEqual(presses.map(b=>cells.indexOf(b)),[i-1,i]);
+    assert.equal(cells[i-1]["aria-pressed"],"false");
+    assert.equal(cells[i]["aria-pressed"],"true");
+    assert.equal(get("hour-detail").textContent,cells[i]["aria-label"]);
+  }
+  const last = cells.at(-1);
+  presses.length = 0;
+  last.onclick();
+  assert.equal(presses.length,0);
+  for (const [mode,top,bottom] of [[rain,"0 mm","—"],[wind,"—","—"],[temp,"0°","0 mm"]]) {
+    presses.length = 0;
+    mode.onclick();
+    assert.equal(presses.length,2);
+    assert.equal(mode["aria-pressed"],"true");
+    assert.equal(panel["aria-label"],get("legend").textContent);
+    assert.equal(panel.scrollLeft,321);
+    assert.ok(hours().at(-1)===last);
+    assert.equal(last["aria-pressed"],"true");
+    assert.equal(last.children[2].textContent,top);
+    assert.equal(last.children[3].textContent,bottom);
+    assert.equal(get("hour-detail").textContent,last["aria-label"]);
+  }
+  presses.length = 0;
+  temp.onclick();
+  assert.equal(presses.length,0);
+  assert.ok(panel.children[0].children[0]===plot);
+});
+
+test("cached charts follow refreshed values and fall back when the selected hour disappears", async t => {
+  const {get,hours,data,fire,advance} = await forecastPage(t);
+  const [temp,rain,wind] = get("modes").children;
+  hours()[3].onclick();
+  rain.onclick();
+  temp.onclick();
+  data.hourly.temperature_2m = data.hourly.time.map(()=>12);
+  data.hourly.precipitation = data.hourly.time.map(()=>0.5);
+  await get("refresh").onclick();
+  assert.equal(hours()[3]["aria-pressed"],"true");
+  assert.match(get("hour-detail").textContent,/12 °C/);
+  rain.onclick();
+  assert.equal(hours()[3].children[2].textContent,"0,5 mm");
+  assert.equal(get("hours").children[0].children[0].childElementCount,24);
+  advance(5*3600000);
+  await get("refresh").onclick();
+  assert.equal(hours()[0]["aria-pressed"],"true");
+  assert.equal(get("hour-detail").textContent,hours()[0]["aria-label"]);
+  advance(24*3600000);
+  fire("tick");
+  wind.onclick();
+  assert.equal(hours().length,0);
+  assert.equal(get("hours").children[0].childElementCount,0);
+  assert.equal(get("hour-detail").textContent,"Pro příští hodiny nejsou dostupná data.");
+});
 
 test("connectivity changes and repeated refresh failures keep the selected hour and open day", async t => {
   const {get,hours,network,fire} = await forecastPage(t);

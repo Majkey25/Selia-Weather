@@ -73,13 +73,16 @@ class WeatherWarningsRepository internal constructor(
                 if (country != "CZ" && country != "US") return@withLock result(WeatherWarningsStatus.UNSUPPORTED)
                 val orp = if (country == "CZ") orp(location, now) else null
                 val url = if (country == "CZ") CHMI_CAP_URL else nwsUrl(location)
-                val feed = cachedFeed?.takeIf { it.url == url && it.checkedAt.isFreshAt(now, FEED_CACHE_SECONDS) }
-                    ?: CachedFeed(url, if (orp == null || savedFeed == null) fetchText(url) else savedFeed.fetch(url), now)
-                        .also { cachedFeed = it }
+                val cached = cachedFeed?.takeIf { it.url == url }
+                val feed = cached?.takeIf { it.checkedAt.isFreshAt(now, FEED_CACHE_SECONDS) } ?: run {
+                    val text = if (orp == null || savedFeed == null) fetchText(url) else savedFeed.fetch(url)
+                    // Even a 304 reads a disk copy that another repository may have replaced.
+                    val bulletin = cached?.bulletin?.takeIf { cached.text == text }
+                    CachedFeed(url, text, now, bulletin).also { cachedFeed = it }
+                }
                 received = true
                 currentCoroutineContext().ensureActive()
-                val warnings = if (orp != null) parseChmiWarnings(feed.text, orp, language, now) else parseNwsWarnings(feed.text, now)
-                result(WeatherWarningsStatus.AVAILABLE, warnings, feed.checkedAt)
+                result(WeatherWarningsStatus.AVAILABLE, feed.warnings(orp, language, now), feed.checkedAt)
             } catch (error: CancellationException) {
                 throw error
             } catch (_: Exception) {
@@ -124,7 +127,14 @@ class WeatherWarningsRepository internal constructor(
 
 private data class CachedOrp(val latitude: Double, val longitude: Double, val code: String, val checkedAt: Instant)
 private data class CachedNwsPoint(val latitude: Double, val longitude: Double, val checkedAt: Instant)
-private data class CachedFeed(val url: String, val text: String, val checkedAt: Instant)
+private class CachedFeed(val url: String, val text: String, val checkedAt: Instant, var bulletin: ChmiBulletin?) {
+    fun warnings(orp: String?, language: String, now: Instant): List<WeatherWarning> {
+        if (orp == null) return parseNwsWarnings(text, now)
+        val local = bulletin?.takeIf { it.orpCode == orp && it.language == language }
+            ?: parseChmiBulletin(text, orp, language).also { bulletin = it }
+        return local.warningsAt(now)
+    }
+}
 
 private fun Instant.isFreshAt(now: Instant, lifetimeSeconds: Long): Boolean = Duration.between(this, now).seconds in 0 until lifetimeSeconds
 

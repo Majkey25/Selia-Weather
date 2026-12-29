@@ -7,6 +7,7 @@ import java.util.concurrent.CancellationException
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertSame
 import org.junit.Assert.assertThrows
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -116,6 +117,35 @@ class WeatherWarningsTest {
     }
 
     @Test
+    fun cachedCzechBulletinRechecksEffectiveTimeExpiryLanguageAndLocation() = runBlocking {
+        val local = info("cs", "6203", "Vítr")
+            .replace("<onset>2026-09-22T11:00:00Z", "<effective>2026-09-22T10:00:10Z</effective><onset>2026-09-22T10:00:20Z")
+            .replace("2026-09-22T14:00:00Z", "2026-09-22T10:00:30Z")
+        val xml = cap(local + info("en", "6203", "Wind") + info("en", "1100", "Ice"))
+        val prague = CzechLocation("Prague", "", 50.0755, 14.4378, "CZ")
+        var downloads = 0
+        val repository = WeatherWarningsRepository(mapOf(1317 to "6203", 19 to "1100")) { url ->
+            when (url) {
+                WeatherWarningsRepository.orpUrl(brno) -> """{"features":[{"attributes":{"kod":1317}}]}"""
+                WeatherWarningsRepository.orpUrl(prague) -> """{"features":[{"attributes":{"kod":19}}]}"""
+                else -> xml.also { downloads++ }
+            }
+        }
+        suspend fun headlines(seconds: Long, language: String = "cs", location: CzechLocation = brno): List<String> {
+            val result = repository.fetch(location, language, now.plusSeconds(seconds))
+            assertEquals(WeatherWarningsStatus.AVAILABLE, result.status)
+            assertEquals(now, result.checkedAt)
+            return result.warnings.map { it.headline }
+        }
+        assertTrue(headlines(0).isEmpty())
+        assertEquals(listOf("Vítr"), headlines(10))
+        assertTrue(headlines(30).isEmpty())
+        assertEquals(listOf("Wind"), headlines(31, "en"))
+        assertEquals(listOf("Ice"), headlines(32, "en", prague))
+        assertEquals(1, downloads)
+    }
+
+    @Test
     fun unchangedCzechFeedIsReusedFromDiskByANewProcessAndReplacedWhenItChanges() = runBlocking {
         val file = File.createTempFile("warnings", ".xml").apply { delete() }
         try {
@@ -138,6 +168,20 @@ class WeatherWarningsTest {
             headline = "Ice"
             assertTrue(headlines().single() != first.single())
             assertEquals(2, downloads.size)
+
+            val shared = repository()
+            val ice = shared.fetch(brno, "cs", now).warnings.single()
+            assertEquals("Ice", ice.headline)
+            assertSame(ice, shared.fetch(brno, "cs", now.plusSeconds(1)).warnings.single())
+            assertSame(ice, shared.fetch(brno, "cs", now.plusSeconds(60)).warnings.single())
+            file.writeText(cap(info("cs", "6203", "Fog")))
+            assertTrue(file.setLastModified(version))
+            val refreshed = shared.fetch(brno, "cs", now.plusSeconds(120))
+            assertEquals("Fog", refreshed.warnings.single().headline)
+            assertEquals(now.plusSeconds(120), refreshed.checkedAt)
+            assertEquals(2, downloads.size)
+            val stale = shared.fetch(brno, "cs", Instant.parse("2026-09-24T08:00:01Z"))
+            assertEquals(WeatherWarningsStatus.UNAVAILABLE, stale.status)
 
             for ((index, damaged) in listOf("<alert", "<!DOCTYPE html><html/>").withIndex()) {
                 file.writeText(damaged)

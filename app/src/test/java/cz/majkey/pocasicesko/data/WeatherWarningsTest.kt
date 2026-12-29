@@ -146,6 +146,21 @@ class WeatherWarningsTest {
     }
 
     @Test
+    fun anIncompleteLocalWarningOnlyInvalidatesTheBulletinWhileEffective() = runBlocking {
+        val xml = cap(info("cs", "6203", "Wind")
+            .replace("<severity>Moderate</severity>", "<effective>2026-09-22T10:00:10Z</effective>")
+            .replace("2026-09-22T14:00:00Z", "2026-09-22T10:00:30Z"))
+        val repository = WeatherWarningsRepository(mapOf(1317 to "6203")) { url ->
+            if (url == WeatherWarningsRepository.orpUrl(brno)) """{"features":[{"attributes":{"kod":1317}}]}""" else xml
+        }
+        suspend fun status(seconds: Long) = repository.fetch(brno, "cs", now.plusSeconds(seconds)).status
+        assertEquals(WeatherWarningsStatus.AVAILABLE, status(0))
+        assertEquals(WeatherWarningsStatus.UNAVAILABLE, status(10))
+        assertEquals(WeatherWarningsStatus.AVAILABLE, status(30))
+    }
+
+    @Test
+
     fun unchangedCzechFeedIsReusedFromDiskByANewProcessAndReplacedWhenItChanges() = runBlocking {
         val file = File.createTempFile("warnings", ".xml").apply { delete() }
         try {

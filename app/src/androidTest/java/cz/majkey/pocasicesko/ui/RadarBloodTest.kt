@@ -10,6 +10,7 @@ import kotlin.system.measureNanoTime
 import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertSame
 import org.junit.Assert.assertTrue
 import org.junit.Assume.assumeTrue
 import org.junit.Test
@@ -81,9 +82,15 @@ class RadarBloodTest {
         val first = cell(94)
         val last = cell(135)
         val fallback = checkNotNull(RadarInterpolation.create(first, last, useBlood = false))
-        val blend = checkNotNull(RadarInterpolation.create(first, last))
+        val cache = RadarInterpolation.MotionCache()
+        val from = RadarImage(first)
+        val to = RadarImage(last)
+        val blend = checkNotNull(cache.prepare(from, to))
         assertTrue(fallback.usesMotion)
         assertTrue(blend.usesBlood)
+        val replay = checkNotNull(cache.prepare(from, to))
+        assertTrue(replay.usesBlood)
+        assertSame(blend.motion, replay.motion)
         val vectors = checkNotNull(blend.motion)
         val expected = checkNotNull(fallback.motion)
         assertArrayEquals(expected.dx, vectors.dx, 0f)
@@ -97,6 +104,9 @@ class RadarBloodTest {
                     first.pixels, last.pixels, vectors.dx, vectors.dy, result, width, height, w, h, progress,
                 ))
                 assertArrayEquals(reference, result)
+                result.fill(0)
+                replay.render(progress, result, w, h)
+                assertArrayEquals(reference, result)
             }
         }
         val pixels = IntArray(width * height)
@@ -104,7 +114,9 @@ class RadarBloodTest {
         assertArrayEquals(first.pixels, pixels)
         blend.render(1f, pixels)
         assertArrayEquals(last.pixels, pixels)
-        assertFalse(checkNotNull(RadarInterpolation.create(first, first)).usesMotion)
+        assertEquals(2, RadarBlood.compute(
+            first.pixels, first.pixels, vectors.dx, vectors.dy, null, width, height, 0, 0, 0f,
+        ))
         var calls = 0
         assertFalse(checkNotNull(RadarInterpolation.create(first, last) { ++calls == 1 }).usesMotion)
         assertEquals(0, RadarBlood.compute(

@@ -1,12 +1,16 @@
 package cz.majkey.pocasicesko.ui
 
+import java.util.concurrent.CancellationException
 import kotlin.math.abs
 import kotlin.math.hypot
 import kotlin.random.Random
 import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotSame
 import org.junit.Assert.assertNull
+import org.junit.Assert.assertSame
+import org.junit.Assert.assertThrows
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
@@ -72,11 +76,36 @@ class RadarInterpolationTest {
         assertEquals(90f, centroidX(render(blend, 0.5f), width = 320), 1.5f)
     }
 
-    @Test fun staticFramesStayUnchanged() {
+    @Test fun identicalFramesCheckTheDeadlineButSkipBothMatchers() {
         val frame = raster(Blob(40f, 48f), Blob(90f, 30f))
-        val blend = checkNotNull(RadarInterpolation.create(frame, raster(Blob(40f, 48f), Blob(90f, 30f))))
+        val copy = RadarRaster(frame.width, frame.height, frame.pixels.copyOf())
+        for (useBlood in listOf(false, true)) {
+            var checks = 0
+            val blend = checkNotNull(RadarInterpolation.create(frame, copy, useBlood) { checks++; true })
+            assertEquals(1, checks)
+            assertFalse(blend.usesMotion)
+            assertArrayEquals(frame.pixels, render(blend, 0.5f))
+        }
+    }
+
+    @Test fun aSmallMovingPatchDoesNotMoveAnOtherwiseStaticFrame() {
+        val fixed = Blob(90f, 96f, 60f)
+        fun frame(x: Float) = raster(fixed, Blob(x, 96f, 4f), width = 320, height = 192)
+        val blend = checkNotNull(RadarInterpolation.create(frame(270f), frame(274f), useBlood = false))
         assertFalse(blend.usesMotion)
-        assertArrayEquals(frame.pixels, render(blend, 0.5f))
+    }
+
+    @Test fun aChangeAtTheLastPixelStillRunsMatchingAndCrossfades() {
+        val from = raster(width = 320, height = 202)
+        val to = raster(width = 320, height = 202)
+        to.pixels[to.pixels.lastIndex] = 0xff807000.toInt()
+        var checks = 0
+        val blend = checkNotNull(RadarInterpolation.create(from, to, useBlood = false) { checks++; true })
+        assertTrue(checks > 1)
+        assertFalse(blend.usesMotion)
+        assertArrayEquals(from.pixels, render(blend, 0f))
+        assertEquals(0x80807000.toInt(), render(blend, 0.5f).last())
+        assertArrayEquals(to.pixels, render(blend, 1f))
     }
 
     @Test fun uncorrelatedSparseOrDenseNoiseFallsBackToCrossfade() {
@@ -100,8 +129,66 @@ class RadarInterpolationTest {
         assertArrayEquals(to.pixels, render(blend, 1f))
     }
 
+    @Test fun replayReusesMotionAcrossDecodesButNotReplacementDirectionOrSizeChanges() {
+        val cache = RadarInterpolation.MotionCache()
+        val from = RadarImage(raster(Blob(40f, 48f)))
+        val to = RadarImage(raster(Blob(72f, 48f)))
+        val initial = checkNotNull(cache.prepare(from, to))
+        val field = checkNotNull(initial.motion)
+        fun decodeAgain(image: RadarImage<RadarRaster>) = image.value.let {
+            image.withPixels(RadarRaster(it.width, it.height, it.pixels.copyOf()))
+        }
+        val replay = checkNotNull(cache.prepare(decodeAgain(from), decodeAgain(to)))
+        assertNotSame(initial, replay)
+        assertSame(field, replay.motion)
+        assertArrayEquals(render(initial, 0.5f), render(replay, 0.5f))
+
+        assertFalse(checkNotNull(cache.prepare(RadarImage(to.value), to)).usesMotion)
+        assertFalse(checkNotNull(cache.prepare(from, RadarImage(from.value))).usesMotion)
+        assertNotSame(field, checkNotNull(cache.prepare(to, from)).motion)
+        val small = from.withPixels(raster(width = 64))
+        assertNull(cache.prepare(small, to))
+        assertFalse(checkNotNull(cache.prepare(small, to.withPixels(raster(width = 64)))).usesMotion)
+    }
+
+    @Test fun replayHonoursDeadlinesAndCancellationAndOnlyCachesSuccessfulMotion() {
+        val cache = RadarInterpolation.MotionCache()
+        val from = RadarImage(raster(Blob(40f, 48f)))
+        val to = RadarImage(raster(Blob(72f, 48f)))
+        var checks = 0
+        assertFalse(checkNotNull(cache.prepare(from, to) { ++checks == 1 }).usesMotion)
+        val field = checkNotNull(cache.prepare(from, to)?.motion)
+        assertFalse(checkNotNull(cache.prepare(from, to) { false }).usesMotion)
+        assertThrows(CancellationException::class.java) {
+            cache.prepare(from, to) { throw CancellationException() }
+        }
+        assertSame(field, cache.prepare(from, to)?.motion)
+
+        val unrelated = RadarImage(noise(3, 0.5))
+        repeat(2) {
+            checks = 0
+            assertFalse(checkNotNull(cache.prepare(from, unrelated) { checks++; true }).usesMotion)
+            assertTrue(checks > 1)
+        }
+    }
+
+    @Test fun replayKeepsOnlyTheLast24SuccessfulMatchesInUseOrder() {
+        val cache = RadarInterpolation.MotionCache()
+        val from = RadarImage(raster(Blob(40f, 48f)))
+        val targets = List(25) { RadarImage(raster(Blob(72f, 48f))) }
+        fun match(index: Int) = checkNotNull(cache.prepare(from, targets[index])?.motion)
+        val first = match(0)
+        val second = match(1)
+        for (index in 2..23) match(index)
+        assertSame(first, match(0))
+        match(24)
+        assertSame(first, match(0))
+        assertNotSame(second, match(1))
+    }
+
     @Test fun differentRasterSizesAreNotBlended() {
         assertNull(RadarInterpolation.create(raster(width = 128), raster(width = 64)))
+        assertNull(RadarInterpolation.create(raster(width = 128, height = 96), raster(width = 96, height = 128)))
     }
 
     private data class Blob(val x: Float, val y: Float, val radius: Float = 12f)

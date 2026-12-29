@@ -1,5 +1,11 @@
 # Changelog
 
+## [0.7.56] - 2026-12-29
+
+- Turning off Lightning returns you to the forecast layer, time and range you were viewing. If you started in Observed, you stay there.
+- Cloud cover stays beside Lightning. Select it from either mode to open the cloud forecast, even when the playback panel is collapsed.
+- The highlight in the bottom bar moves with the page as you tap or swipe between Weather and Radar.
+
 ## [0.7.55] - 2026-12-27
 
 - Select Live in the radar lightning controls to view individual strikes on the interactive Blitzortung.org map. The map opens only on request. You can reload it or open it in a browser.

@@ -19,6 +19,7 @@ import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.ReportDrawnWhen
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
@@ -87,9 +88,15 @@ import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawWithContent
+import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.BlendMode
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.CompositingStrategy
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
@@ -106,6 +113,7 @@ import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.res.stringResource
 import cz.majkey.pocasicesko.data.CzechLocation
@@ -225,7 +233,9 @@ fun WeatherApp(
     var radarFullscreen by rememberSaveable { mutableStateOf(false) }
     fun navigateTo(selected: Destination) {
         navigationJob?.cancel()
-        navigationJob = navigationScope.launch { pagerState.animateScrollToPage(selected.ordinal) }
+        navigationJob = navigationScope.launch {
+            pagerState.animateScrollToPage(selected.ordinal, animationSpec = tween(320))
+        }
     }
     LaunchedEffect(pagerState) {
         snapshotFlow { pagerState.targetPage }.first { it == Destination.MAPS.ordinal }
@@ -535,6 +545,7 @@ fun WeatherApp(
             }
             if (!keyboardVisible && !(destination == Destination.MAPS && radarFullscreen)) FloatingNavigation(
                 destination = destination,
+                pagePosition = { pagerState.currentPage + pagerState.currentPageOffsetFraction },
                 modifier = Modifier.align(Alignment.BottomCenter).onSizeChanged {
                     navigationHeightDp = ceil(it.height / density.density).toInt()
                 },
@@ -787,8 +798,11 @@ private fun WeatherDestination(
 internal fun FloatingNavigation(
     destination: Destination,
     modifier: Modifier = Modifier,
+    pagePosition: () -> Float = { destination.ordinal.toFloat() },
     onDestination: (Destination) -> Unit,
 ) {
+    val colors = MaterialTheme.colorScheme
+    val gap = 4.dp
     Box(
         modifier = modifier
             .fillMaxWidth()
@@ -807,8 +821,22 @@ internal fun FloatingNavigation(
             border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
         ) {
             Row(
-                modifier = Modifier.height(64.dp).padding(6.dp),
-                horizontalArrangement = Arrangement.spacedBy(4.dp),
+                modifier = Modifier.height(64.dp).padding(6.dp)
+                    .graphicsLayer { compositingStrategy = CompositingStrategy.Offscreen }
+                    .drawWithContent {
+                        drawContent()
+                        // The pager drives the pill, including reversals. Tint only the part of each
+                        // label inside it so both sides stay readable when a drag stops halfway.
+                        val progress = pagePosition().coerceIn(0f, 1f)
+                        val width = (size.width - gap.roundToPx()) / 2f
+                        val fraction = if (layoutDirection == LayoutDirection.Rtl) 1f - progress else progress
+                        val start = Offset((size.width - width) * fraction, 0f)
+                        val pill = Size(width, size.height)
+                        val radius = CornerRadius(size.height / 2f)
+                        drawRoundRect(colors.onPrimary, start, pill, radius, blendMode = BlendMode.SrcAtop)
+                        drawRoundRect(colors.primary, start, pill, radius, blendMode = BlendMode.DstOver)
+                    },
+                horizontalArrangement = Arrangement.spacedBy(gap),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 NavigationItem(
@@ -844,8 +872,8 @@ private fun NavigationItem(
             .fillMaxSize()
             .clip(RoundedCornerShape(50))
             .semantics { contentDescription = label; this.selected = selected; role = Role.Tab },
-        color = if (selected) MaterialTheme.colorScheme.primary else Color.Transparent,
-        contentColor = if (selected) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onSurfaceVariant,
+        color = Color.Transparent,
+        contentColor = MaterialTheme.colorScheme.onSurfaceVariant,
         shape = RoundedCornerShape(50),
     ) {
         Row(

@@ -151,8 +151,15 @@ internal class SavedFeed(
         var response = request(url, knownVersion)
         if (response.text == null && knownVersion > 0) {
             // A 304 validates only the version we sent. Another repository may have replaced the file.
-            val saved = file.readText()
-            if (file.lastModified() == knownVersion) return saved
+            synchronized(fileLock) {
+                if (file.lastModified() == knownVersion) {
+                    try {
+                        return file.readText()
+                    } catch (_: IOException) {
+                        // A missing or unreadable cache requires a complete response.
+                    }
+                }
+            }
             response = request(url, 0)
         }
         val text = response.text ?: throw IOException("Expected a complete warning feed.")
@@ -165,7 +172,12 @@ internal class SavedFeed(
     }
 
     fun discard() {
-        file.delete()
+        synchronized(fileLock) { file.delete() }
+    }
+
+    private companion object {
+        // The foreground and background repositories share one file. Keep network I/O outside the lock.
+        val fileLock = Any()
     }
 
     private fun save(text: String, lastModified: Long) {
@@ -173,7 +185,9 @@ internal class SavedFeed(
         try {
             temporary.writeText(text)
             if (lastModified > 0 && temporary.setLastModified(lastModified)) {
-                Files.move(temporary.toPath(), file.toPath(), StandardCopyOption.ATOMIC_MOVE, StandardCopyOption.REPLACE_EXISTING)
+                synchronized(fileLock) {
+                    Files.move(temporary.toPath(), file.toPath(), StandardCopyOption.ATOMIC_MOVE, StandardCopyOption.REPLACE_EXISTING)
+                }
             } else discard()
         } finally {
             temporary.delete()

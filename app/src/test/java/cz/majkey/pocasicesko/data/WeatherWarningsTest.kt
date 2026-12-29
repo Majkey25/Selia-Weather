@@ -211,6 +211,28 @@ class WeatherWarningsTest {
     }
 
     @Test
+    fun missingFileAfterNotModifiedRequiresOneCompleteResponse() {
+        val file = File.createTempFile("warnings", ".xml")
+        try {
+            val version = 1_790_000_000_000L
+            assertTrue(file.setLastModified(version))
+            val requests = mutableListOf<Long>()
+            val feed = SavedFeed(file) { _, known ->
+                requests += known
+                if (known == version) {
+                    assertTrue(file.delete())
+                    WarningResponse(null, version)
+                } else WarningResponse("replacement", version)
+            }
+            assertEquals("replacement", feed.fetch("local"))
+            assertEquals(listOf(version, 0L), requests)
+            assertEquals("replacement", file.readText())
+        } finally {
+            file.delete()
+        }
+    }
+
+    @Test
     fun notModifiedCannotValidateAnOlderAllClearWrittenDuringTheRequest() = runBlocking {
         val file = File.createTempFile("warnings", ".xml").apply { delete() }
         try {

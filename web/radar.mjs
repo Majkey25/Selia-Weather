@@ -116,7 +116,7 @@ export function setupRadar(initialPlace) {
    return loadFrame(i);
  }
  async function loadFrame(i) {
-   // Update the selected time on every input, but sample a continuous drag at most five times a second.
+   // Only limit pointer requests while input is outrunning the images.
    const pointer=drag;
    if (pointer && !playing) {
      if (pointer.timer) {
@@ -140,6 +140,10 @@ export function setupRadar(initialPlace) {
      const url=mode==="obs" ? observedURL(t) : modelImage(t,run);
      const im=await picture(url,mode==="obs"?680:598,mode==="obs"?460:378,useMotion,frameRequest.signal);
      if (!current(id) || f!==frameSerial) return false;
+     if (pointer && drag===pointer) {
+       clearTimeout(pointer.timer);
+       pointer.timer=0;
+     }
      if (useMotion && im.crossOrigin!=="anonymous") canvasAllowed=false;
      const ready=performance.now();
      if (animate && playing && im.crossOrigin==="anonymous") {

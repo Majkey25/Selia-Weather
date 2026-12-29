@@ -194,6 +194,23 @@ test("a single pointer choice loads once and subsequent keyboard input stays imm
   assert.equal(frames.length, 4);
 });
 
+for (const [gap, latency] of [[100, 60], [150, 100]]) {
+  test(`pointer steps ${gap} ms apart show each frame when downloads keep up`, async t => {
+    const { frames, snapshot, select, release } = await startDrag(t);
+    for (let i = 1; i <= 12; i++) {
+      if (i > 1) select(i % 3);
+      assert.equal(frames.length, i + 1);
+      t.mock.timers.tick(latency);
+      frames[i].onload();
+      await flush();
+      assert.equal(snapshot()[0], frames[i]);
+      t.mock.timers.tick(gap - latency);
+    }
+    release("pointerup");
+    assert.equal(frames.length, 13);
+  });
+}
+
 test("a long drag keeps the selected time current and periodically loads only the latest frame", async t => {
   const { frames, play, slider, snapshot, initial, select, release } = await startDrag(t);
   const queuedError = frames[1].onerror;
@@ -213,16 +230,17 @@ test("a long drag keeps the selected time current and periodically loads only th
   frames[2].onload();
   await flush();
   assert.equal(snapshot()[0], frames[2]);
-  select(2);
+  select(1);
   assert.equal(snapshot()[0], undefined);
-  assert.equal(frames.length, 3);
-  release("pointerup", 2);
-  assert.equal(frames.length, 3);
-  release("pointerup");
   assert.equal(frames.length, 4);
-  frames[3].onload();
+  select(2);
+  release("pointerup", 2);
+  assert.equal(frames.length, 4);
+  release("pointerup");
+  assert.equal(frames.length, 5);
+  frames[4].onload();
   await flush();
-  assert.equal(snapshot()[0], frames[3]);
+  assert.equal(snapshot()[0], frames[4]);
   assert.equal(slider.value, "2");
   assert.equal(play.disabled, false);
 });

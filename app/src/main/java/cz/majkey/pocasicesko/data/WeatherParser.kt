@@ -10,8 +10,10 @@ import java.time.ZoneId
 import kotlin.math.roundToInt
 
 object WeatherParser {
-    fun parseForecast(json: String, updatedAtEpochMillis: Long): WeatherSnapshot {
-        val root = JSONObject(json)
+    fun parseForecast(json: String, updatedAtEpochMillis: Long): WeatherSnapshot =
+        parseForecast(JSONObject(json), updatedAtEpochMillis)
+
+    internal fun parseForecast(root: JSONObject, updatedAtEpochMillis: Long): WeatherSnapshot {
         val currentJson = root.getJSONObject("current")
         val hourlyJson = root.getJSONObject("hourly")
         val dailyJson = root.getJSONObject("daily")

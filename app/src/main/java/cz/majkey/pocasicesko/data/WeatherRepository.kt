@@ -378,10 +378,9 @@ class WeatherRepository(context: Context) {
             calibratedValueCount = blend.calibratedValueCount,
             currentSkyModelId = blend.currentSkyModelId,
         )
-        val forecastRoot = JSONObject(blend.json).putForecastCalculation(calculation)
-        val forecastJson = forecastRoot.toString()
+        val forecastRoot = blend.forecastRoot(bestMatchJson).putForecastCalculation(calculation)
         val updatedAt = System.currentTimeMillis()
-        val modelSnapshot = WeatherParser.parseForecast(forecastJson, updatedAt)
+        val modelSnapshot = WeatherParser.parseForecast(forecastRoot, updatedAt)
         val stations = async { metar.await() + chmi.await() }
         // Stations only correct the current conditions. A slow one must not hold back the whole forecast.
         val observations = withTimeoutOrNull(STATION_HEAD_START_MILLIS) { stations.await() } ?: run {
@@ -400,9 +399,8 @@ class WeatherRepository(context: Context) {
         val observedCalculation = if (observedCurrent.skyObservationTime == null &&
             observedCurrent.weatherCode == modelSnapshot.current.weatherCode &&
             observedCurrent.cloudCover == modelSnapshot.current.cloudCover) calculation else calculation.copy(currentSkyModelId = null)
-        val correctedJson = applyCurrentConditionsToForecastJson(
-            JSONObject(blend.json).putForecastCalculation(observedCalculation).toString(), observedCurrent,
-        )
+        val correctedJson = forecastRoot.putForecastCalculation(observedCalculation)
+            .putCurrentConditions(observedCurrent).toString()
         val snapshot = modelSnapshot.copy(current = observedCurrent, calculation = observedCalculation)
         publishForecast(requestSequence, location, correctedJson, snapshot, checkActive)
     }
@@ -638,6 +636,13 @@ class WeatherRepository(context: Context) {
             countryCode = "CZ",
         )
     }
+}
+
+internal fun ModelBlendResult.forecastRoot(bestMatchJson: String): JSONObject {
+    val root = JSONObject(json)
+    // Only an untouched provider fallback has not passed through the JSON writer.
+    // Android reads its serialized -0.0 as 0, so normalize it before showing or caching it.
+    return if (json == bestMatchJson) JSONObject(root.toString()) else root
 }
 
 internal data class WidgetHours(val times: String, val temperatures: String, val precipitationProbability: Int?)

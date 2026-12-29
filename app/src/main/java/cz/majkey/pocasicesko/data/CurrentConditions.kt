@@ -165,9 +165,11 @@ internal fun fuseCurrentConditions(
     )
 }
 
-internal fun applyCurrentConditionsToForecastJson(json: String, current: CurrentWeather): String {
-    val root = JSONObject(json)
-    val currentJson = root.getJSONObject("current")
+internal fun applyCurrentConditionsToForecastJson(json: String, current: CurrentWeather): String =
+    JSONObject(json).putCurrentConditions(current).toString()
+
+internal fun JSONObject.putCurrentConditions(current: CurrentWeather): JSONObject {
+    val currentJson = getJSONObject("current")
     currentJson.put(SKY_OBSERVATION_TIME_KEY, current.skyObservationTime?.toString() ?: JSONObject.NULL)
     val values = mapOf(
         "temperature_2m" to current.temperature,
@@ -193,7 +195,7 @@ internal fun applyCurrentConditionsToForecastJson(json: String, current: Current
 
     // Current conditions and the hourly forecast have different time support.
     // Copying current values into an hour also invalidates its daily summary.
-    return root.toString()
+    return this
 }
 
 private fun stationWeight(distanceKm: Double): Double =

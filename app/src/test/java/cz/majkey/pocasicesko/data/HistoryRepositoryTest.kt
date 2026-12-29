@@ -12,6 +12,8 @@ import kotlinx.coroutines.Job
 import kotlinx.coroutines.withContext
 import org.json.JSONException
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNotSame
+import org.junit.Assert.assertSame
 import org.junit.Assert.assertThrows
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -19,6 +21,83 @@ import org.junit.Test
 class HistoryRepositoryTest {
     private val location = CzechLocation("Praha", REGION_PRAGUE, 50.0755, 14.4378, "CZ")
     private val now = Instant.parse("2026-08-30T12:00:00Z")
+
+    @Test
+    fun reusesImmutableDaysWithTheCurrentLocationAndFileTime() = runBlocking {
+        val directory = Files.createTempDirectory("history-repeat").toFile()
+        try {
+            val repository = HistoryRepository(directory, fetchText = { SAMPLE_JSON }, now = { now })
+            val first = repository.fetch(location)
+            assertSame(first.days, repository.fetch(location).days)
+            assertThrows(UnsupportedOperationException::class.java) {
+                (first.days as MutableList)[0] = first.days.last()
+            }
+
+            val file = directory.listFiles()!!.single()
+            val modified = now.minusSeconds(60).toEpochMilli()
+            assertTrue(file.setLastModified(modified))
+            val nearby = location.copy(name = "Nearby", latitude = 50.07551)
+            val reread = repository.fetch(nearby)
+            assertEquals(first.copy(location = nearby, accessedAtEpochMillis = modified), reread)
+
+            val another = HistoryRepository(directory, fetchText = { error("Unexpected download") }, now = { now })
+            val fromDisk = another.fetch(nearby)
+            assertNotSame(reread.days, fromDisk.days)
+            assertSame(fromDisk.days, another.fetch(nearby).days)
+        } finally {
+            directory.deleteRecursively()
+        }
+    }
+
+    @Test
+    fun replacingSameSizeFileWithSameTimeEvictsPreviousContent() = runBlocking {
+        val directory = Files.createTempDirectory("history-replace").toFile()
+        try {
+            val repository = HistoryRepository(directory, fetchText = { SAMPLE_JSON }, now = { now })
+            val first = repository.fetch(location)
+            val file = directory.listFiles()!!.single()
+            val modified = file.lastModified()
+            file.writeText(SAMPLE_JSON.replace("-0.77", "-1.77"))
+            assertTrue(file.setLastModified(modified))
+            assertEquals(-1.77, repository.fetch(location).days.first().temperatureMeanC!!, 0.0)
+            file.writeText(SAMPLE_JSON)
+            assertTrue(file.setLastModified(modified))
+            assertNotSame(first.days, repository.fetch(location).days)
+        } finally {
+            directory.deleteRecursively()
+        }
+    }
+
+    @Test
+    fun staleHistoryStillRefreshesAndCannotMaskCorruptOrDeletedFiles() = runBlocking {
+        val directory = Files.createTempDirectory("history-disconnect").toFile()
+        try {
+            var clock = now
+            var requests = 0
+            val repository = HistoryRepository(directory, fetchText = {
+                requests++
+                if (requests > 1) throw IOException("offline")
+                SAMPLE_JSON
+            }, now = { clock })
+            val first = repository.fetch(location)
+            clock = now.plusSeconds(86_400)
+            assertEquals(first, repository.fetch(location))
+            assertEquals(1, requests)
+            clock = clock.plusSeconds(1)
+            assertEquals(first, repository.fetch(location))
+            assertEquals(2, requests)
+
+            val file = directory.listFiles()!!.single()
+            file.writeText("{}".padEnd(SAMPLE_JSON.length))
+            assertTrue(file.setLastModified(now.toEpochMilli()))
+            assertThrows(IOException::class.java) { runBlocking { repository.fetch(location) } }
+            assertTrue(file.delete())
+            assertThrows(IOException::class.java) { runBlocking { repository.fetch(location) } }
+            assertEquals(4, requests)
+        } finally {
+            directory.deleteRecursively()
+        }
+    }
 
     @Test
     fun successfulFetchSurvivesCacheDirectoryFailure() = runBlocking {

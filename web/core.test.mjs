@@ -165,4 +165,10 @@ test("a new snapshot, first interval start, cache age and hour rollover update t
   network.onLine = false;
   fire("offline");
   assert.equal(hours()[2]["aria-pressed"],"true");
+  advance(3600000);
+  fire("tick");
+  assert.equal(get("temp").textContent,"8°");
+  advance(1);
+  fire("tick");
+  assert.equal(get("temp").textContent,"—");
 });

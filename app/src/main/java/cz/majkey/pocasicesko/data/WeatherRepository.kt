@@ -24,6 +24,7 @@ import java.time.YearMonth
 import java.time.ZoneId
 import java.util.Locale
 import java.util.concurrent.CancellationException
+import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicLong
 import java.util.concurrent.atomic.AtomicReference
 import kotlin.math.roundToInt
@@ -211,7 +212,22 @@ class WeatherRepository(context: Context) {
         return added
     }
 
-    fun cachedForecast(location: CzechLocation): WeatherSnapshot? {
+    fun cachedForecast(location: CzechLocation): WeatherSnapshot? = cachedForecast(location) { true }
+
+    internal fun cachedForecastForRefresh(
+        location: CzechLocation,
+        allowReuse: Boolean,
+        now: () -> Long = System::currentTimeMillis,
+    ): WeatherSnapshot? {
+        // A forced refresh only needs to read the cache if a legacy payload needs migration.
+        if (!allowReuse && !preferences.contains(KEY_CACHE_JSON)) return null
+        val maxAge = TimeUnit.HOURS.toMillis(1)
+        val cached = cachedForecast(location) { updatedAt -> allowReuse && now() - updatedAt < maxAge }
+        // A forecast can expire or a future timestamp can become current while parsing.
+        return cached?.takeIf { now() - it.updatedAtEpochMillis in 0 until maxAge }
+    }
+
+    private fun cachedForecast(location: CzechLocation, shouldParse: (Long) -> Boolean): WeatherSnapshot? {
         val cached = forecastPreferences.all
         val values = if (cached.containsKey(KEY_CACHE_JSON)) cached else preferences.all
         val latitude = (values[KEY_CACHE_LATITUDE] as? String)?.toDoubleOrNull() ?: return null
@@ -237,6 +253,7 @@ class WeatherRepository(context: Context) {
                 }
             }
         }
+        if (!shouldParse(updatedAt)) return null
         return runCatching { WeatherParser.parseForecast(json, updatedAt) }.getOrNull()
     }
 

@@ -50,6 +50,38 @@ class WeatherCacheTest {
     }
 
     @Test
+    fun forcedRefreshStillMigratesTheLegacyForecast() {
+        settings.edit().putString("cache_json", FORECAST).putString("cache_latitude", location.latitude.toString())
+            .putString("cache_longitude", location.longitude.toString()).putLong("cache_updated_at", 123L).commit()
+        val repository = WeatherRepository(context)
+
+        assertNull(repository.cachedForecastForRefresh(location, allowReuse = false) { 123L })
+        assertFalse(settings.contains("cache_json"))
+        assertEquals(FORECAST, cache.getString("cache_json", null))
+        assertEquals(WeatherParser.parseForecast(FORECAST, 123L), repository.cachedForecast(location))
+    }
+
+    @Test
+    fun refreshOnlyReusesForecastsLessThanAnHourOldAfterParsing() {
+        val updatedAt = 10_000_000L
+        cache.edit().putString("cache_json", FORECAST).putString("cache_latitude", location.latitude.toString())
+            .putString("cache_longitude", location.longitude.toString()).putLong("cache_updated_at", updatedAt).commit()
+        val repository = WeatherRepository(context)
+        val expected = WeatherParser.parseForecast(FORECAST, updatedAt)
+        fun atAge(age: Long) = repository.cachedForecastForRefresh(location, allowReuse = true) { updatedAt + age }
+
+        assertNull(atAge(-1))
+        assertEquals(expected, atAge(0))
+        assertEquals(expected, atAge(3_599_999))
+        assertNull(atAge(3_600_000))
+        var now = updatedAt + 3_599_999
+        assertNull(repository.cachedForecastForRefresh(location, allowReuse = true) { now++ })
+        now = updatedAt - 1
+        assertEquals(expected, repository.cachedForecastForRefresh(location, allowReuse = true) { now++ })
+        assertEquals(expected, repository.cachedForecast(location))
+    }
+
+    @Test
     fun writesOnlyForecastPayloadToSeparateCacheAndKeepsWidgetValuesSmall() {
         val repository = WeatherRepository(context)
         val snapshot = WeatherParser.parseForecast(FORECAST, 456L)

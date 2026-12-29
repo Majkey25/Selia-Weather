@@ -5,6 +5,7 @@
 - Turning off Lightning returns you to the forecast layer, time and range you were viewing. If you started in Observed, you stay there.
 - Cloud cover stays beside Lightning. Select it from either mode to open the cloud forecast, even when the playback panel is collapsed.
 - The highlight in the bottom bar moves with the page as you tap or swipe between Weather and Radar.
+- The forecast scrolls above the bottom bar so the controls no longer cover the hourly chart or its instructions.
 
 ## [0.7.55] - 2026-12-27
 

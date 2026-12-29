@@ -205,7 +205,7 @@ internal fun ForecastScreen(
             modifier = Modifier
                 .fillMaxSize()
                 .padding(padding),
-            contentPadding = PaddingValues(start = 20.dp, top = 8.dp, end = 20.dp, bottom = 100.dp),
+            contentPadding = PaddingValues(start = 20.dp, top = 8.dp, end = 20.dp, bottom = 16.dp),
             verticalArrangement = Arrangement.spacedBy(24.dp),
         ) {
             item {
@@ -220,8 +220,6 @@ internal fun ForecastScreen(
                     onSettings = onSettings,
                     locationStatus = locationStatus,
                 )
-            }
-            item {
                 WeatherHero(snapshot = snapshot, units = units, localNow = localNow)
             }
             item {

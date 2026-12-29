@@ -35,6 +35,8 @@ import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.calculateEndPadding
+import androidx.compose.foundation.layout.calculateStartPadding
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -100,6 +102,7 @@ import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.layout.onSizeChanged
@@ -502,6 +505,8 @@ fun WeatherApp(
                 containerColor = Color.Transparent,
                 contentColor = MaterialTheme.colorScheme.onBackground,
             ) { padding ->
+                val direction = LocalLayoutDirection.current
+                val bottom = maxOf(navigationHeightDp.dp, padding.calculateBottomPadding())
                 HorizontalPager(
                     state = pagerState,
                     modifier = Modifier.fillMaxSize().testTag("main-pages"),
@@ -516,7 +521,12 @@ fun WeatherApp(
                         measurementSystem = measurementSystem,
                         loadHistory = repository::fetchHistory,
                         loadTemperatureOutlook = repository::fetchTemperatureOutlook,
-                        padding = padding,
+                        padding = PaddingValues(
+                            start = padding.calculateStartPadding(direction),
+                            top = padding.calculateTopPadding(),
+                            end = padding.calculateEndPadding(direction),
+                            bottom = bottom + 8.dp,
+                        ),
                         onSearch = { showLocationSearch = true },
                         onRetry = { forecastReload.request(location) },
                         onSettings = { showSettings = true },
@@ -538,7 +548,7 @@ fun WeatherApp(
                         onToggleFullscreen = { radarFullscreen = !radarFullscreen },
                         active = Destination.MAPS.ordinal in setOf(pagerState.settledPage, pagerState.targetPage),
                         onNavigate = ::navigateTo,
-                        bottomInsetDp = ceil(navigationHeightDp - padding.calculateBottomPadding().value).toInt().coerceAtLeast(0),
+                        bottomInsetDp = ceil((bottom - padding.calculateBottomPadding()).value).toInt(),
                     )
                 }
                 }
@@ -948,7 +958,7 @@ internal fun ErrorState(
             .padding(padding)
             .verticalScroll(rememberScrollState())
             .padding(horizontal = 28.dp)
-            .padding(top = 28.dp, bottom = 100.dp),
+            .padding(vertical = 28.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.Center,
     ) {

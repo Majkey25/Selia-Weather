@@ -211,6 +211,46 @@ class WeatherWarningsTest {
     }
 
     @Test
+    fun notModifiedCannotValidateAnOlderAllClearWrittenDuringTheRequest() = runBlocking {
+        val file = File.createTempFile("warnings", ".xml").apply { delete() }
+        try {
+            val version = 1_790_000_000_000L
+            val wind = cap(info("cs", "6203", "Wind"))
+            val requests = mutableListOf<Long>()
+            var offline = false
+            val repository = WeatherWarningsRepository(mapOf(1317 to "6203"), SavedFeed(file) { _, known ->
+                requests += known
+                if (known == version) {
+                    // An older request from another repository finishes before this 304.
+                    file.writeText(cap("").replace("<msgType>Update", "<msgType>Cancel"))
+                    assertTrue(file.setLastModified(version - 60_000))
+                    WarningResponse(null, known)
+                } else {
+                    if (offline) throw IOException("Offline")
+                    WarningResponse(wind, version)
+                }
+            }) { """{"features":[{"attributes":{"kod":1317}}]}""" }
+            val first = repository.fetch(brno, "cs", now)
+            val refreshed = repository.fetch(brno, "cs", now.plusSeconds(60))
+            assertEquals(listOf("Wind"), refreshed.warnings.map { it.headline })
+            assertEquals(now.plusSeconds(60), refreshed.checkedAt)
+            assertSame(first.warnings.single(), refreshed.warnings.single())
+            assertEquals(listOf(0L, version, 0L), requests)
+
+            offline = true
+            val failed = repository.fetch(brno, "cs", now.plusSeconds(120))
+            assertEquals(WeatherWarningsStatus.UNAVAILABLE, failed.status)
+            assertTrue(failed.warnings.isEmpty())
+            offline = false
+            val recovered = repository.fetch(brno, "cs", now.plusSeconds(121))
+            assertEquals(first.warnings, recovered.warnings)
+            assertEquals(now.plusSeconds(121), recovered.checkedAt)
+        } finally {
+            file.delete()
+        }
+    }
+
+    @Test
     fun repositoryDistinguishesUnsupportedAndUnavailableAndPropagatesCancellation() = runBlocking {
         val repository = WeatherWarningsRepository(emptyMap()) { throw AssertionError("No network expected") }
         val uk = repository.fetch(brno.copy(countryCode = "GB"), now = now)

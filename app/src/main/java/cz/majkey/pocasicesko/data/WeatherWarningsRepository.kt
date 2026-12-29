@@ -147,8 +147,15 @@ internal class SavedFeed(
 ) {
     fun fetch(url: String): String {
         // The file time holds the server's Last-Modified value.
-        val response = request(url, file.lastModified())
-        val text = response.text ?: return file.readText()
+        val knownVersion = file.lastModified()
+        var response = request(url, knownVersion)
+        if (response.text == null && knownVersion > 0) {
+            // A 304 validates only the version we sent. Another repository may have replaced the file.
+            val saved = file.readText()
+            if (file.lastModified() == knownVersion) return saved
+            response = request(url, 0)
+        }
+        val text = response.text ?: throw IOException("Expected a complete warning feed.")
         try {
             save(text, response.lastModified)
         } catch (_: IOException) {

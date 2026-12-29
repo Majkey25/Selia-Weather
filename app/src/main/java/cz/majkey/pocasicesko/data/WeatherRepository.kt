@@ -27,14 +27,17 @@ import java.util.concurrent.CancellationException
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicLong
 import java.util.concurrent.atomic.AtomicReference
+import kotlin.coroutines.EmptyCoroutineContext
 import kotlin.math.roundToInt
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Deferred
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.async
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
+import kotlinx.coroutines.job
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.runInterruptible
 import kotlinx.coroutines.withContext
@@ -306,8 +309,10 @@ class WeatherRepository(context: Context) {
         location: CzechLocation,
         range: TemperatureOutlookRange,
         month: YearMonth,
-    ): List<TemperatureOutlookPoint> = runInterruptible(Dispatchers.IO) {
-        parseTemperatureOutlook(request(temperatureOutlookUrl(location, range, month)), range, month)
+    ): List<TemperatureOutlookPoint> = withContext(Dispatchers.IO) {
+        runInterruptible {
+            parseTemperatureOutlook(request(temperatureOutlookUrl(location, range, month)), range, month)
+        }
     }
 
     fun fetchForecastBlocking(location: CzechLocation): WeatherSnapshot = runBlocking { fetchForecast(location) }
@@ -476,9 +481,9 @@ class WeatherRepository(context: Context) {
         val cleanedQuery = query.trim()
         if (cleanedQuery.length < MINIMUM_SEARCH_LENGTH) return@withContext emptyList()
 
-        parseLocationSearchResults(
-            request(geocodingUrl(cleanedQuery, AppLocale.languageTag(appContext))),
-        )
+        runInterruptible {
+            parseLocationSearchResults(request(geocodingUrl(cleanedQuery, AppLocale.languageTag(appContext))))
+        }
     }
 
     private fun persist(location: CzechLocation, json: String, snapshot: WeatherSnapshot) {
@@ -540,28 +545,55 @@ class WeatherRepository(context: Context) {
         return metres[0] <= SAME_PLACE_METRES && (countryCode != null || fix.countryCode == null)
     }
 
-    private fun request(url: String, readTimeoutMillis: Int = READ_TIMEOUT_MILLIS): String {
+    private fun CoroutineScope.request(url: String, readTimeoutMillis: Int = READ_TIMEOUT_MILLIS): String {
+        ensureActive()
         ensureForecastThreadActive()
         val connection = URL(url).openConnection() as HttpURLConnection
-        return try {
-            connection.connectTimeout = minOf(CONNECT_TIMEOUT_MILLIS, readTimeoutMillis)
-            connection.readTimeout = readTimeoutMillis
-            connection.setRequestProperty("Accept", "application/json")
-            connection.setRequestProperty("User-Agent", USER_AGENT)
-            val responseCode = connection.responseCode
-            if (responseCode !in 200..299) {
-                throw WeatherHttpException(responseCode)
-            }
-            connection.inputStream.use { readLimited(it, MAX_JSON_BYTES).toString(Charsets.UTF_8) }
-        } finally {
-            connection.disconnect()
-        }
+        return requestWeatherJson(connection, coroutineContext.job, readTimeoutMillis)
     }
 
     companion object {
         private val PERSISTENCE_LOCK = Any()
         private val FORECAST_SEQUENCE = AtomicLong()
         private var persistedForecastSequence = 0L
+
+        internal fun requestWeatherJson(connection: HttpURLConnection, parent: Job, readTimeoutMillis: Int): String {
+            // A child job sees cancellation while the parent is still blocked waiting for HTTP headers.
+            val cancellation = Job(parent)
+            val closeLock = Any()
+            fun disconnect() = synchronized(closeLock) {
+                try {
+                    connection.disconnect()
+                } catch (_: Exception) {
+                    // Closing a socket must not replace the request's failure or cancellation.
+                }
+            }
+            cancellation.invokeOnCompletion { cause ->
+                if (cause != null) Dispatchers.IO.dispatch(EmptyCoroutineContext) { disconnect() }
+            }
+            try {
+                connection.connectTimeout = minOf(CONNECT_TIMEOUT_MILLIS, readTimeoutMillis)
+                connection.readTimeout = readTimeoutMillis
+                connection.setRequestProperty("Accept", "application/json")
+                connection.setRequestProperty("User-Agent", USER_AGENT)
+                parent.ensureActive()
+                connection.connect()
+                parent.ensureActive()
+                val responseCode = connection.responseCode
+                parent.ensureActive()
+                if (responseCode !in 200..299) throw WeatherHttpException(responseCode)
+                val bytes = connection.inputStream.use { readLimited(it, MAX_JSON_BYTES) }
+                parent.ensureActive()
+                return bytes.toString(Charsets.UTF_8)
+            } catch (error: Exception) {
+                parent.ensureActive()
+                throw error
+            } finally {
+                cancellation.complete()
+                // Cancellation can race with connect() before there is a socket to release.
+                disconnect()
+            }
+        }
 
         internal fun forecastUri(location: CzechLocation): Uri = Uri.parse(forecastUrl(location))
 

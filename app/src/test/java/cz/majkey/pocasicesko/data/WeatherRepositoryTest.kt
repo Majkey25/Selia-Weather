@@ -1,15 +1,109 @@
 package cz.majkey.pocasicesko.data
 
+import java.io.InputStream
+import java.net.HttpURLConnection
+import java.net.SocketException
 import java.net.SocketTimeoutException
+import java.net.URL
 import java.util.concurrent.CancellationException
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.TimeUnit
+import kotlinx.coroutines.Job
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotSame
 import org.junit.Assert.assertSame
 import org.junit.Assert.assertThrows
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class WeatherRepositoryTest {
+    private open class TestConnection : HttpURLConnection(URL("https://example.test/")) {
+        val disconnected = CountDownLatch(1)
+        lateinit var disconnectThread: Thread
+        override fun usingProxy() = false
+        override fun connect() { connected = true }
+        override fun disconnect() {
+            connected = false
+            disconnectThread = Thread.currentThread()
+            disconnected.countDown()
+        }
+        fun isConnected() = connected
+    }
+
+    @Test
+    fun cancellationReleasesBlockedHeadersOffTheCancellingThreadAndPreservesTheCause() {
+        val parent = Job()
+        val cancelled = CancellationException("Location changed")
+        val connection = object : TestConnection() {
+            override fun getResponseCode(): Int {
+                parent.cancel(cancelled)
+                assertTrue(disconnected.await(5, TimeUnit.SECONDS))
+                assertNotSame(Thread.currentThread(), disconnectThread)
+                throw SocketException("Socket closed")
+            }
+        }
+        assertSame(cancelled, assertThrows(CancellationException::class.java) {
+            WeatherRepository.requestWeatherJson(connection, parent, 15_000)
+        })
+    }
+
+    @Test
+    fun cancellationBeforeConnectFinishesReleasesTheLateConnectionWithoutRequestingHeaders() {
+        val parent = Job()
+        val connection = object : TestConnection() {
+            override fun connect() {
+                parent.cancel()
+                assertTrue(disconnected.await(5, TimeUnit.SECONDS))
+                super.connect()
+            }
+
+            override fun getResponseCode(): Int = throw AssertionError("Unexpected HTTP request")
+        }
+        assertThrows(CancellationException::class.java) {
+            WeatherRepository.requestWeatherJson(connection, parent, 5_000)
+        }
+        assertFalse(connection.isConnected())
+    }
+
+    @Test
+    fun cancellationDuringTheLastReadDoesNotReturnAPartialBody() {
+        val parent = Job()
+        val connection = object : TestConnection() {
+            override fun getResponseCode() = HTTP_OK
+            override fun getInputStream() = object : InputStream() {
+                override fun read(): Int {
+                    parent.cancel()
+                    assertTrue(disconnected.await(5, TimeUnit.SECONDS))
+                    return -1
+                }
+            }
+        }
+        assertThrows(CancellationException::class.java) {
+            WeatherRepository.requestWeatherJson(connection, parent, 15_000)
+        }
+    }
+
+    @Test
+    fun transportKeepsTheOriginalFailureAndRegionalTimeout() {
+        val timeout = SocketTimeoutException()
+        val connection = object : TestConnection() {
+            override fun getResponseCode(): Int = throw timeout
+            override fun disconnect() {
+                super.disconnect()
+                throw SocketException("Socket already closed")
+            }
+        }
+        val parent = Job()
+        assertSame(timeout, assertThrows(SocketTimeoutException::class.java) {
+            WeatherRepository.requestWeatherJson(connection, parent, 5_000)
+        })
+        assertEquals(5_000, connection.connectTimeout)
+        assertEquals(5_000, connection.readTimeout)
+        assertFalse(connection.isConnected())
+        assertTrue(parent.children.none())
+    }
+
     @Test
     fun stageDiagnosticsMeasureMonotonicTimeWithoutLoggingResultsOrExceptionMessages() {
         val lines = mutableListOf<String>()

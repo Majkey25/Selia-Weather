@@ -24,16 +24,20 @@ import java.time.YearMonth
 import java.time.ZoneId
 import java.util.Locale
 import java.util.concurrent.CancellationException
+import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicLong
 import java.util.concurrent.atomic.AtomicReference
+import kotlin.coroutines.EmptyCoroutineContext
 import kotlin.math.roundToInt
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Deferred
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.async
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
+import kotlinx.coroutines.job
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.runInterruptible
 import kotlinx.coroutines.withContext
@@ -106,6 +110,9 @@ class WeatherRepository(context: Context) {
             }
             if (!fix.isFresh()) throw LocationTimeoutException()
             val language = AppLocale.languageTag(appContext)
+            if (followDevice && fix.nameLanguage != null && fix.nameLanguage != language) {
+                throw CancellationException("Location language changed during device lookup")
+            }
             val stayed = followDevice && locationMode() == LocationMode.FOLLOW_DEVICE &&
                 preferences.getString(KEY_DEVICE_LOCATION_LANGUAGE, language) == language &&
                 lastDeviceLocationTimeMillis() != null && lastLocation().stillDescribes(fix.location)
@@ -127,7 +134,21 @@ class WeatherRepository(context: Context) {
 
     suspend fun refreshFollowedLocation(requireBackgroundPermission: Boolean = false): CzechLocation =
         refreshFollowedLocation {
-            DeviceLocationRepository(appContext).currentFix(requireBackgroundPermission, preferNetwork = true)
+            DeviceLocationRepository(appContext).currentFix(
+                requireBackgroundPermission, preferNetwork = true, knownPlace = ::knownFollowedPlace,
+            )
+        }
+
+    internal fun knownFollowedPlace(latitude: Double, longitude: Double, language: String): CzechLocation? =
+        synchronized(PERSISTENCE_LOCK) {
+            if (locationMode() != LocationMode.FOLLOW_DEVICE || lastDeviceLocationTimeMillis() == null ||
+                preferences.getString(KEY_DEVICE_LOCATION_LANGUAGE, null) != language
+            ) return null
+            val saved = lastLocation()
+            // Only a known country makes stillDescribes independent of the geocoder's answer.
+            if (saved.countryCode.isNullOrBlank()) return null
+            val fix = saved.copy(latitude = latitude, longitude = longitude)
+            fix.takeIf { saved.stillDescribes(it) }
         }
 
     internal suspend fun refreshFollowedLocation(resolveFix: suspend () -> DeviceLocationFix): CzechLocation {
@@ -211,7 +232,22 @@ class WeatherRepository(context: Context) {
         return added
     }
 
-    fun cachedForecast(location: CzechLocation): WeatherSnapshot? {
+    fun cachedForecast(location: CzechLocation): WeatherSnapshot? = cachedForecast(location) { true }
+
+    internal fun cachedForecastForRefresh(
+        location: CzechLocation,
+        allowReuse: Boolean,
+        now: () -> Long = System::currentTimeMillis,
+    ): WeatherSnapshot? {
+        // A forced refresh only needs to read the cache if a legacy payload needs migration.
+        if (!allowReuse && !preferences.contains(KEY_CACHE_JSON)) return null
+        val maxAge = TimeUnit.HOURS.toMillis(1)
+        val cached = cachedForecast(location) { updatedAt -> allowReuse && now() - updatedAt < maxAge }
+        // A forecast can expire or a future timestamp can become current while parsing.
+        return cached?.takeIf { now() - it.updatedAtEpochMillis in 0 until maxAge }
+    }
+
+    private fun cachedForecast(location: CzechLocation, shouldParse: (Long) -> Boolean): WeatherSnapshot? {
         val cached = forecastPreferences.all
         val values = if (cached.containsKey(KEY_CACHE_JSON)) cached else preferences.all
         val latitude = (values[KEY_CACHE_LATITUDE] as? String)?.toDoubleOrNull() ?: return null
@@ -237,6 +273,7 @@ class WeatherRepository(context: Context) {
                 }
             }
         }
+        if (!shouldParse(updatedAt)) return null
         return runCatching { WeatherParser.parseForecast(json, updatedAt) }.getOrNull()
     }
 
@@ -272,8 +309,10 @@ class WeatherRepository(context: Context) {
         location: CzechLocation,
         range: TemperatureOutlookRange,
         month: YearMonth,
-    ): List<TemperatureOutlookPoint> = runInterruptible(Dispatchers.IO) {
-        parseTemperatureOutlook(request(temperatureOutlookUrl(location, range, month)), range, month)
+    ): List<TemperatureOutlookPoint> = withContext(Dispatchers.IO) {
+        runInterruptible {
+            parseTemperatureOutlook(request(temperatureOutlookUrl(location, range, month)), range, month)
+        }
     }
 
     fun fetchForecastBlocking(location: CzechLocation): WeatherSnapshot = runBlocking { fetchForecast(location) }
@@ -378,10 +417,9 @@ class WeatherRepository(context: Context) {
             calibratedValueCount = blend.calibratedValueCount,
             currentSkyModelId = blend.currentSkyModelId,
         )
-        val forecastRoot = JSONObject(blend.json).putForecastCalculation(calculation)
-        val forecastJson = forecastRoot.toString()
+        val forecastRoot = blend.forecastRoot(bestMatchJson).putForecastCalculation(calculation)
         val updatedAt = System.currentTimeMillis()
-        val modelSnapshot = WeatherParser.parseForecast(forecastJson, updatedAt)
+        val modelSnapshot = WeatherParser.parseForecast(forecastRoot, updatedAt)
         val stations = async { metar.await() + chmi.await() }
         // Stations only correct the current conditions. A slow one must not hold back the whole forecast.
         val observations = withTimeoutOrNull(STATION_HEAD_START_MILLIS) { stations.await() } ?: run {
@@ -400,9 +438,8 @@ class WeatherRepository(context: Context) {
         val observedCalculation = if (observedCurrent.skyObservationTime == null &&
             observedCurrent.weatherCode == modelSnapshot.current.weatherCode &&
             observedCurrent.cloudCover == modelSnapshot.current.cloudCover) calculation else calculation.copy(currentSkyModelId = null)
-        val correctedJson = applyCurrentConditionsToForecastJson(
-            JSONObject(blend.json).putForecastCalculation(observedCalculation).toString(), observedCurrent,
-        )
+        val correctedJson = forecastRoot.putForecastCalculation(observedCalculation)
+            .putCurrentConditions(observedCurrent).toString()
         val snapshot = modelSnapshot.copy(current = observedCurrent, calculation = observedCalculation)
         publishForecast(requestSequence, location, correctedJson, snapshot, checkActive)
     }
@@ -444,9 +481,9 @@ class WeatherRepository(context: Context) {
         val cleanedQuery = query.trim()
         if (cleanedQuery.length < MINIMUM_SEARCH_LENGTH) return@withContext emptyList()
 
-        parseLocationSearchResults(
-            request(geocodingUrl(cleanedQuery, AppLocale.languageTag(appContext))),
-        )
+        runInterruptible {
+            parseLocationSearchResults(request(geocodingUrl(cleanedQuery, AppLocale.languageTag(appContext))))
+        }
     }
 
     private fun persist(location: CzechLocation, json: String, snapshot: WeatherSnapshot) {
@@ -508,28 +545,55 @@ class WeatherRepository(context: Context) {
         return metres[0] <= SAME_PLACE_METRES && (countryCode != null || fix.countryCode == null)
     }
 
-    private fun request(url: String, readTimeoutMillis: Int = READ_TIMEOUT_MILLIS): String {
+    private fun CoroutineScope.request(url: String, readTimeoutMillis: Int = READ_TIMEOUT_MILLIS): String {
+        ensureActive()
         ensureForecastThreadActive()
         val connection = URL(url).openConnection() as HttpURLConnection
-        return try {
-            connection.connectTimeout = minOf(CONNECT_TIMEOUT_MILLIS, readTimeoutMillis)
-            connection.readTimeout = readTimeoutMillis
-            connection.setRequestProperty("Accept", "application/json")
-            connection.setRequestProperty("User-Agent", USER_AGENT)
-            val responseCode = connection.responseCode
-            if (responseCode !in 200..299) {
-                throw WeatherHttpException(responseCode)
-            }
-            connection.inputStream.use { readLimited(it, MAX_JSON_BYTES).toString(Charsets.UTF_8) }
-        } finally {
-            connection.disconnect()
-        }
+        return requestWeatherJson(connection, coroutineContext.job, readTimeoutMillis)
     }
 
     companion object {
         private val PERSISTENCE_LOCK = Any()
         private val FORECAST_SEQUENCE = AtomicLong()
         private var persistedForecastSequence = 0L
+
+        internal fun requestWeatherJson(connection: HttpURLConnection, parent: Job, readTimeoutMillis: Int): String {
+            // A child job sees cancellation while the parent is still blocked waiting for HTTP headers.
+            val cancellation = Job(parent)
+            val closeLock = Any()
+            fun disconnect() = synchronized(closeLock) {
+                try {
+                    connection.disconnect()
+                } catch (_: Exception) {
+                    // Closing a socket must not replace the request's failure or cancellation.
+                }
+            }
+            cancellation.invokeOnCompletion { cause ->
+                if (cause != null) Dispatchers.IO.dispatch(EmptyCoroutineContext) { disconnect() }
+            }
+            try {
+                connection.connectTimeout = minOf(CONNECT_TIMEOUT_MILLIS, readTimeoutMillis)
+                connection.readTimeout = readTimeoutMillis
+                connection.setRequestProperty("Accept", "application/json")
+                connection.setRequestProperty("User-Agent", USER_AGENT)
+                parent.ensureActive()
+                connection.connect()
+                parent.ensureActive()
+                val responseCode = connection.responseCode
+                parent.ensureActive()
+                if (responseCode !in 200..299) throw WeatherHttpException(responseCode)
+                val bytes = connection.inputStream.use { readLimited(it, MAX_JSON_BYTES) }
+                parent.ensureActive()
+                return bytes.toString(Charsets.UTF_8)
+            } catch (error: Exception) {
+                parent.ensureActive()
+                throw error
+            } finally {
+                cancellation.complete()
+                // Cancellation can race with connect() before there is a socket to release.
+                disconnect()
+            }
+        }
 
         internal fun forecastUri(location: CzechLocation): Uri = Uri.parse(forecastUrl(location))
 
@@ -638,6 +702,13 @@ class WeatherRepository(context: Context) {
             countryCode = "CZ",
         )
     }
+}
+
+internal fun ModelBlendResult.forecastRoot(bestMatchJson: String): JSONObject {
+    val root = JSONObject(json)
+    // Only an untouched provider fallback has not passed through the JSON writer.
+    // Android reads its serialized -0.0 as 0, so normalize it before showing or caching it.
+    return if (json == bestMatchJson) JSONObject(root.toString()) else root
 }
 
 internal data class WidgetHours(val times: String, val temperatures: String, val precipitationProbability: Int?)

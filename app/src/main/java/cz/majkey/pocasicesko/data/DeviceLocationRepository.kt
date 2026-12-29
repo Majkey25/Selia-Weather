@@ -56,6 +56,7 @@ data class DeviceLocationFix(
     val location: CzechLocation,
     val updatedAtEpochMillis: Long,
     val elapsedRealtimeNanos: Long,
+    val nameLanguage: String? = null,
 )
 
 internal const val MAX_FOLLOW_LOCATION_AGE_MILLIS = 2 * 60 * 1_000L
@@ -95,15 +96,17 @@ class DeviceLocationRepository(context: Context) {
     suspend fun currentFix(
         requireBackgroundPermission: Boolean = false,
         preferNetwork: Boolean = false,
+        knownPlace: ((latitude: Double, longitude: Double, language: String) -> CzechLocation?)? = null,
     ): DeviceLocationFix =
         withDeviceLocationTimeout(LOCATION_TIMEOUT_MILLIS + if (preferNetwork) NETWORK_PROVIDER_HEAD_START_MILLIS else 0L) {
-            locationFix(MAX_FOLLOW_LOCATION_AGE_MILLIS * 1_000_000, requireBackgroundPermission, preferNetwork)
+            locationFix(MAX_FOLLOW_LOCATION_AGE_MILLIS * 1_000_000, requireBackgroundPermission, preferNetwork, knownPlace)
         }
 
     private suspend fun locationFix(
         maxAgeNanos: Long,
         requireBackgroundPermission: Boolean,
         preferNetwork: Boolean = false,
+        knownPlace: ((Double, Double, String) -> CzechLocation?)? = null,
     ): DeviceLocationFix {
         if (!hasLocationPermission(requireBackgroundPermission)) throw LocationPermissionException()
         if (!isLocationEnabled()) throw SystemLocationDisabledException()
@@ -118,14 +121,20 @@ class DeviceLocationRepository(context: Context) {
                 requestSingleLocation(maxAgeNanos, providers, LOCATION_TIMEOUT_MILLIS)
             }
         }
-        val resolved = runInterruptible(Dispatchers.IO) { resolveName(location) }
+        val (resolved, language) = runInterruptible(Dispatchers.IO) {
+            if (knownPlace == null) return@runInterruptible resolveName(location) to null
+            val locale = AppLocale.locale(appContext)
+            val tag = locale.toLanguageTag()
+            val place = knownPlace(location.latitude, location.longitude, tag) ?: resolveName(location, locale)
+            place to tag
+        }
         if (!hasLocationPermission(requireBackgroundPermission)) throw LocationPermissionException()
         if (!isLocationEnabled()) throw SystemLocationDisabledException()
         val nowElapsed = SystemClock.elapsedRealtimeNanos()
         if (!location.isUsable(maxAgeNanos, nowElapsed)) throw LocationTimeoutException()
         return DeviceLocationFix(resolved,
             System.currentTimeMillis() - (nowElapsed - location.elapsedRealtimeNanos) / 1_000_000,
-            location.elapsedRealtimeNanos)
+            location.elapsedRealtimeNanos, language)
     }
 
     fun hasLocationPermission(requireBackgroundPermission: Boolean = false): Boolean =
@@ -211,10 +220,10 @@ class DeviceLocationRepository(context: Context) {
         runCatching { locationManager.isProviderEnabled(provider) }.getOrDefault(false)
 
     @Suppress("DEPRECATION")
-    private fun resolveName(location: Location): CzechLocation {
+    private fun resolveName(location: Location, locale: Locale? = null): CzechLocation {
         val address = if (Geocoder.isPresent()) {
             runCatching {
-                Geocoder(appContext, AppLocale.locale(appContext))
+                Geocoder(appContext, locale ?: AppLocale.locale(appContext))
                     .getFromLocation(location.latitude, location.longitude, 1)
                     ?.firstOrNull()
             }.getOrNull()

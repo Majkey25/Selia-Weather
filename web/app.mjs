@@ -1,4 +1,4 @@
-import {setupRadar} from "./radar.mjs?v=7";
+import {setupRadar} from "./radar.mjs?v=8";
 import {
   HOME, validPlace, samePlace, canRefreshPlace, modelFor, makeURL, validateData, metric, sky, hourRows,
   providerName, cacheAge, glyph, hoursForDay, formatters, rainWindow, savedCity, readSnapshot
@@ -12,7 +12,7 @@ const presets = [
   {name:"Ostrava",lat:49.835,lon:18.283,country:"CZ"}, HOME
 ];
 let place, record, request, lookup, saved = [], model = "best";
-let selection = 0, mode = "temp", selectedTime, displayedKey;
+let selection = 0, mode = "temp", selectedTime, hourView, displayed;
 let rows = [], fmt, stale = false, failed = false;
 
 function el(tag, text, cls) {
@@ -30,7 +30,7 @@ function button(text, onClick) {
 function svg(tag, attrs, parent) {
   const node = document.createElementNS("http://www.w3.org/2000/svg",tag);
   for (const [k,v] of Object.entries(attrs)) node.setAttribute(k,v);
-  parent.append(node);
+  parent?.append(node);
   return node;
 }
 function skyIcon(code, night) {
@@ -72,21 +72,15 @@ function detail(h) {
     "srážky "+amount(h.rain), "pravděpodobnost "+metric(h.pop," %"),
     "vítr "+speed(h.wind), "nárazy "+speed(h.gust)].join(" · ");
 }
-function highlight(h) {
-  selectedTime = h?.t;
-  [...$("hours").querySelectorAll(".hour")].forEach((b,i)=>b.setAttribute("aria-pressed",String(rows[i]===h)));
-  $("hour-detail").textContent = h ? detail(h) : "Pro příští hodiny nejsou dostupná data.";
-}
-function drawHours() {
-  const panel = $("hours"), offset = panel.scrollLeft;
+function buildMode() {
   const points = rows.map(r=>r[mode]).filter(Number.isFinite);
   const low = mode==="temp" && points.length ? Math.min(...points) : 0;
   const span = Math.max(1,...points.map(v=>v-low));
   const y = v => 43 - 36*(v-low)/span;
-  const track = el("div",null,"track");
   const width = 70*rows.length;
+  let chart;
   if (width) {
-    const chart = svg("svg",{class:"plot",viewBox:"0 0 "+width+" 50",preserveAspectRatio:"none","aria-hidden":true},track);
+    chart = svg("svg",{class:"plot",viewBox:"0 0 "+width+" 50",preserveAspectRatio:"none","aria-hidden":true});
     rows.forEach((h,i)=>{
       const x = 35+70*i, value = h[mode], prev = rows[i-1];
       if (!Number.isFinite(value)) return;
@@ -99,30 +93,75 @@ function drawHours() {
       }
     });
   }
-  for (const h of rows) {
-    const cell = button("",()=>highlight(h));
-    cell.className = "hour";
-    cell.setAttribute("aria-label",detail(h));
+  const values = rows.map(h=>{
     const top = mode==="temp" ? metric(h.temp,"°") : mode==="rain" ? amount(h.rain) : speed(h.wind);
     const bottom = mode==="temp" ? amount(h.rain) : mode==="rain" ? metric(h.pop," %") : speed(h.gust);
-    cell.append(el("small",clock(h.t)),skyIcon(h.code,h.night),el("strong",top),el("small",bottom));
-    track.append(cell);
+    return {top,bottom};
+  });
+  return {chart,values};
+}
+function drawMode() {
+  const {track,cells,modes,current} = hourView;
+  const next = modes[mode] ??= buildMode();
+  current?.chart?.remove();
+  if (next.chart) track.prepend(next.chart);
+  next.values.forEach(({top,bottom},i)=>{
+    if (top!==current?.values[i].top) cells[i].top.textContent = top;
+    if (bottom!==current?.values[i].bottom) cells[i].bottom.textContent = bottom;
+  });
+  hourView.current = next;
+  for (const b of $("modes").children) {
+    const pressed = String(mode===b.dataset.mode);
+    if (b.getAttribute("aria-pressed")!==pressed) b.setAttribute("aria-pressed",pressed);
   }
-  panel.replaceChildren(track);
-  panel.scrollLeft = offset;
-  highlight(rows.find(h=>h.t===selectedTime) || rows[0]);
-  for (const b of $("modes").children) b.setAttribute("aria-pressed",String(mode===b.dataset.mode));
   const description = {temp:"Teplota a srážky",rain:"Srážky a pravděpodobnost",wind:"Vítr a nárazy v km/h"}[mode];
   $("hours").setAttribute("aria-label",description);
   $("legend").textContent = description;
 }
-for (const b of $("modes").children) b.onclick=()=>{ mode=b.dataset.mode; drawHours(); };
+for (const b of $("modes").children) b.onclick=()=>{
+  if (!hourView || mode===b.dataset.mode) return;
+  mode = b.dataset.mode;
+  drawMode();
+};
+function drawHours() {
+  const panel = $("hours"), offset = panel.scrollLeft;
+  const track = el("div",null,"track"), selected = rows.find(h=>h.t===selectedTime) || rows[0];
+  let active;
+  const cells = rows.map(h=>{
+    const label = detail(h);
+    const cell = button("",()=>{
+      if (cell!==active) {
+        active.setAttribute("aria-pressed","false");
+        cell.setAttribute("aria-pressed","true");
+        active = cell;
+        selectedTime = h.t;
+      }
+      // Refresh the live region even when the same hour is activated again.
+      $("hour-detail").textContent = label;
+    });
+    cell.className = "hour";
+    cell.setAttribute("aria-label",label);
+    cell.setAttribute("aria-pressed",String(h===selected));
+    if (h===selected) active = cell;
+    const top = el("strong"), bottom = el("small");
+    cell.append(el("small",clock(h.t)),skyIcon(h.code,h.night),top,bottom);
+    track.append(cell);
+    return {top,bottom};
+  });
+  // Only the three plots and their values vary within one set of hourly rows.
+  hourView = {track,cells,modes:{}};
+  drawMode();
+  panel.replaceChildren(track);
+  panel.scrollLeft = offset;
+  selectedTime = selected?.t;
+  $("hour-detail").textContent = active?.getAttribute("aria-label") ?? "Pro příští hodiny nejsou dostupná data.";
+}
 
-function drawDays(data, now) {
+function drawDays(data, today) {
   const days = $("days");
   const open = new Set([...days.querySelectorAll("details[open]")].map(e=>e.dataset.time));
   days.replaceChildren();
-  const today = fmt.key(now), daily = data.daily;
+  const daily = data.daily;
   daily.time.forEach((time,i)=>{
     const date = fmt.key(time*1000);
     if (date<today) return;
@@ -149,21 +188,26 @@ function drawDays(data, now) {
   if (!days.childElementCount) days.append(el("p","Uložená předpověď již skončila."));
 }
 
-function render(force=false) {
+function render(forceStatus=false) {
   if (!record) return;
   const {data, stamp, actual} = record, now = Date.now(), c = data.current;
-  const age = cacheAge(stamp,now), old = stale || !navigator.onLine || age>=3600000;
+  const age = cacheAge(stamp,now), online = navigator.onLine, old = stale || !online || age>=3600000;
   const expired = age>=86400000 || Math.abs(c.time*1000-now)>7200000;
   fmt = formatters(data.timezone);
-  const next = hourRows(data, now);
-  const key = [fmt.key(now),next[0]?.t,next.at(-1)?.t,old,expired,failed,navigator.onLine].join("/");
-  if (!force && displayedKey===key) return;
-  displayedKey = key;
+  const next = hourRows(data, now), today = fmt.key(now);
+  const started = next.length>0 && next[0].t*1000<=now;
+  // Within one snapshot the same endpoints identify the same ordered hourly rows.
+  const unchanged = displayed?.record===record && displayed.today===today &&
+    displayed.expired===expired && displayed.started===started &&
+    rows[0]?.t===next[0]?.t && rows.at(-1)?.t===next.at(-1)?.t;
+  if (unchanged && !forceStatus && displayed.old===old && displayed.online===online) return;
+  displayed = {record,today,expired,started,old,online};
+  message((failed?"Obnovení se nezdařilo. ":"")+(!online?"Offline. ":"")+(old?"Uložená předpověď. ":"")+
+    providerName(actual)+(model!==actual?" · náhradní model":"")+" · "+fmt.day(stamp)+" "+fmt.clock(stamp),old);
+  if (unchanged) return;
   rows = next;
   $("forecast").hidden = false;
   $("timezone").textContent = data.timezone;
-  message((failed?"Obnovení se nezdařilo. ":"")+(!navigator.onLine?"Offline. ":"")+(old?"Uložená předpověď. ":"")+
-    providerName(actual)+(model!==actual?" · náhradní model":"")+" · "+fmt.day(stamp)+" "+fmt.clock(stamp),old);
   $("condition").textContent = expired ? "Aktuální údaje vypršely" : sky(c.weather_code)+" · "+clock(c.time);
   $("temp").textContent = expired?"—":metric(c.temperature_2m,"°");
   $("feels").textContent = expired?"—":metric(c.apparent_temperature," °C");
@@ -172,12 +216,12 @@ function render(force=false) {
   document.querySelector(".hero").classList.toggle("night",!expired && c.is_day===0);
   document.querySelector(".hero-sky").replaceChildren(skyIcon(expired?null:c.weather_code,c.is_day===0));
   const wet = rainWindow(rows);
-  const complete = rows.length===24 && rows[0].t*1000<=now && rows.every((h,i)=>h.rain===0 && h.t===rows[0].t+3600*i);
-  const later = wet && fmt.key(rows[wet.first].t*1000)!==fmt.key(now);
+  const complete = rows.length===24 && started && rows.every((h,i)=>h.rain===0 && h.t===rows[0].t+3600*i);
+  const later = wet && fmt.key(rows[wet.first].t*1000)!==today;
   $("outlook").textContent = wet ? (later?"Srážky zítra ":"Srážky ")+clock(rows[wet.first].t)+"–"+clock(wet.end)+" · "+amount(wet.total) :
     complete ? "Bez srážek do "+fmt.day((rows.at(-1).t+3600)*1000)+" "+clock(rows.at(-1).t+3600)+"." : "";
   drawHours();
-  drawDays(data,now);
+  drawDays(data,today);
 }
 
 async function json(url, signal) {
@@ -234,7 +278,8 @@ function select(p,snapshot=null) {
   place = p;
   model = modelFor(p,snapshot?.preferred ?? model);
   record = snapshot;
-  selectedTime = null;
+  displayed = null;
+  selectedTime = hourView = null;
   stale = !!snapshot;
   failed = false;
   $("hours").replaceChildren();
@@ -252,7 +297,7 @@ function select(p,snapshot=null) {
   radar.updatePin(p);
   favorites();
   window.scrollTo({top:0});
-  if (snapshot) render(true);
+  if (snapshot) render();
   else load();
 }
 async function load() {
@@ -289,7 +334,7 @@ async function load() {
     record = {place:p,preferred,actual,stamp:Date.now(),data};
     stale = failed = false;
     favorites();
-    render(true);
+    render();
   } catch {
     if (request!==ctl) return;
     if (record) {
@@ -382,7 +427,7 @@ $("legacy").onclick = ()=>{
 };
 $("erase").onclick = ()=>{
   request?.abort();
-  request = record = place = selectedTime = displayedKey = fmt = null;
+  request = record = place = selectedTime = hourView = displayed = fmt = null;
   model = "best";
   saved = [];
   rows = [];

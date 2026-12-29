@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.7.57] - 2026-12-29
+
+- Radar playback reuses motion estimates on short loops and skips motion detection when two frames are identical. Nearby lightning searches skip empty rows.
+- Widget refreshes skip expired forecasts. Weather history and warning checks reuse unchanged data while still checking when warnings take effect and expire.
+- Android cancels stalled forecast and search requests sooner and avoids looking up the same place name for small location changes.
+- On the web, switching hourly charts and reconnecting reuse the existing forecast display. Dragging the radar timeline skips unnecessary downloads when images load slowly.
+
 ## [0.7.56] - 2026-12-29
 
 - Turning off Lightning returns you to the forecast layer, time and range you were viewing. If you started in Observed, you stay there.

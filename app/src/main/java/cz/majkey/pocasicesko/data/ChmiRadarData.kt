@@ -11,6 +11,8 @@ import java.util.Base64
 import java.util.Locale
 import kotlin.math.abs
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
 import org.json.JSONObject
 
 private const val CHMI_RADAR_ROOT = "https://opendata.chmi.cz/meteorology/weather/radar/composite/"
@@ -49,7 +51,63 @@ internal class ChmiRadarData(private val fetch: suspend (String, Int) -> ByteArr
     private var latestObservation: Pair<Instant, ByteArray>? = null
     private val firstAladinImages = mutableMapOf<NativeRadarSource, Pair<NativeRadarFrame, ByteArray>>()
 
-    suspend fun observations(now: Instant): NativeRadarSnapshot {
+    private var lastListing: NativeRadarSnapshot? = null
+    private var lastRequestAt = Instant.MIN
+    private var requestId = 0L
+    private val latestRequestBySource = mutableMapOf<NativeRadarSource, Long>()
+
+    private class Listing(val snapshot: NativeRadarSnapshot, val storeFrames: () -> Unit)
+
+    private suspend fun listing(
+        now: Instant,
+        source: NativeRadarSource,
+        allowReuse: Boolean,
+        load: suspend () -> Listing,
+    ): NativeRadarSnapshot {
+        val context = currentCoroutineContext()
+        val request = synchronized(this) {
+            context.ensureActive()
+            val previous = lastListing
+            val forward = now >= lastRequestAt
+            lastRequestAt = now
+            if (allowReuse && forward && previous?.source == source) {
+                val issue = previous.frames.first().run ?: previous.horizon
+                // Both listings accept only UTC five-minute issues. A late issue may arrive at any time.
+                if (now < issue.plusSeconds(300) && hasFrames(previous)) return previous
+            }
+            // A failed refresh or a superseded request must not revive the previous success.
+            lastListing = null
+            requestId++
+            latestRequestBySource[source] = requestId
+            requestId
+        }
+        val loaded = load()
+        synchronized(this) {
+            context.ensureActive()
+            // Publish the bytes and listing together. Observations and nowcasts have separate image caches.
+            if (latestRequestBySource[source] == request) {
+                loaded.storeFrames()
+                if (request == requestId) lastListing = loaded.snapshot
+            } else if (source == NativeRadarSource.CHMI_NOWCAST && !hasFrames(loaded.snapshot)) {
+                // A forecast needs its archive. Individual frames cannot be downloaded on demand.
+                throw CancellationException("Superseded ČHMÚ nowcast.")
+            }
+        }
+        return loaded.snapshot
+    }
+
+    // Keep checking gaps and the inclusive two-hour boundary until the window has 24 fixed slots.
+    private fun hasFrames(snapshot: NativeRadarSnapshot): Boolean = when (snapshot.source) {
+        NativeRadarSource.CHMI_OBSERVED -> latestObservation?.first == snapshot.horizon &&
+            snapshot.frames.size == 24 && snapshot.frames.first().validTime == snapshot.horizon.minusSeconds(23 * 300L)
+        NativeRadarSource.CHMI_NOWCAST -> nowcasts.containsKey(snapshot.frames.first().run)
+        else -> false
+    }
+
+    suspend fun observations(now: Instant, allowReuse: Boolean = false): NativeRadarSnapshot =
+        listing(now, NativeRadarSource.CHMI_OBSERVED, allowReuse) { loadObservations(now) }
+
+    private suspend fun loadObservations(now: Instant): Listing {
         val frames = chmiObservationTimes(fetch(OBSERVATIONS, INDEX_BYTES).decodeToString(), now)
             .map { NativeRadarFrame(it, null, NativeRadarSource.CHMI_OBSERVED) }
         if (frames.size < 2 || frames.last().validTime < now.minusSeconds(20 * 60)) {
@@ -58,22 +116,21 @@ internal class ChmiRadarData(private val fetch: suspend (String, Int) -> ByteArr
         val latest = frames.last()
         val image = frameBytes(latest)
         requireChmiPng(image)
-        synchronized(this) { latestObservation = latest.validTime to image }
-        return NativeRadarSnapshot(NativeRadarMode.OBSERVED, NativeRadarSource.CHMI_OBSERVED, frames, chmiRadarCoverage, now)
+        val snapshot = NativeRadarSnapshot(NativeRadarMode.OBSERVED, NativeRadarSource.CHMI_OBSERVED,
+            immutableFrames(frames), chmiRadarCoverage, now)
+        return Listing(snapshot) { latestObservation = latest.validTime to image }
     }
 
-    suspend fun nowcast(now: Instant): NativeRadarSnapshot {
+    suspend fun nowcast(now: Instant, allowReuse: Boolean = false): NativeRadarSnapshot =
+        listing(now, NativeRadarSource.CHMI_NOWCAST, allowReuse) { loadNowcast(now) }
+
+    private suspend fun loadNowcast(now: Instant): Listing {
         val index = fetch(NOWCASTS, INDEX_BYTES).decodeToString()
         val runs = chmiIndexTimes(index, archiveName).filter { it <= now && it >= now.minusSeconds(20 * 60) }
         for (run in runs.takeLast(2).asReversed()) {
-            val images = synchronized(nowcasts) { nowcasts[run] } ?: try {
+            val images = synchronized(this) { nowcasts[run] } ?: try {
                 val url = "${NOWCASTS}pacz2gmaps3.fct_z_cappi020.${run.chmiTime()}.ft60s10.tar"
-                parseChmiForecastTar(fetch(url, TAR_BYTES), run).also { loaded ->
-                    synchronized(nowcasts) {
-                        nowcasts[run] = loaded
-                        if (nowcasts.size > 2) nowcasts.remove(nowcasts.keys.first())
-                    }
-                }
+                parseChmiForecastTar(fetch(url, TAR_BYTES), run)
             } catch (error: Exception) {
                 if (error is CancellationException) throw error
                 continue
@@ -82,8 +139,12 @@ internal class ChmiRadarData(private val fetch: suspend (String, Int) -> ByteArr
                 NativeRadarFrame(it, run, NativeRadarSource.CHMI_NOWCAST)
             }
             if (frames.size >= 2) {
-                return NativeRadarSnapshot(NativeRadarMode.FORECAST, NativeRadarSource.CHMI_NOWCAST, frames,
-                    chmiRadarCoverage, now)
+                val snapshot = NativeRadarSnapshot(NativeRadarMode.FORECAST, NativeRadarSource.CHMI_NOWCAST,
+                    immutableFrames(frames), chmiRadarCoverage, now)
+                return Listing(snapshot) {
+                    nowcasts[run] = images
+                    if (nowcasts.size > 2) nowcasts.remove(nowcasts.keys.first())
+                }
             }
         }
         throw IOException("No complete recent ČHMÚ nowcast.")
@@ -104,7 +165,7 @@ internal class ChmiRadarData(private val fetch: suspend (String, Int) -> ByteArr
             ?: fetch(
             "${OBSERVATIONS}pacz2gmaps3.z_cappi020.${frame.validTime.chmiTime()}.0.png", IMAGE_BYTES,
         )
-        NativeRadarSource.CHMI_NOWCAST -> synchronized(nowcasts) { nowcasts[frame.run]?.get(frame.validTime) }
+        NativeRadarSource.CHMI_NOWCAST -> synchronized(this) { nowcasts[frame.run]?.get(frame.validTime) }
             ?: throw IOException("The ČHMÚ nowcast frame has expired.")
         NativeRadarSource.CHMI_ALADIN, NativeRadarSource.CHMI_ALADIN_CLOUDS ->
             synchronized(this) { firstAladinImages[frame.source]?.takeIf { it.first == frame }?.second }

@@ -113,11 +113,9 @@ open class WeatherRefreshJob : JobService() {
                 }
                 resolvedLocation = location
                 if (checkForecast) {
-                    val cached = repository.cachedForecast(location)
-                    val snapshot = if ((params.jobId == WeatherAlertScheduler.JOB_ID || prepareBriefing) && cached != null &&
-                        System.currentTimeMillis() - cached.updatedAtEpochMillis in 0 until TimeUnit.HOURS.toMillis(1)) {
-                        cached
-                    } else repository.fetchForecastBlocking(location)
+                    val allowReuse = params.jobId == WeatherAlertScheduler.JOB_ID || prepareBriefing
+                    val snapshot = repository.cachedForecastForRefresh(location, allowReuse)
+                        ?: repository.fetchForecastBlocking(location)
                     if (run == generation && !Thread.currentThread().isInterrupted) {
                         if (location != repository.lastLocation()) {
                             retry = true

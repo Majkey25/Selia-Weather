@@ -402,6 +402,8 @@ internal fun NativeRadarScreen(
     val requestedForecastBounds = forecastBounds.takeIf {
         mode == NativeRadarMode.FORECAST && (!forecastSource.isChmi || snapshot?.source?.isChmi == false)
     }
+    // A retry changes reload or recreates the renderer. Always check the listing again in either case.
+    var canReuseChmi by remember(renderer, reload, mode, forecastSource, czechObservations) { mutableStateOf(false) }
     LaunchedEffect(mode, forecastSource, czechObservations, preferHourlyDay, czechFallbackForMax, fallback, outsideRegionalCoverage,
         requestedForecastBounds, viewportMeasured, reload, ready, visible, provider, renderer) {
         if (!visible || !ready || !viewportMeasured) return@LaunchedEffect
@@ -414,16 +416,19 @@ internal fun NativeRadarScreen(
             loading = snapshot == null || requestedForecastBounds != null && checkedForecastBounds != bounds
             when (val result = provider.fetch(mode, coverageViewport, forecastSource = forecastSource,
                 czechObservations = czechObservations, preferHourlyDay = preferHourlyDay,
+                allowChmiReuse = canReuseChmi && !failed && displayedFrame in snapshot?.frames.orEmpty(),
                 czechFallbackForMax = czechFallbackForMax, checkForecastImage = { candidate ->
                     val available = radarForecastWindow(candidate.frames, effectiveRange)
                     val first = available[radarFrameIndex(available, selectedTime, observed = false)]
                     renderer.loadForecastImage(first, if (first.source.isAladin) chmiRadarCoverage else bounds)
                 })) {
                 is NativeRadarResult.Success -> {
+                    canReuseChmi = result.snapshot.source.isChmi
                     if (mode == NativeRadarMode.FORECAST) checkedForecastBounds = bounds
                     snapshot = result.snapshot
                 }
                 is NativeRadarResult.Failure -> {
+                    canReuseChmi = false
                     if (BuildConfig.DEBUG) Log.w("NativeRadar", "${result.source}: ${result.reason}: ${result.message}")
                     if (result.reason != NativeRadarFailure.NETWORK ||
                         snapshot?.canKeepForecastAt(Instant.now(), coverageViewport) != true ||
@@ -516,6 +521,7 @@ internal fun NativeRadarScreen(
                     displayedBounds = renderBounds
                 }
                 // Decoding and motion for the following step run while the current step plays.
+                val motionCache = RadarInterpolation.MotionCache()
                 var prepared: Pair<Int, Deferred<List<RadarInterpolation>?>>? = null
                 var lateIndex: Int? = null
                 var shownAt = SystemClock.uptimeMillis()
@@ -558,7 +564,8 @@ internal fun NativeRadarScreen(
                     val duration = radarPlaybackMillis(current, frames[adjacent], speed)
                     // Only the first step estimates on the boundary; its deadline leaves time for a smooth blend.
                     val blends = if (!options.smooth || skipped || step != null) preparedBlends
-                        else renderer.prepareBetween(current, next, renderBounds, SystemClock.uptimeMillis() + duration / 2)
+                        else renderer.prepareBetween(current, next, renderBounds, motionCache,
+                            SystemClock.uptimeMillis() + duration / 2)
                     val start = radarPlaybackStepStart(shownAt, SystemClock.uptimeMillis(), RADAR_SOURCE_HOLD_MILLIS)
                     frameLoading = false
                     coroutineContext.ensureActive()
@@ -571,7 +578,7 @@ internal fun NativeRadarScreen(
                                 buffer.await(followingIndex)
                                 if (skipUnavailable && !renderer.hasImage(following, renderBounds)) return@async null
                                 renderer.load(following, renderBounds)
-                                renderer.prepareBetween(next, following, renderBounds, start + duration)
+                                renderer.prepareBetween(next, following, renderBounds, motionCache, start + duration)
                             } catch (error: Exception) {
                                 if (error is kotlinx.coroutines.CancellationException) throw error
                                 null // The step reloads its frame on the boundary and reports a real failure there.
@@ -1059,12 +1066,13 @@ private suspend fun showRadarPlaybackTransition(
     }
 }
 
-private fun Bitmap.estimateRaster(maxEdge: Int): RadarRaster {
-    val factor = radarTextureScale(width, height, maxEdge)
-    val image = if (factor == 1f) this
-        else scale((width * factor).roundToInt().coerceAtLeast(1), (height * factor).roundToInt().coerceAtLeast(1))
-    return RadarRaster(image.width, image.height,
-        IntArray(image.width * image.height).also { image.getPixels(it, 0, image.width, 0, 0, image.width, image.height) })
+private fun RadarImage<Bitmap>.estimateRaster(maxEdge: Int): RadarImage<RadarRaster> {
+    val factor = radarTextureScale(value.width, value.height, maxEdge)
+    val image = if (factor == 1f) value
+        else value.scale((value.width * factor).roundToInt().coerceAtLeast(1), (value.height * factor).roundToInt().coerceAtLeast(1))
+    val pixels = IntArray(image.width * image.height)
+    image.getPixels(pixels, 0, image.width, 0, 0, image.width, image.height)
+    return withPixels(RadarRaster(image.width, image.height, pixels))
 }
 
 private fun radarTextureScale(width: Int, height: Int, maxEdge: Int) =
@@ -1101,11 +1109,11 @@ private class NativeRadarRenderer(
         }
     }
     init { view.addOnTileActionListener(tileErrors) }
-    private val images = object : LinkedHashMap<String, Bitmap>(8, 0.75f, true) {
-        override fun removeEldestEntry(eldest: MutableMap.MutableEntry<String, Bitmap>?): Boolean = size > 6
+    private val images = object : LinkedHashMap<String, RadarImage<Bitmap>>(8, 0.75f, true) {
+        override fun removeEldestEntry(eldest: MutableMap.MutableEntry<String, RadarImage<Bitmap>>?) = size > 6
     }
-    private val encodedImages = object : LruCache<String, ByteArray>(8 * 1024 * 1024) {
-        override fun sizeOf(key: String, value: ByteArray): Int = value.size
+    private val encodedImages = object : LruCache<String, RadarImage<ByteArray>>(8 * 1024 * 1024) {
+        override fun sizeOf(key: String, image: RadarImage<ByteArray>): Int = image.value.size
     }
     private fun imageUrl(frame: NativeRadarFrame, bounds: NativeRadarBounds): String {
         if (frame.source.isChmi) return "${frame.source}/${frame.run}/${frame.validTime}"
@@ -1133,7 +1141,7 @@ private class NativeRadarRenderer(
                     check(options.outWidth in 1..1024 && options.outHeight in 1..1024)
                 }
                 coroutineContext.ensureActive()
-                encodedImages.put(url, bytes)
+                encodedImages.put(url, RadarImage(bytes))
             }
         }
     }
@@ -1262,9 +1270,9 @@ private class NativeRadarRenderer(
         val url = imageUrl(frame, bounds)
         if (images.containsKey(url)) return
         val cached = encodedImages.get(url)
-        val bytes = cached ?: imageBytes(frame, url)
+        val encoded = cached ?: RadarImage(imageBytes(frame, url))
         val raw = try {
-            decodeRadarBitmap(bytes)
+            decodeRadarBitmap(encoded.value)
         } catch (error: IllegalArgumentException) {
             encodedImages.remove(url)
             throw InvalidRadarImage(error)
@@ -1284,8 +1292,8 @@ private class NativeRadarRenderer(
             else -> raw
         }
         coroutineContext.ensureActive()
-        if (cached == null) encodedImages.put(url, bytes)
-        images[url] = bitmap
+        if (cached == null) encodedImages.put(url, encoded)
+        images[url] = encoded.withPixels(bitmap)
     }
 
     /**
@@ -1298,6 +1306,7 @@ private class NativeRadarRenderer(
         from: NativeRadarFrame,
         to: NativeRadarFrame,
         bounds: NativeRadarBounds,
+        motionCache: RadarInterpolation.MotionCache,
         deadline: Long,
     ): List<RadarInterpolation>? {
         if (closed || from.source == NativeRadarSource.CHMI_NOWCAST || !radarNearbyForecast(from, to) ||
@@ -1308,9 +1317,9 @@ private class NativeRadarRenderer(
         return withContext(Dispatchers.Default) {
             val context = coroutineContext
             pairs.map { (first, second) ->
-                val edge = if (from.source == NativeRadarSource.GDPS_CLOUDS) maxOf(first.width, first.height)
+                val edge = if (from.source == NativeRadarSource.GDPS_CLOUDS) maxOf(first.value.width, first.value.height)
                 else RADAR_ESTIMATE_MAX_EDGE
-                RadarInterpolation.create(first.estimateRaster(edge), second.estimateRaster(edge)) {
+                motionCache.prepare(first.estimateRaster(edge), second.estimateRaster(edge)) {
                     context.ensureActive()
                     SystemClock.uptimeMillis() < deadline
                 }
@@ -1322,7 +1331,7 @@ private class NativeRadarRenderer(
     fun beginBetween(from: NativeRadarFrame, bounds: NativeRadarBounds, blends: List<RadarInterpolation>): Boolean {
         endBetween()
         if (closed || currentFrame != from || currentBounds != bounds || currentLayers.size != blends.size) return false
-        val originals = radarImageBounds(bounds).map { images[imageUrl(from, it)] ?: return false }
+        val originals = radarImageBounds(bounds).map { images[imageUrl(from, it)]?.value ?: return false }
         val outputs = blends.map {
             val scale = radarTextureScale(it.width, it.height, RADAR_ESTIMATE_MAX_EDGE)
             createBitmap((it.width * scale).roundToInt().coerceAtLeast(1),
@@ -1372,7 +1381,7 @@ private class NativeRadarRenderer(
         val sources = currentLayers.map { style.getSource(it) as? ImageSource }
         if (fadeMillis == 0L && frame.source != NativeRadarSource.RAINVIEWER && currentBounds == bounds &&
             sources.size == parts.size && sources.all { it != null }) {
-            val replacements = parts.map { checkNotNull(images[imageUrl(frame, it)]) }
+            val replacements = parts.map { checkNotNull(images[imageUrl(frame, it)]).value }
             coroutineContext.ensureActive()
             sources.forEachIndexed { index, source -> source?.setImage(replacements[index]) }
             currentFrame = frame
@@ -1385,7 +1394,7 @@ private class NativeRadarRenderer(
             pendingTile = null
         } else {
             parts.forEachIndexed { index, part ->
-                val image = checkNotNull(images[imageUrl(frame, part)])
+                val image = checkNotNull(images[imageUrl(frame, part)]).value
                 val id = "$prefix-$index"
                 style.addSource(ImageSource(id, LatLngQuad(LatLng(part.north, part.west), LatLng(part.north, part.east),
                     LatLng(part.south, part.east), LatLng(part.south, part.west)), image))

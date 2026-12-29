@@ -20,7 +20,10 @@ async function playback(t, reduced = false) {
   let worker;
   class Element {
     setAttribute(name, value) { this[name] = value; }
-    removeAttribute(name) { if (name === "crossorigin") this.crossOrigin = null; }
+    removeAttribute(name) {
+      if (name === "crossorigin") this.crossOrigin = null;
+      if (name === "src") this.srcRemoved = true;
+    }
     replaceChildren(first) { this.firstElementChild = first; }
     append() {}
     getContext(type) {
@@ -41,7 +44,7 @@ async function playback(t, reduced = false) {
     { localName: "Dimension", getAttribute: () => "time", textContent: [2, 3, 4].map(iso).join(",") },
   ];
   const globals = {
-    document: { getElementById: get, createElement: () => new Element(), addEventListener() {} },
+    document: Object.assign(new EventTarget(), { getElementById: get, createElement: () => new Element() }),
     navigator: { onLine: true }, addEventListener: events.addEventListener.bind(events), setInterval() {}, matchMedia: () => motion,
     fetch: async () => ({ ok: true, text: async () => "" }),
     DOMParser: class {
@@ -131,16 +134,22 @@ test("a failed GDPS frame announces the selected hour and lets the user return t
   assert.deepEqual(snapshot().slice(1), initial.slice(1));
 });
 
-test("manual selection keeps playback disabled until the latest hour settles", async t => {
+test("manual selection cancels the previous hour and keeps playback disabled until the latest settles", async t => {
   const { frames, play, slider, snapshot } = await playback(t);
   slider.value = "1";
   slider.oninput();
   assert.equal(play.disabled, true);
   assert.equal(slider.disabled, false);
+  const stale = frames[1], queuedLoad = stale.onload, queuedError = stale.onerror;
   slider.value = "2";
   slider.oninput();
-  frames[1].onload();
+  assert.equal(stale.srcRemoved, true);
+  assert.equal(stale.onload, null);
+  assert.equal(stale.onerror, null);
+  queuedError();
+  queuedLoad();
   await flush();
+  assert.equal(frames.length, 3); // No fallback for the superseded hour.
   assert.equal(play.disabled, true);
   frames[2].onload();
   await flush();
@@ -153,6 +162,207 @@ test("manual selection keeps playback disabled until the latest hour settles", a
   await flush();
   assert.equal(play.disabled, false);
   assert.equal(slider.value, "0");
+  assert.match(snapshot()[1], /nepodařilo/);
+});
+
+async function startDrag(t) {
+  const controls = await playback(t);
+  const start = Date.now();
+  t.mock.timers.enable({ apis: ["setTimeout", "Date"], now: start });
+  t.mock.method(performance, "now", () => Date.now() - start);
+  const { slider, events, frames } = controls;
+  const select = i => { slider.value = String(i); slider.oninput(); };
+  const release = (type, pointerId = 1) => events.dispatchEvent(Object.assign(new Event(type), { pointerId }));
+  slider.onpointerdown({ button: 0, pointerId: 1 });
+  select(1);
+  assert.equal(frames.length, 2); // The first selection starts synchronously.
+  return { ...controls, select, release };
+}
+
+test("a single pointer choice loads once and subsequent keyboard input stays immediate", async t => {
+  const { frames, slider, select, release } = await startDrag(t);
+  release("pointerup");
+  slider.onchange();
+  assert.equal(frames.length, 2);
+  slider.onkeydown({ key: "ArrowRight" });
+  select(2);
+  assert.equal(frames.length, 3);
+  slider.onkeydown({ key: "Home" });
+  select(0);
+  assert.equal(frames.length, 4);
+  frames[3].onload();
+  await flush();
+  t.mock.timers.tick(1000);
+  assert.equal(frames.length, 4);
+});
+
+for (const [gap, latency] of [[100, 60], [150, 100]]) {
+  test(`pointer steps ${gap} ms apart show each frame when downloads keep up`, async t => {
+    const { frames, snapshot, select, release } = await startDrag(t);
+    for (let i = 1; i <= 12; i++) {
+      if (i > 1) select(i % 3);
+      assert.equal(frames.length, i + 1);
+      t.mock.timers.tick(latency);
+      frames[i].onload();
+      await flush();
+      assert.equal(snapshot()[0], frames[i]);
+      t.mock.timers.tick(gap - latency);
+    }
+    release("pointerup");
+    assert.equal(frames.length, 13);
+  });
+}
+
+test("a slow first image does not keep faster previews waiting for the sampling timer", async t => {
+  const { frames, snapshot, select, release } = await startDrag(t);
+  setTimeout(frames[1].onload, 180);
+  t.mock.timers.tick(101);
+  for (let i = 2; i <= 12; i++) {
+    select(i % 3);
+    assert.equal(frames.length, i + 1);
+    t.mock.timers.tick(60);
+    frames[i].onload();
+    await flush();
+    assert.equal(snapshot()[0], frames[i]);
+    t.mock.timers.tick(41);
+  }
+  release("pointerup");
+});
+
+for (const [gaps, limit, end] of [
+  [[16], 12, "pointerup"],
+  [[101, 40, 120], 49, "pointercancel"], // An uneven drag must not get an early request in every window.
+]) {
+  test(`a 72-step drag at ${gaps} ms stays bounded and commits once on ${end}`, async t => {
+    const { frames, snapshot, select, release, slider } = await startDrag(t);
+    for (let i = 2; i <= 72; i++) {
+      t.mock.timers.tick(gaps[(i - 2) % gaps.length]);
+      select(i % 3);
+      if (gaps[0] === 16 && i === 14) assert.equal(frames.length, 4); // 0, 200 and 208 ms.
+    }
+    const before = frames.length;
+    release(end);
+    assert.equal(frames.length, before + 1);
+    assert.ok(frames.length - 1 <= limit);
+    const last = frames.at(-1);
+    assert.equal(last.url, frames[0].url);
+    assert.ok(frames.slice(1, -1).every(frame => frame.srcRemoved));
+    last.onload();
+    await flush();
+    slider.onchange();
+    t.mock.timers.tick(1000);
+    assert.equal(frames.length, before + 1);
+    assert.equal(snapshot()[0], last);
+  });
+}
+
+test("a long drag keeps the selected time current and periodically loads only the latest frame", async t => {
+  const { frames, play, slider, snapshot, initial, select, release } = await startDrag(t);
+  const queuedError = frames[1].onerror;
+  for (let i = 0; i < 9; i++) {
+    t.mock.timers.tick(20);
+    select(i % 2 ? 2 : 0);
+  }
+  queuedError();
+  await flush();
+  assert.equal(frames.length, 2);
+  assert.equal(frames[1].srcRemoved, true);
+  assert.equal(play.disabled, true);
+  assert.equal(slider["aria-valuetext"], initial[4]);
+  assert.ok(snapshot()[1].includes(initial[4]));
+  t.mock.timers.tick(20);
+  assert.equal(frames[2].url, frames[0].url);
+  frames[2].onload();
+  await flush();
+  assert.equal(snapshot()[0], frames[2]);
+  select(1);
+  assert.equal(snapshot()[0], undefined);
+  assert.equal(frames.length, 4);
+  select(2);
+  release("pointerup", 2);
+  assert.equal(frames.length, 4);
+  release("pointerup");
+  assert.equal(frames.length, 5);
+  frames[4].onload();
+  await flush();
+  assert.equal(snapshot()[0], frames[4]);
+  assert.equal(slider.value, "2");
+  assert.equal(play.disabled, false);
+});
+
+for (const end of ["change", "pointercancel", "blur", "visibilitychange"]) {
+  test(`${end} immediately flushes a queued pointer selection once`, async t => {
+    const { frames, slider, select, release } = await startDrag(t);
+    select(2);
+    assert.equal(frames.length, 2);
+    if (end === "pointercancel") release(end);
+    else if (end === "visibilitychange") {
+      document.hidden = true;
+      document.dispatchEvent(new Event(end));
+    } else slider["on" + end]();
+    assert.equal(frames.length, 3);
+    frames[2].onload();
+    await flush();
+    release("pointerup");
+    slider.onchange();
+    t.mock.timers.tick(1000);
+    assert.equal(frames.length, 3);
+    assert.equal(slider.value, "2");
+  });
+}
+
+for (const action of ["radar-open", "observed", "radar-reload"]) {
+  test(`${action} discards a queued drag before a late release`, async t => {
+    const { frames, get, select, release, snapshot } = await startDrag(t);
+    select(2);
+    get(action).onclick();
+    await flush();
+    if (action === "radar-reload") {
+      frames[2].onload();
+      await flush();
+    }
+    const after = snapshot();
+    release("pointerup");
+    t.mock.timers.tick(1000);
+    await flush();
+    assert.equal(frames.length, action === "radar-reload" ? 3 : 2);
+    assert.deepEqual(snapshot(), after);
+  });
+
+  test(`${action} cancels a pending manual forecast and prevents a late CORS retry`, async t => {
+    const { frames, slider, get, snapshot } = await playback(t);
+    slider.value = "1";
+    slider.oninput();
+    const stale = frames[1], queuedError = stale.onerror;
+    get(action).onclick();
+    assert.equal(stale.srcRemoved, true);
+    queuedError();
+    await flush();
+    assert.equal(frames.length, action === "radar-reload" ? 3 : 2);
+    if (action === "radar-reload") {
+      frames[2].onload();
+      await flush();
+      assert.equal(snapshot()[0], frames[2]);
+    }
+  });
+}
+
+test("a new selection cancels a manual retry but hiding the page keeps the current retry active", async t => {
+  const { frames, play, slider, snapshot } = await playback(t);
+  slider.value = "1";
+  slider.oninput();
+  frames[1].onerror();
+  slider.value = "2";
+  slider.oninput();
+  assert.equal(frames[2].srcRemoved, true);
+  assert.equal(frames[3].crossOrigin, "anonymous");
+  frames[3].onerror();
+  document.hidden = true;
+  document.dispatchEvent(new Event("visibilitychange"));
+  frames[4].onload();
+  await flush();
+  assert.equal(snapshot()[0], frames[4]);
+  assert.equal(play.disabled, false);
 });
 
 test("restarting GDPS playback ignores the old request and pausing an estimate restores its source", async t => {
@@ -386,6 +596,23 @@ function holdRainRequests(get) {
   };
   return rain;
 }
+
+test("seeking through observations cancels a superseded radar image", async t => {
+  const { get, slider, snapshot } = await playback(t);
+  const rain = holdRainRequests(get);
+  get("observed").onclick();
+  rain[0].onload();
+  await flush();
+  slider.value = "11";
+  slider.oninput();
+  slider.value = "10";
+  slider.oninput();
+  assert.equal(rain[1].srcRemoved, true);
+  rain[2].onload();
+  await flush();
+  assert.equal(snapshot()[0], rain[2]);
+  assert.equal(slider.value, "10");
+});
 
 test("opening Live during the first radar request stops fallback downloads and resumes on Back", async t => {
   const { get, snapshot } = await playback(t);

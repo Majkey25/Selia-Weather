@@ -41,7 +41,26 @@ internal fun parseChmiWarnings(
     orpCode: String,
     language: String,
     now: Instant,
-): List<WeatherWarning> {
+): List<WeatherWarning> = parseChmiBulletin(xml, orpCode, language).warningsAt(now)
+
+internal class ChmiBulletin(
+    val orpCode: String,
+    val language: String,
+    private val sent: Instant,
+    private val entries: List<Entry>,
+) {
+    class Entry(val effective: Instant, val expires: Instant, val warning: WeatherWarning?)
+
+    fun warningsAt(now: Instant): List<WeatherWarning> {
+        requireCurrentWarningFeed(sent, now)
+        return entries.mapNotNull { entry ->
+            if (entry.effective > now || entry.expires <= now) return@mapNotNull null
+            entry.warning ?: throw IOException("Missing CAP event or severity.")
+        }.distinctBy { it.id }.sortedByDescending { it.severity.ordinal }
+    }
+}
+
+internal fun parseChmiBulletin(xml: String, orpCode: String, language: String): ChmiBulletin {
     // Reject declarations before parsing; Android and desktop JAXP support different security flags.
     require(xml.length <= MAX_WARNING_RESPONSE_BYTES && !xml.contains("<!DOCTYPE") && !xml.contains("<!ENTITY")) {
         "Invalid warning XML."
@@ -56,17 +75,16 @@ internal fun parseChmiWarnings(
     require(alert.localName == "alert" && alert.namespaceURI == CAP_NAMESPACE) { "Expected CAP alert." }
     val identifier = alert.requiredText("identifier")
     val sent = parseWeatherInstant(alert.requiredText("sent"))
-    requireCurrentWarningFeed(sent, now)
     require(alert.text("status") == "Actual" && alert.text("scope") == "Public") { "Not a public actual alert." }
     val messageType = alert.requiredText("msgType")
-    if (messageType == "Cancel") return emptyList()
+    if (messageType == "Cancel") return ChmiBulletin(orpCode, language, sent, emptyList())
     require(messageType == "Alert" || messageType == "Update") { "Unexpected CAP message type." }
     val infos = alert.children("info")
     require(infos.isNotEmpty()) { "CAP information is missing." }
     val preferred = if (language.startsWith("cs", ignoreCase = true)) "cs" else "en"
     val selectedLanguage = infos.firstOrNull { it.text("language")?.startsWith(preferred) == true }
         ?.text("language") ?: infos.first().text("language")
-    return infos.filter { it.text("language") == selectedLanguage }.mapNotNull { info ->
+    val entries = infos.filter { it.text("language") == selectedLanguage }.mapNotNull { info ->
         // CHMI publishes explicit green blocks. Minor by itself is a real warning in other CAP profiles.
         if (info.text("certainty") == "Unlikely" || info.children("responseType").any { it.textContent == "None" }) {
             return@mapNotNull null
@@ -79,22 +97,26 @@ internal fun parseChmiWarnings(
         val effective = info.text("effective")?.let(::parseWeatherInstant) ?: sent
         val onset = info.text("onset")?.let(::parseWeatherInstant)
         val expires = parseWeatherInstant(info.requiredText("expires"))
-        if (effective > now || expires <= now) return@mapNotNull null
-        val event = info.requiredText("event")
+        val event = info.text("event")
+        val severity = info.text("severity")
+        // Missing display fields invalidate the feed only while this entry is effective.
+        if (event == null || severity == null) return@mapNotNull ChmiBulletin.Entry(effective, expires, null)
         val eventCode = info.children("eventCode").firstOrNull { it.text("valueName") == "SIVS" }
             ?.text("value") ?: event
-        WeatherWarning(
+        val warning = WeatherWarning(
             id = "$identifier:$eventCode:${onset ?: sent}:$orpCode",
             source = "ČHMÚ",
             headline = info.text("headline") ?: event,
             description = info.text("description").orEmpty(),
             instruction = info.text("instruction").orEmpty(),
-            severity = warningSeverity(info.requiredText("severity")),
+            severity = warningSeverity(severity),
             onset = onset,
             expires = expires,
             webUrl = safeWarningUrl(info.text("web"), CHMI_WARNING_PAGE, "chmi.cz"),
         )
-    }.distinctBy { it.id }.sortedByDescending { it.severity.ordinal }
+        ChmiBulletin.Entry(effective, expires, warning)
+    }
+    return ChmiBulletin(orpCode, language, sent, entries)
 }
 
 internal fun parseNwsWarnings(json: String, now: Instant): List<WeatherWarning> {

@@ -113,22 +113,25 @@ export function setupRadar(initialPlace) {
      $("radar-info").textContent="";
      status.textContent="Načítám snímek "+str(t)+"…";
    }
-   return loadFrame(i);
- }
- async function loadFrame(i) {
-   // Only limit pointer requests while input is outrunning the images.
+   // Only real inputs start a sampling window. A queued load must not delay the next preview.
    const pointer=drag;
    if (pointer && !playing) {
      if (pointer.timer) {
        pointer.queued=true;
        return false;
      }
-     pointer.queued=false;
      pointer.timer=setTimeout(()=>{
        pointer.timer=0;
-       if (drag===pointer && pointer.queued) loadFrame(index);
+       if (drag===pointer && pointer.queued) {
+         pointer.queued=false;
+         loadFrame(index);
+       }
      },200);
    }
+   return loadFrame(i);
+ }
+ async function loadFrame(i) {
+   const pointer=drag;
    const id=serial, f=frameSerial, t=times[i];
    const previous=playbackSource?.image, start=playbackSource?.time;
    frameRequest=new AbortController();

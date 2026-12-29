@@ -211,6 +211,24 @@ for (const [gap, latency] of [[100, 60], [150, 100]]) {
   });
 }
 
+test("a slow first image does not keep faster previews waiting for the sampling timer", async t => {
+  const { frames, snapshot, select, release } = await startDrag(t);
+  t.mock.timers.tick(101);
+  select(2);
+  t.mock.timers.tick(101);
+  assert.equal(frames.length, 3); // The timeout started the queued image.
+  for (let i = 3; i <= 12; i++) {
+    select(i % 3);
+    assert.equal(frames.length, i + 1);
+    t.mock.timers.tick(60);
+    frames[i].onload();
+    await flush();
+    assert.equal(snapshot()[0], frames[i]);
+    t.mock.timers.tick(41);
+  }
+  release("pointerup");
+});
+
 test("a long drag keeps the selected time current and periodically loads only the latest frame", async t => {
   const { frames, play, slider, snapshot, initial, select, release } = await startDrag(t);
   const queuedError = frames[1].onerror;

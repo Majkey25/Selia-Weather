@@ -1,7 +1,9 @@
 package cz.majkey.pocasicesko.ui
 
+import androidx.compose.ui.unit.LayoutDirection
 import cz.majkey.pocasicesko.data.CzechLocation
 import java.io.File
+import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -38,16 +40,26 @@ class WeatherChromeTest {
     }
 
     @Test
-    fun onlySelectedNavigationItemHasVisibleBackground() {
+    fun navigationItemsLeaveTheBackgroundToTheSlidingIndicator() {
         val source = source("WeatherApp.kt")
+        val navigation = source.substringAfter("internal fun FloatingNavigation")
+            .substringBefore("private fun NavigationItem")
         val item = source.substringAfter("private fun NavigationItem")
             .substringBefore("private fun WeatherBackdrop")
 
-        assertTrue(item.contains("else Color.Transparent"))
-        assertTrue(item.contains("contentColor ="))
-        assertTrue(item.contains("MaterialTheme.colorScheme.primary"))
+        assertTrue(source.contains("pagerState.currentPage + pagerState.currentPageOffsetFraction"))
+        assertTrue(navigation.contains("drawRoundRect(colors.primary"))
+        assertTrue(item.contains("color = Color.Transparent"))
         assertFalse(item.contains("border ="))
         assertTrue(item.contains("Text(label"))
+    }
+
+    @Test
+    fun indicatorTracksPartialDragsAndReversalsWithinTheTabBounds() {
+        val positions = listOf(-0.1f, 0f, 0.25f, 0.75f, 0.5f, 0f, 1f, 1.1f)
+        val expected = listOf(0f, 0f, 0.25f, 0.75f, 0.5f, 0f, 1f, 1f)
+        assertEquals(expected, positions.map { navigationIndicatorFraction(it, LayoutDirection.Ltr) })
+        assertEquals(expected.map { 1f - it }, positions.map { navigationIndicatorFraction(it, LayoutDirection.Rtl) })
     }
 
     @Test

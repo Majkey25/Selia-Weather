@@ -19,6 +19,7 @@ import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.ReportDrawnWhen
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
@@ -34,6 +35,8 @@ import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.calculateEndPadding
+import androidx.compose.foundation.layout.calculateStartPadding
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -87,12 +90,19 @@ import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawWithContent
+import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.BlendMode
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.CompositingStrategy
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.layout.onSizeChanged
@@ -106,6 +116,7 @@ import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.res.stringResource
 import cz.majkey.pocasicesko.data.CzechLocation
@@ -225,7 +236,9 @@ fun WeatherApp(
     var radarFullscreen by rememberSaveable { mutableStateOf(false) }
     fun navigateTo(selected: Destination) {
         navigationJob?.cancel()
-        navigationJob = navigationScope.launch { pagerState.animateScrollToPage(selected.ordinal) }
+        navigationJob = navigationScope.launch {
+            pagerState.animateScrollToPage(selected.ordinal, animationSpec = tween(320))
+        }
     }
     LaunchedEffect(pagerState) {
         snapshotFlow { pagerState.targetPage }.first { it == Destination.MAPS.ordinal }
@@ -492,6 +505,8 @@ fun WeatherApp(
                 containerColor = Color.Transparent,
                 contentColor = MaterialTheme.colorScheme.onBackground,
             ) { padding ->
+                val direction = LocalLayoutDirection.current
+                val bottom = maxOf(navigationHeightDp.dp, padding.calculateBottomPadding())
                 HorizontalPager(
                     state = pagerState,
                     modifier = Modifier.fillMaxSize().testTag("main-pages"),
@@ -506,7 +521,12 @@ fun WeatherApp(
                         measurementSystem = measurementSystem,
                         loadHistory = repository::fetchHistory,
                         loadTemperatureOutlook = repository::fetchTemperatureOutlook,
-                        padding = padding,
+                        padding = PaddingValues(
+                            start = padding.calculateStartPadding(direction),
+                            top = padding.calculateTopPadding(),
+                            end = padding.calculateEndPadding(direction),
+                            bottom = bottom + 8.dp,
+                        ),
                         onSearch = { showLocationSearch = true },
                         onRetry = { forecastReload.request(location) },
                         onSettings = { showSettings = true },
@@ -528,13 +548,14 @@ fun WeatherApp(
                         onToggleFullscreen = { radarFullscreen = !radarFullscreen },
                         active = Destination.MAPS.ordinal in setOf(pagerState.settledPage, pagerState.targetPage),
                         onNavigate = ::navigateTo,
-                        bottomInsetDp = ceil(navigationHeightDp - padding.calculateBottomPadding().value).toInt().coerceAtLeast(0),
+                        bottomInsetDp = ceil((bottom - padding.calculateBottomPadding()).value).toInt(),
                     )
                 }
                 }
             }
             if (!keyboardVisible && !(destination == Destination.MAPS && radarFullscreen)) FloatingNavigation(
                 destination = destination,
+                pagePosition = { pagerState.currentPage + pagerState.currentPageOffsetFraction },
                 modifier = Modifier.align(Alignment.BottomCenter).onSizeChanged {
                     navigationHeightDp = ceil(it.height / density.density).toInt()
                 },
@@ -783,12 +804,20 @@ private fun WeatherDestination(
     }
 }
 
+internal fun navigationIndicatorFraction(pagePosition: Float, direction: LayoutDirection): Float {
+    val progress = pagePosition.coerceIn(0f, 1f)
+    return if (direction == LayoutDirection.Rtl) 1f - progress else progress
+}
+
 @Composable
 internal fun FloatingNavigation(
     destination: Destination,
     modifier: Modifier = Modifier,
+    pagePosition: () -> Float = { destination.ordinal.toFloat() },
     onDestination: (Destination) -> Unit,
 ) {
+    val colors = MaterialTheme.colorScheme
+    val gap = 4.dp
     Box(
         modifier = modifier
             .fillMaxWidth()
@@ -807,8 +836,21 @@ internal fun FloatingNavigation(
             border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
         ) {
             Row(
-                modifier = Modifier.height(64.dp).padding(6.dp),
-                horizontalArrangement = Arrangement.spacedBy(4.dp),
+                modifier = Modifier.height(64.dp).padding(6.dp)
+                    .graphicsLayer { compositingStrategy = CompositingStrategy.Offscreen }
+                    .drawWithContent {
+                        drawContent()
+                        // The pager drives the pill, including reversals. Tint only the part of each
+                        // label inside it so both sides stay readable when a drag stops halfway.
+                        val width = (size.width - gap.roundToPx()) / 2f
+                        val fraction = navigationIndicatorFraction(pagePosition(), layoutDirection)
+                        val start = Offset((size.width - width) * fraction, 0f)
+                        val pill = Size(width, size.height)
+                        val radius = CornerRadius(size.height / 2f)
+                        drawRoundRect(colors.onPrimary, start, pill, radius, blendMode = BlendMode.SrcAtop)
+                        drawRoundRect(colors.primary, start, pill, radius, blendMode = BlendMode.DstOver)
+                    },
+                horizontalArrangement = Arrangement.spacedBy(gap),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 NavigationItem(
@@ -844,8 +886,8 @@ private fun NavigationItem(
             .fillMaxSize()
             .clip(RoundedCornerShape(50))
             .semantics { contentDescription = label; this.selected = selected; role = Role.Tab },
-        color = if (selected) MaterialTheme.colorScheme.primary else Color.Transparent,
-        contentColor = if (selected) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onSurfaceVariant,
+        color = Color.Transparent,
+        contentColor = MaterialTheme.colorScheme.onSurfaceVariant,
         shape = RoundedCornerShape(50),
     ) {
         Row(
@@ -916,7 +958,7 @@ internal fun ErrorState(
             .padding(padding)
             .verticalScroll(rememberScrollState())
             .padding(horizontal = 28.dp)
-            .padding(top = 28.dp, bottom = 100.dp),
+            .padding(vertical = 28.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.Center,
     ) {

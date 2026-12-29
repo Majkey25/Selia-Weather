@@ -22,6 +22,8 @@ import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.test.click
 import androidx.compose.ui.test.assertIsOn
+import androidx.compose.ui.test.assertIsOff
+import androidx.compose.ui.test.assertIsSelected
 import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.assertTextEquals
 import androidx.compose.ui.test.hasText
@@ -138,6 +140,50 @@ class NativeRadarTest {
         } finally {
             context.deleteSharedPreferences("radar-test-options")
         }
+    }
+
+    @Test fun lightningReturnsToTheChosenLayerAndKeepsControlsReachable() {
+        val context = compose.activity
+        val provider = NativeRadarData { _, _ -> throw IOException("Offline") }
+        compose.setContent {
+            WeatherTheme(config = AppearanceConfig()) {
+                NativeRadarScreen(CzechLocation("Prague", "", 50.0755, 14.4378, "CZ"), provider = provider)
+            }
+        }
+        val forecast = compose.onNodeWithText(context.getString(R.string.native_radar_forecast))
+        val observed = compose.onNodeWithText(context.getString(R.string.native_radar_observed))
+        val clouds = compose.onNodeWithContentDescription(context.getString(R.string.native_radar_clouds))
+        val bolt = compose.onNodeWithTag("radar-lightning")
+        val window = compose.onNodeWithTag("radar-window")
+        forecast.performClick()
+        window.performClick()
+        compose.onNodeWithText(context.getString(R.string.native_radar_window_hours_a11y, 24)).performClick()
+        val duration = window.fetchSemanticsNode().config[SemanticsProperties.StateDescription]
+        clouds.performClick().assertIsOn()
+        bolt.performClick().assertIsOn()
+        observed.assertIsSelected()
+        window.assertDoesNotExist()
+        bolt.performClick().assertIsOff()
+        forecast.assertIsSelected()
+        clouds.assertIsDisplayed().assertIsOn()
+        assertEquals(duration, window.fetchSemanticsNode().config[SemanticsProperties.StateDescription])
+
+        observed.performClick()
+        bolt.performClick().performClick()
+        observed.assertIsSelected()
+        clouds.assertIsDisplayed().assertIsOff().performClick().assertIsOn()
+        forecast.assertIsSelected()
+        compose.onNodeWithTag("radar-collapse").performClick()
+        bolt.performClick().assertIsOn()
+        clouds.assertIsDisplayed().assertIsOff().performTouchInput { click() }
+        bolt.assertIsOff()
+        clouds.assertIsOn()
+        compose.onNodeWithTag("radar-collapse").performClick()
+        forecast.assertIsSelected()
+        bolt.performClick()
+        observed.performClick()
+        bolt.assertIsOff()
+        observed.assertIsSelected()
     }
 
     @Test fun lightningTracksObservedTimeAndNeverLeaksIntoForecast() {
@@ -365,6 +411,12 @@ class NativeRadarTest {
         timeline.performSemanticsAction(SemanticsActions.SetProgress) { assertTrue(it(2f)) }
         val recovered = timeline.fetchSemanticsNode().config[SemanticsProperties.StateDescription]
         compose.waitUntil(10_000) { shownTime() == recovered }
+
+        // The observed timeline must never replace a manual forecast selection.
+        compose.onNodeWithTag("radar-lightning").performClick().assertIsOn().performClick()
+        compose.onNodeWithText(context.getString(R.string.native_radar_forecast)).assertIsSelected()
+        compose.waitUntil(10_000) { shownTime() == recovered }
+        assertEquals(2f, timeline.fetchSemanticsNode().config[SemanticsProperties.ProgressBarRangeInfo].current)
 
         // The fixture only provides rain. A failed cloud request must not relabel an old rain frame.
         compose.onNodeWithContentDescription(context.getString(R.string.native_radar_clouds)).performClick()

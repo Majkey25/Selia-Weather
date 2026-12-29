@@ -15,9 +15,49 @@ import org.junit.Test
 
 class WeatherParserTest {
     @Test
+    fun correctingTheForecastRootKeepsThePublishedModelSnapshotAndUpdatesCacheProvenance() {
+        val calculation = ForecastCalculation(
+            ForecastRegion.EUROPE, ForecastCalculationMode.DIAGNOSTIC_MEDIAN,
+            listOf("a", "b", "c"), listOf("a", "b", "c"), null, currentSkyModelId = "a",
+        )
+        val root = JSONObject(VALID_FORECAST).putForecastCalculation(calculation)
+        root.getJSONObject("current").put("cloud_cover_low", 2)
+        root.getJSONObject("hourly").getJSONArray("temperature_2m").put(0, 19.123456789012345)
+        root.getJSONObject("hourly").getJSONArray("precipitation_probability").put(1, JSONObject.NULL)
+        val original = root.toString()
+        val model = WeatherParser.parseForecast(root, 123L)
+        val location = CzechLocation("Test", "", 50.0, 14.0, "CZ")
+        val now = java.time.Instant.parse("2026-08-24T10:00:00Z")
+        val report = CurrentStationObservation("TEST", 50.0, 14.0, now, 22.25, null, null, null, null, null,
+            cloudCoverPercent = 100, weatherCode = 3)
+        val observed = fuseCurrentConditions(model.current, location, listOf(report), now)
+        val updated = calculation.copy(currentSkyModelId = null)
+        val saved = root.putForecastCalculation(updated).putCurrentConditions(observed).toString()
+
+        assertEquals(WeatherParser.parseForecast(original, 123L), model)
+        assertEquals(null, observed.cloudCoverLow)
+        assertEquals(now, observed.skyObservationTime)
+        assertEquals(model.copy(current = observed, calculation = updated), WeatherParser.parseForecast(saved, 123L))
+    }
+
+    @Test
+    fun unblendedProviderNumbersMatchTheCacheEvenForNegativeZero() {
+        val json = VALID_FORECAST.replace("[19.0,20.0]", "[-0.0,20.0]")
+        val fallback = ModelBlendResult(json, ForecastCalculationMode.BEST_MATCH, emptyList(),
+            ForecastFallbackReason.PROVIDER_UNAVAILABLE)
+        val root = fallback.forecastRoot(json)
+        val model = WeatherParser.parseForecast(root, 123L)
+        val saved = root.putCurrentConditions(model.current).toString()
+
+        assertEquals(WeatherParser.parseForecast(JSONObject(json).toString(), 123L), model)
+        assertEquals(model, WeatherParser.parseForecast(saved, 123L))
+    }
+
+    @Test
     fun rejectsInvalidTemporalFieldsBeforeTheyCanEnterTheCache() {
         for (value in listOf("not-a-zone", "Europe/Unknown", "")) {
             val root = JSONObject(VALID_FORECAST).put("timezone", value)
+            assertThrows(JSONException::class.java) { WeatherParser.parseForecast(root, 1L) }
             assertThrows(JSONException::class.java) { WeatherParser.parseForecast(root.toString(), 1L) }
         }
         for ((section, field) in listOf("current" to "time", "hourly" to "time",

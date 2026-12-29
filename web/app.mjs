@@ -12,7 +12,7 @@ const presets = [
   {name:"Ostrava",lat:49.835,lon:18.283,country:"CZ"}, HOME
 ];
 let place, record, request, lookup, saved = [], model = "best";
-let selection = 0, mode = "temp", selectedTime, displayedKey;
+let selection = 0, mode = "temp", selectedTime, displayed;
 let rows = [], fmt, stale = false, failed = false;
 
 function el(tag, text, cls) {
@@ -118,11 +118,11 @@ function drawHours() {
 }
 for (const b of $("modes").children) b.onclick=()=>{ mode=b.dataset.mode; drawHours(); };
 
-function drawDays(data, now) {
+function drawDays(data, today) {
   const days = $("days");
   const open = new Set([...days.querySelectorAll("details[open]")].map(e=>e.dataset.time));
   days.replaceChildren();
-  const today = fmt.key(now), daily = data.daily;
+  const daily = data.daily;
   daily.time.forEach((time,i)=>{
     const date = fmt.key(time*1000);
     if (date<today) return;
@@ -149,21 +149,26 @@ function drawDays(data, now) {
   if (!days.childElementCount) days.append(el("p","Uložená předpověď již skončila."));
 }
 
-function render(force=false) {
+function render(forceStatus=false) {
   if (!record) return;
   const {data, stamp, actual} = record, now = Date.now(), c = data.current;
-  const age = cacheAge(stamp,now), old = stale || !navigator.onLine || age>=3600000;
+  const age = cacheAge(stamp,now), online = navigator.onLine, old = stale || !online || age>=3600000;
   const expired = age>=86400000 || Math.abs(c.time*1000-now)>7200000;
   fmt = formatters(data.timezone);
-  const next = hourRows(data, now);
-  const key = [fmt.key(now),next[0]?.t,next.at(-1)?.t,old,expired,failed,navigator.onLine].join("/");
-  if (!force && displayedKey===key) return;
-  displayedKey = key;
+  const next = hourRows(data, now), today = fmt.key(now);
+  const started = next.length>0 && next[0].t*1000<=now;
+  // Within one snapshot the same endpoints identify the same ordered hourly rows.
+  const unchanged = displayed?.record===record && displayed.today===today &&
+    displayed.expired===expired && displayed.started===started &&
+    rows[0]?.t===next[0]?.t && rows.at(-1)?.t===next.at(-1)?.t;
+  if (unchanged && !forceStatus && displayed.old===old && displayed.online===online) return;
+  displayed = {record,today,expired,started,old,online};
+  message((failed?"Obnovení se nezdařilo. ":"")+(!online?"Offline. ":"")+(old?"Uložená předpověď. ":"")+
+    providerName(actual)+(model!==actual?" · náhradní model":"")+" · "+fmt.day(stamp)+" "+fmt.clock(stamp),old);
+  if (unchanged) return;
   rows = next;
   $("forecast").hidden = false;
   $("timezone").textContent = data.timezone;
-  message((failed?"Obnovení se nezdařilo. ":"")+(!navigator.onLine?"Offline. ":"")+(old?"Uložená předpověď. ":"")+
-    providerName(actual)+(model!==actual?" · náhradní model":"")+" · "+fmt.day(stamp)+" "+fmt.clock(stamp),old);
   $("condition").textContent = expired ? "Aktuální údaje vypršely" : sky(c.weather_code)+" · "+clock(c.time);
   $("temp").textContent = expired?"—":metric(c.temperature_2m,"°");
   $("feels").textContent = expired?"—":metric(c.apparent_temperature," °C");
@@ -172,12 +177,12 @@ function render(force=false) {
   document.querySelector(".hero").classList.toggle("night",!expired && c.is_day===0);
   document.querySelector(".hero-sky").replaceChildren(skyIcon(expired?null:c.weather_code,c.is_day===0));
   const wet = rainWindow(rows);
-  const complete = rows.length===24 && rows[0].t*1000<=now && rows.every((h,i)=>h.rain===0 && h.t===rows[0].t+3600*i);
-  const later = wet && fmt.key(rows[wet.first].t*1000)!==fmt.key(now);
+  const complete = rows.length===24 && started && rows.every((h,i)=>h.rain===0 && h.t===rows[0].t+3600*i);
+  const later = wet && fmt.key(rows[wet.first].t*1000)!==today;
   $("outlook").textContent = wet ? (later?"Srážky zítra ":"Srážky ")+clock(rows[wet.first].t)+"–"+clock(wet.end)+" · "+amount(wet.total) :
     complete ? "Bez srážek do "+fmt.day((rows.at(-1).t+3600)*1000)+" "+clock(rows.at(-1).t+3600)+"." : "";
   drawHours();
-  drawDays(data,now);
+  drawDays(data,today);
 }
 
 async function json(url, signal) {
@@ -234,6 +239,7 @@ function select(p,snapshot=null) {
   place = p;
   model = modelFor(p,snapshot?.preferred ?? model);
   record = snapshot;
+  displayed = null;
   selectedTime = null;
   stale = !!snapshot;
   failed = false;
@@ -252,7 +258,7 @@ function select(p,snapshot=null) {
   radar.updatePin(p);
   favorites();
   window.scrollTo({top:0});
-  if (snapshot) render(true);
+  if (snapshot) render();
   else load();
 }
 async function load() {
@@ -289,7 +295,7 @@ async function load() {
     record = {place:p,preferred,actual,stamp:Date.now(),data};
     stale = failed = false;
     favorites();
-    render(true);
+    render();
   } catch {
     if (request!==ctl) return;
     if (record) {
@@ -382,7 +388,7 @@ $("legacy").onclick = ()=>{
 };
 $("erase").onclick = ()=>{
   request?.abort();
-  request = record = place = selectedTime = displayedKey = fmt = null;
+  request = record = place = selectedTime = displayed = fmt = null;
   model = "best";
   saved = [];
   rows = [];

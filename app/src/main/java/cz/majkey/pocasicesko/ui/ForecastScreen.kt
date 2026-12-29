@@ -60,7 +60,6 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -190,12 +189,9 @@ internal fun ForecastScreen(
     val forecastDays = remember(snapshot.daily, currentDayIndex) { snapshot.daily.drop(currentDayIndex).take(14) }
     val hoursByDate = remember(snapshot.hourly) { forecastHoursByDate(snapshot.hourly) }
     val fetchedAge = System.currentTimeMillis() - snapshot.updatedAtEpochMillis
-    // Drop the previous ratings while the new two-week forecast is computed off the main thread.
-    val dailyConfidence = remember(snapshot, confidenceTimeKey(localNow, fetchedAge)) {
-        mutableStateOf(emptyMap<String, ForecastConfidence>())
-    }
-    LaunchedEffect(dailyConfidence) {
-        dailyConfidence.value = withContext(Dispatchers.Default) {
+    // Keep the current ratings visible while the next set is computed off the main thread.
+    val dailyConfidence by produceState(emptyMap<String, ForecastConfidence>(), snapshot, confidenceTimeKey(localNow, fetchedAge)) {
+        value = withContext(Dispatchers.Default) {
             forecastDays.associate { it.date to dailyForecastConfidence(it.date, hoursByDate[it.date].orEmpty(), precipitationByStart, localNow, fetchedAge,
                 snapshot.current, snapshot.calculation?.currentSkyModelId, snapshot.utcOffsetSeconds) }
         }
@@ -243,7 +239,7 @@ internal fun ForecastScreen(
                     units = units,
                     currentDate = currentDate,
                     onDayClick = { selectedHourKey = null; selectedDayIndex = currentDayIndex + it },
-                    confidenceByDay = dailyConfidence.value,
+                    confidenceByDay = dailyConfidence,
                 )
             }
             item {
@@ -283,7 +279,7 @@ internal fun ForecastScreen(
             current = snapshot.current,
             currentSkyModelId = snapshot.calculation?.currentSkyModelId,
             utcOffsetSeconds = snapshot.utcOffsetSeconds,
-            confidenceByDay = dailyConfidence.value,
+            confidenceByDay = dailyConfidence,
             precipitationByStart = precipitationByStart,
             fetchedAgeMillis = fetchedAge,
         )

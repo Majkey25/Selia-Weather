@@ -203,6 +203,19 @@ def test_builder_rejects_duplicate_forecast_identity(tmp_path: Path) -> None:
         build(tmp_path / "feed", values + (values[0],))
 
 
+def test_builder_preserves_distinct_runs_sharing_a_valid_time(tmp_path: Path) -> None:
+    values = fixture_values()
+    earlier = replace(values[0], run_time=values[0].run_time - timedelta(hours=6))
+    output = tmp_path / "feed"
+    manifest = build(output, values + (earlier,))
+    tile = gzip.decompress((output / manifest.tile_checksums[0][0]).read_bytes()).decode()
+
+    assert tile.count('"run_time":"2026-08-29T06:00:00Z"') == 1
+    assert tile.count('"run_time":"2026-08-29T12:00:00Z"') == len(values)
+    expected = sum(row.valid_time == earlier.valid_time for row in values) + 1
+    assert tile.count('"valid_time":"2026-08-29T12:00:00Z"') == expected
+
+
 def test_builder_rejects_point_outside_grid(tmp_path: Path) -> None:
     values = fixture_values()
     invalid = value(

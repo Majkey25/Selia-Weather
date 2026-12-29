@@ -5,6 +5,7 @@ import hashlib
 import json
 from collections import defaultdict
 from datetime import UTC, datetime, timedelta
+from functools import lru_cache
 from math import floor, isclose, isfinite
 from pathlib import Path
 from tempfile import TemporaryDirectory
@@ -56,11 +57,11 @@ def build_static_feed(
     if state == "production" and calibration_dataset_hash != dataset_manifest_hash:
         raise ValueError("calibration dataset manifest hash does not match the feed dataset")
 
-    tiles: dict[tuple[int, int], list[tuple[FeedSource, ForecastValue]]] = defaultdict(list)
+    tiles: dict[tuple[int, int], list[ForecastValue]] = defaultdict(list)
     identities: set[tuple[object, ...]] = set()
     used_sources: dict[str, FeedSource] = {}
     units: dict[str, str] = {}
-    axes: dict[tuple[str, str, float, float], set[datetime]] = defaultdict(set)
+    axes: dict[tuple[str, str, float, float], list[datetime]] = defaultdict(list)
     for forecast in values:
         identity = (
             forecast.model_id,
@@ -90,14 +91,15 @@ def build_static_feed(
         if forecast.run_time > generated_at:
             raise ValueError("forecast run cannot follow feed generation")
         tile = _tile_for(grid, forecast.latitude, forecast.longitude)
-        tiles[tile].append((source, forecast))
-        axes[(forecast.model_id, forecast.variable, forecast.latitude, forecast.longitude)].add(
+        tiles[tile].append(forecast)
+        axes[(forecast.model_id, forecast.variable, forecast.latitude, forecast.longitude)].append(
             forecast.valid_time
         )
         used_sources[source.source_id] = source
     if not tiles:
         raise ValueError("feed requires at least one forecast value")
     _validate_axes(axes)
+    del axes, identities
 
     output_dir.parent.mkdir(parents=True, exist_ok=True)
     with TemporaryDirectory(dir=output_dir.parent, prefix=".feed-") as temporary:
@@ -116,7 +118,11 @@ def build_static_feed(
         checksums: list[tuple[str, str]] = []
         for (tile_y, tile_x), tile_values in sorted(tiles.items()):
             relative = Path("tiles") / run.run_id / str(tile_y) / f"{tile_x}.json.gz"
-            payload = _encode_tile(run.run_id, tile_y, tile_x, tile_values)
+            # Pair forecasts with their sources only for the tile being written.
+            payload = _encode_tile(
+                run.run_id, tile_y, tile_x,
+                [(source_by_model[row.model_id], row) for row in tile_values],
+            )
             target = staging / relative
             target.parent.mkdir(parents=True, exist_ok=True)
             target.write_bytes(payload)
@@ -164,9 +170,11 @@ def verify_static_feed(output_dir: Path) -> FeedManifest:
     return manifest
 
 
-def _validate_axes(axes: dict[tuple[str, str, float, float], set[datetime]]) -> None:
+def _validate_axes(axes: dict[tuple[str, str, float, float], list[datetime]]) -> None:
     expected: dict[tuple[str, str], set[datetime]] = {}
-    for (model_id, variable, _, _), validity_times in axes.items():
+    for (model_id, variable, _, _), times in axes.items():
+        # Keep a single reference set for each model and variable across all grid points.
+        validity_times = set(times)
         key = (model_id, variable)
         model_axis = expected.setdefault(key, validity_times)
         if model_axis != validity_times:
@@ -424,5 +432,7 @@ def _value_key(value: tuple[FeedSource, ForecastValue]) -> tuple[object, ...]:
     )
 
 
+# Grid points across every tile share the same run and validity timestamps.
+@lru_cache(maxsize=128)
 def _format_time(value: datetime) -> str:
     return value.isoformat().replace("+00:00", "Z")

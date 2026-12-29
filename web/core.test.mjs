@@ -74,3 +74,176 @@ test("hourly weather symbols follow precipitation onset and clearing in both vie
   hourly.time[1]+=60;
   assert.equal(hourRows(data,start*1000)[0].code,0);
 });
+
+async function forecastPage(t) {
+  const events = new EventTarget(), elements = new Map();
+  const presses = [];
+  class Element {
+    children = [];
+    dataset = {};
+    classList = {toggle(){}, remove(){}};
+    get childElementCount() { return this.children.length; }
+    append(...nodes) { this.children.push(...nodes); }
+    prepend(node) { this.children.unshift(node); node.parent = this; }
+    remove() { this.parent.children.splice(this.parent.children.indexOf(this),1); }
+    replaceChildren(...nodes) { this.children = nodes; }
+    setAttribute(key,value) {
+      if (key==="aria-pressed") presses.push(this);
+      this[key] = String(value);
+    }
+    getAttribute(key) { return this[key] ?? null; }
+    removeAttribute(key) { delete this[key]; }
+    focus() {}
+    querySelector() { return new Element(); }
+    querySelectorAll(selector) {
+      if (selector==="details[open]") return this.children.filter(d=>d.open);
+      if (selector===".hour") return this.children[0].children.filter(b=>b.className==="hour");
+      throw Error(selector);
+    }
+  }
+  const get = id => {
+    if (!elements.has(id)) elements.set(id,new Element());
+    return elements.get(id);
+  };
+  for (const mode of ["temp","rain","wind"]) {
+    const b = new Element();
+    b.dataset.mode = mode;
+    get("modes").append(b);
+  }
+  const start = fixture.current.time, time = Array.from({length:25},(_,i)=>start+3600*i);
+  const zeros = time.map(()=>0);
+  const data = {...fixture,hourly:{time,temperature_2m:zeros,weather_code:zeros,precipitation:zeros}};
+  let now = start*1000-60000;
+  t.mock.method(Date,"now",()=>now);
+  const addEventListener = events.addEventListener.bind(events), network = {onLine:true};
+  const fire = type=>events.dispatchEvent(new Event(type));
+  const globals = {
+    addEventListener, navigator:network, window:{scrollTo(){}}, setInterval:cb=>addEventListener("tick",cb),
+    document:{addEventListener,getElementById:get,querySelector:get,createElement:()=>new Element(),createElementNS:()=>new Element()},
+    fetch:async()=>({ok:network.onLine,json:async()=>({...data,current:{...data.current,temperature_2m:8}})})
+  };
+  for (const [key,value] of Object.entries(globals)) {
+    const saved = Object.getOwnPropertyDescriptor(globalThis,key);
+    Object.defineProperty(globalThis,key,{configurable:true,value});
+    t.after(()=>saved ? Object.defineProperty(globalThis,key,saved) : delete globalThis[key]);
+  }
+  await import("./app.mjs?"+encodeURIComponent(t.name));
+  const forecast = {place:HOME,stamp:now,preferred:"best",actual:"best",data};
+  const file = {text:async()=>JSON.stringify({version:1,forecast})};
+  await get("open").onchange({target:{files:[file]}});
+  assert.equal(get("temp").textContent,"0°");
+  const hours = ()=>get("hours").querySelectorAll(".hour");
+  return {get,hours,network,fire,presses,data,advance:ms=>{ now+=ms; }};
+}
+
+test("hour selection updates only the changed buttons and survives chart switches", async t => {
+  const {get,hours,presses} = await forecastPage(t);
+  const panel = get("hours"), cells = hours(), [temp,rain,wind] = get("modes").children;
+  const plot = panel.children[0].children[0];
+  panel.scrollLeft = 321;
+  assert.equal(cells.length,24);
+  for (let i=1;i<cells.length;i++) {
+    presses.length = 0;
+    cells[i].onclick();
+    assert.deepEqual(presses.map(b=>cells.indexOf(b)),[i-1,i]);
+    assert.equal(cells[i-1]["aria-pressed"],"false");
+    assert.equal(cells[i]["aria-pressed"],"true");
+    assert.equal(get("hour-detail").textContent,cells[i]["aria-label"]);
+  }
+  const last = cells.at(-1);
+  presses.length = 0;
+  last.onclick();
+  assert.equal(presses.length,0);
+  for (const [mode,top,bottom] of [[rain,"0 mm","—"],[wind,"—","—"],[temp,"0°","0 mm"]]) {
+    presses.length = 0;
+    mode.onclick();
+    assert.equal(presses.length,2);
+    assert.equal(mode["aria-pressed"],"true");
+    assert.equal(panel["aria-label"],get("legend").textContent);
+    assert.equal(panel.scrollLeft,321);
+    assert.ok(hours().at(-1)===last);
+    assert.equal(last["aria-pressed"],"true");
+    assert.equal(last.children[2].textContent,top);
+    assert.equal(last.children[3].textContent,bottom);
+    assert.equal(get("hour-detail").textContent,last["aria-label"]);
+  }
+  presses.length = 0;
+  temp.onclick();
+  assert.equal(presses.length,0);
+  assert.ok(panel.children[0].children[0]===plot);
+});
+
+test("cached charts follow refreshed values and fall back when the selected hour disappears", async t => {
+  const {get,hours,data,fire,advance} = await forecastPage(t);
+  const [temp,rain,wind] = get("modes").children;
+  hours()[3].onclick();
+  rain.onclick();
+  temp.onclick();
+  data.hourly.temperature_2m = data.hourly.time.map(()=>12);
+  data.hourly.precipitation = data.hourly.time.map(()=>0.5);
+  await get("refresh").onclick();
+  assert.equal(hours()[3]["aria-pressed"],"true");
+  assert.match(get("hour-detail").textContent,/12 °C/);
+  rain.onclick();
+  assert.equal(hours()[3].children[2].textContent,"0,5 mm");
+  assert.equal(get("hours").children[0].children[0].childElementCount,24);
+  advance(5*3600000);
+  await get("refresh").onclick();
+  assert.equal(hours()[0]["aria-pressed"],"true");
+  assert.equal(get("hour-detail").textContent,hours()[0]["aria-label"]);
+  advance(24*3600000);
+  fire("tick");
+  wind.onclick();
+  assert.equal(hours().length,0);
+  assert.equal(get("hours").children[0].childElementCount,0);
+  assert.equal(get("hour-detail").textContent,"Pro příští hodiny nejsou dostupná data.");
+});
+
+test("connectivity changes and repeated refresh failures keep the selected hour and open day", async t => {
+  const {get,hours,network,fire} = await forecastPage(t);
+  const selected = hours()[3], day = get("days").children[0], icon = get(".hero-sky").children[0];
+  selected.onclick();
+  day.open = true;
+  day.ontoggle();
+  network.onLine = false;
+  fire("offline");
+  assert.match(get("status").textContent,/Offline/);
+  for (let i=0;i<2;i++) {
+    await get("refresh").onclick();
+    assert.match(get("status").textContent,/nezdařilo/);
+  }
+  network.onLine = true;
+  fire("online");
+  assert.doesNotMatch(get("status").textContent,/Offline/);
+  assert.ok(hours()[3]===selected);
+  assert.ok(get("days").children[0]===day);
+  assert.ok(get(".hero-sky").children[0]===icon);
+  assert.equal(selected["aria-pressed"],"true");
+});
+
+test("a new snapshot, first interval start, cache age and hour rollover update the forecast", async t => {
+  const {get,hours,network,fire,advance} = await forecastPage(t);
+  hours()[3].onclick();
+  await get("refresh").onclick();
+  assert.equal(get("temp").textContent,"8°");
+  assert.doesNotMatch(get("status").textContent,/nezdařilo|Uložená/);
+  assert.equal(get("outlook").textContent,"");
+  advance(60000); // The same 24 dry intervals now cover the present.
+  fire("tick");
+  assert.match(get("outlook").textContent,/Bez srážek/);
+  const first = hours()[0];
+  advance(59*60000);
+  fire("tick");
+  assert.match(get("status").textContent,/Uložená/);
+  assert.ok(hours()[0]===first);
+  advance(60000);
+  network.onLine = false;
+  fire("offline");
+  assert.equal(hours()[2]["aria-pressed"],"true");
+  advance(3600000);
+  fire("tick");
+  assert.equal(get("temp").textContent,"8°");
+  advance(1);
+  fire("tick");
+  assert.equal(get("temp").textContent,"—");
+});

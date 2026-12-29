@@ -175,8 +175,8 @@ internal fun NativeRadarScreen(
     val forecastTime = rememberSaveable { mutableStateOf<Long?>(null) }
     val observedTime = rememberSaveable { mutableStateOf<Long?>(null) }
     var selectedTime by if (mode == NativeRadarMode.FORECAST) forecastTime else observedTime
-    var displayedFrame by remember { mutableStateOf<NativeRadarFrame?>(null) }
-    var displayedBounds by remember { mutableStateOf<NativeRadarBounds?>(null) }
+    var displayedFrame by remember(mode, showClouds) { mutableStateOf<NativeRadarFrame?>(null) }
+    var displayedBounds by remember(mode, showClouds) { mutableStateOf<NativeRadarBounds?>(null) }
     var loading by remember { mutableStateOf(true) }
     var frameLoading by remember { mutableStateOf(false) }
     var estimating by remember { mutableStateOf(false) }
@@ -204,26 +204,19 @@ internal fun NativeRadarScreen(
     // Without the navigation bar, the gap leaves the map attribution readable.
     val controlsGapDp = bottomInsetDp + if (bottomInsetDp == 0) 28 else 12
     val bottomPadding = controlsHeight + with(LocalDensity.current) { controlsGapDp.dp.roundToPx() }
-    fun loadNewRadarSource() {
-        renderer.clearFrame()
-        displayedFrame = null
-        displayedBounds = null
-        snapshot = null
-        loading = true
-        if (ready) failed = false
-    }
-
     fun selectView(choice: NativeRadarMode, withLightning: Boolean = false, clouds: Boolean = showClouds) {
         val next = if (withLightning) NativeRadarMode.OBSERVED else choice
         if (next != mode || clouds != showClouds) {
             val returningToForecast = lightning && selectedMode == NativeRadarMode.FORECAST && clouds == showClouds
             if (next == NativeRadarMode.OBSERVED) observedTime.value = null
             else if (!returningToForecast) forecastTime.value = null
-            loadNewRadarSource()
-        } else if (withLightning && playing) {
-            observedTime.value = null
+            playing = false
+            loading = true
+            if (ready) failed = false
+        } else if (withLightning) {
+            if (playing) observedTime.value = null
+            playing = false
         }
-        playing = false
         selectedMode = choice
         lightning = withLightning
         showClouds = clouds
@@ -250,6 +243,11 @@ internal fun NativeRadarScreen(
         onDispose { renderer.close() }
     }
     LaunchedEffect(renderer) { displayedFrame = null; playing = false }
+    // Effects leave composition in reverse order. Cancel the old frame and playback jobs
+    // below before removing their layers, including a frame that finished after the tap.
+    DisposableEffect(renderer, mode, showClouds) {
+        onDispose { renderer.clearFrame() }
+    }
     LaunchedEffect(renderer, radarActive, lifecycleState) {
         renderer.synchronize(lifecycleState, radarActive)
         if (!visible) playing = false

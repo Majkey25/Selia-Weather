@@ -794,6 +794,11 @@ private fun WeatherDestination(
     }
 }
 
+internal fun navigationIndicatorFraction(pagePosition: Float, direction: LayoutDirection): Float {
+    val progress = pagePosition.coerceIn(0f, 1f)
+    return if (direction == LayoutDirection.Rtl) 1f - progress else progress
+}
+
 @Composable
 internal fun FloatingNavigation(
     destination: Destination,
@@ -827,9 +832,8 @@ internal fun FloatingNavigation(
                         drawContent()
                         // The pager drives the pill, including reversals. Tint only the part of each
                         // label inside it so both sides stay readable when a drag stops halfway.
-                        val progress = pagePosition().coerceIn(0f, 1f)
                         val width = (size.width - gap.roundToPx()) / 2f
-                        val fraction = if (layoutDirection == LayoutDirection.Rtl) 1f - progress else progress
+                        val fraction = navigationIndicatorFraction(pagePosition(), layoutDirection)
                         val start = Offset((size.width - width) * fraction, 0f)
                         val pill = Size(width, size.height)
                         val radius = CornerRadius(size.height / 2f)

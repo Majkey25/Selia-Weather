@@ -60,6 +60,7 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -105,6 +106,7 @@ import cz.majkey.pocasicesko.data.WeatherWarningsResult
 import cz.majkey.pocasicesko.data.TemperatureOutlookPoint
 import cz.majkey.pocasicesko.data.TemperatureOutlookRange
 import cz.majkey.pocasicesko.data.ForecastConfidence
+import cz.majkey.pocasicesko.data.confidenceTimeKey
 import cz.majkey.pocasicesko.data.dailyForecastConfidence
 import cz.majkey.pocasicesko.data.forecastHoursByDate
 import cz.majkey.pocasicesko.data.hourlyForecastConfidence
@@ -187,10 +189,13 @@ internal fun ForecastScreen(
     val precipitationByStart = snapshot.precipitationByStart
     val forecastDays = remember(snapshot.daily, currentDayIndex) { snapshot.daily.drop(currentDayIndex).take(14) }
     val hoursByDate = remember(snapshot.hourly) { forecastHoursByDate(snapshot.hourly) }
-    // Rating every hour of two weeks takes tens of milliseconds, so keep it away from the frame that shows the forecast.
-    val dailyConfidence by produceState(emptyMap<String, ForecastConfidence>(), snapshot, localNow) {
-        value = withContext(Dispatchers.Default) {
-            val fetchedAge = System.currentTimeMillis() - snapshot.updatedAtEpochMillis
+    val fetchedAge = System.currentTimeMillis() - snapshot.updatedAtEpochMillis
+    // Drop the previous ratings while the new two-week forecast is computed off the main thread.
+    val dailyConfidence = remember(snapshot, confidenceTimeKey(localNow, fetchedAge)) {
+        mutableStateOf(emptyMap<String, ForecastConfidence>())
+    }
+    LaunchedEffect(dailyConfidence) {
+        dailyConfidence.value = withContext(Dispatchers.Default) {
             forecastDays.associate { it.date to dailyForecastConfidence(it.date, hoursByDate[it.date].orEmpty(), precipitationByStart, localNow, fetchedAge,
                 snapshot.current, snapshot.calculation?.currentSkyModelId, snapshot.utcOffsetSeconds) }
         }
@@ -224,6 +229,7 @@ internal fun ForecastScreen(
             }
             item {
                 HourlyGraphPanel(snapshot = snapshot, units = units, localNow = localNow, precipitationByStart = precipitationByStart,
+                    fetchedAgeMillis = fetchedAge,
                     onHourClick = { key ->
                         snapshot.daily.indexOfFirst { it.date == key.take(10) }.takeIf { it >= 0 }?.let {
                             selectedHourKey = key
@@ -237,7 +243,7 @@ internal fun ForecastScreen(
                     units = units,
                     currentDate = currentDate,
                     onDayClick = { selectedHourKey = null; selectedDayIndex = currentDayIndex + it },
-                    confidenceByDay = dailyConfidence,
+                    confidenceByDay = dailyConfidence.value,
                 )
             }
             item {
@@ -277,8 +283,9 @@ internal fun ForecastScreen(
             current = snapshot.current,
             currentSkyModelId = snapshot.calculation?.currentSkyModelId,
             utcOffsetSeconds = snapshot.utcOffsetSeconds,
-            confidenceByDay = dailyConfidence,
+            confidenceByDay = dailyConfidence.value,
             precipitationByStart = precipitationByStart,
+            fetchedAgeMillis = fetchedAge,
         )
     }
     openDetail?.let { detail ->
@@ -564,13 +571,14 @@ internal fun HourlyGraphPanel(
     units: WeatherUnitFormatter,
     localNow: LocalDateTime?,
     precipitationByStart: Map<String, HourlyWeather?> = snapshot.precipitationByStart,
+    fetchedAgeMillis: Long = System.currentTimeMillis() - snapshot.updatedAtEpochMillis,
     onHourClick: (String) -> Unit,
 ) {
     val locale = LocalConfiguration.current.locales[0]
     val currentHour = localNow?.toString()?.take(13) ?: snapshot.current.time.take(13)
     val hours = remember(snapshot.hourly, currentHour) { upcomingHours(snapshot.hourly, currentHour) }
-    val rows = remember(snapshot, localNow, precipitationByStart) {
-        hourlyForecastRows(hours, precipitationByStart, localNow, System.currentTimeMillis() - snapshot.updatedAtEpochMillis,
+    val rows = remember(snapshot, confidenceTimeKey(localNow, fetchedAgeMillis), precipitationByStart) {
+        hourlyForecastRows(hours, precipitationByStart, localNow, fetchedAgeMillis,
             snapshot.current, snapshot.calculation?.currentSkyModelId, snapshot.utcOffsetSeconds)
     }
     var view by rememberSaveable { mutableStateOf(HourlyView.OVERVIEW) }
@@ -1023,6 +1031,7 @@ internal fun DayDetailSheet(
     utcOffsetSeconds: Int? = null,
     confidenceByDay: Map<String, ForecastConfidence> = emptyMap(),
     precipitationByStart: Map<String, HourlyWeather?> = remember(hourly) { hourlyPrecipitationByStart(hourly) },
+    fetchedAgeMillis: Long = System.currentTimeMillis() - updatedAtEpochMillis,
 ) {
     if (days.isEmpty()) return
     val latestLocalNow = rememberUpdatedState(localNow)
@@ -1050,9 +1059,10 @@ internal fun DayDetailSheet(
                 val day = dayForPage(days, page) ?: return@HorizontalPager
                 val hours = remember(hourly, day.date) { hourlyForDay(hourly, day.date) }
                 val rows = remember(
-                    hours, precipitationByStart, localNow, updatedAtEpochMillis, current, currentSkyModelId, utcOffsetSeconds,
+                    hours, precipitationByStart, confidenceTimeKey(localNow, fetchedAgeMillis), updatedAtEpochMillis,
+                    current, currentSkyModelId, utcOffsetSeconds,
                 ) {
-                    hourlyForecastRows(hours, precipitationByStart, localNow, System.currentTimeMillis() - updatedAtEpochMillis,
+                    hourlyForecastRows(hours, precipitationByStart, localNow, fetchedAgeMillis,
                         current, currentSkyModelId, utcOffsetSeconds)
                 }
                 val initialHour = initialHourKey?.takeIf { it.take(10) == day.date }
@@ -1123,7 +1133,7 @@ internal fun DayDetailSheet(
                         )
                         DayAvailableDetails(day, units, locale)
                         val confidence = confidenceByDay[day.date] ?: dailyForecastConfidence(day.date, hours, precipitationByStart, dayNow,
-                            System.currentTimeMillis() - updatedAtEpochMillis, current, currentSkyModelId, utcOffsetSeconds)
+                            fetchedAgeMillis, current, currentSkyModelId, utcOffsetSeconds)
                         ForecastConfidenceBadge(confidence, units)
                     }
                     items(rows, key = { it.key }) { row ->

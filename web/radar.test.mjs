@@ -20,7 +20,10 @@ async function playback(t, reduced = false) {
   let worker;
   class Element {
     setAttribute(name, value) { this[name] = value; }
-    removeAttribute(name) { if (name === "crossorigin") this.crossOrigin = null; }
+    removeAttribute(name) {
+      if (name === "crossorigin") this.crossOrigin = null;
+      if (name === "src") this.srcRemoved = true;
+    }
     replaceChildren(first) { this.firstElementChild = first; }
     append() {}
     getContext(type) {
@@ -41,7 +44,7 @@ async function playback(t, reduced = false) {
     { localName: "Dimension", getAttribute: () => "time", textContent: [2, 3, 4].map(iso).join(",") },
   ];
   const globals = {
-    document: { getElementById: get, createElement: () => new Element(), addEventListener() {} },
+    document: Object.assign(new EventTarget(), { getElementById: get, createElement: () => new Element() }),
     navigator: { onLine: true }, addEventListener: events.addEventListener.bind(events), setInterval() {}, matchMedia: () => motion,
     fetch: async () => ({ ok: true, text: async () => "" }),
     DOMParser: class {
@@ -131,16 +134,22 @@ test("a failed GDPS frame announces the selected hour and lets the user return t
   assert.deepEqual(snapshot().slice(1), initial.slice(1));
 });
 
-test("manual selection keeps playback disabled until the latest hour settles", async t => {
+test("manual selection cancels the previous hour and keeps playback disabled until the latest settles", async t => {
   const { frames, play, slider, snapshot } = await playback(t);
   slider.value = "1";
   slider.oninput();
   assert.equal(play.disabled, true);
   assert.equal(slider.disabled, false);
+  const stale = frames[1], queuedLoad = stale.onload, queuedError = stale.onerror;
   slider.value = "2";
   slider.oninput();
-  frames[1].onload();
+  assert.equal(stale.srcRemoved, true);
+  assert.equal(stale.onload, null);
+  assert.equal(stale.onerror, null);
+  queuedError();
+  queuedLoad();
   await flush();
+  assert.equal(frames.length, 3); // No fallback for the superseded hour.
   assert.equal(play.disabled, true);
   frames[2].onload();
   await flush();
@@ -153,6 +162,44 @@ test("manual selection keeps playback disabled until the latest hour settles", a
   await flush();
   assert.equal(play.disabled, false);
   assert.equal(slider.value, "0");
+  assert.match(snapshot()[1], /nepodařilo/);
+});
+
+for (const action of ["radar-open", "observed", "radar-reload"]) {
+  test(`${action} cancels a pending manual forecast and prevents a late CORS retry`, async t => {
+    const { frames, slider, get, snapshot } = await playback(t);
+    slider.value = "1";
+    slider.oninput();
+    const stale = frames[1], queuedError = stale.onerror;
+    get(action).onclick();
+    assert.equal(stale.srcRemoved, true);
+    queuedError();
+    await flush();
+    assert.equal(frames.length, action === "radar-reload" ? 3 : 2);
+    if (action === "radar-reload") {
+      frames[2].onload();
+      await flush();
+      assert.equal(snapshot()[0], frames[2]);
+    }
+  });
+}
+
+test("a new selection cancels a manual retry but hiding the page keeps the current retry active", async t => {
+  const { frames, play, slider, snapshot } = await playback(t);
+  slider.value = "1";
+  slider.oninput();
+  frames[1].onerror();
+  slider.value = "2";
+  slider.oninput();
+  assert.equal(frames[2].srcRemoved, true);
+  assert.equal(frames[3].crossOrigin, "anonymous");
+  frames[3].onerror();
+  document.hidden = true;
+  document.dispatchEvent(new Event("visibilitychange"));
+  frames[4].onload();
+  await flush();
+  assert.equal(snapshot()[0], frames[4]);
+  assert.equal(play.disabled, false);
 });
 
 test("restarting GDPS playback ignores the old request and pausing an estimate restores its source", async t => {
@@ -386,6 +433,23 @@ function holdRainRequests(get) {
   };
   return rain;
 }
+
+test("seeking through observations cancels a superseded radar image", async t => {
+  const { get, slider, snapshot } = await playback(t);
+  const rain = holdRainRequests(get);
+  get("observed").onclick();
+  rain[0].onload();
+  await flush();
+  slider.value = "11";
+  slider.oninput();
+  slider.value = "10";
+  slider.oninput();
+  assert.equal(rain[1].srcRemoved, true);
+  rain[2].onload();
+  await flush();
+  assert.equal(snapshot()[0], rain[2]);
+  assert.equal(slider.value, "10");
+});
 
 test("opening Live during the first radar request stops fallback downloads and resumes on Back", async t => {
   const { get, snapshot } = await playback(t);

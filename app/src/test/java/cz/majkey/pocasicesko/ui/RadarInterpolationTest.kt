@@ -72,11 +72,29 @@ class RadarInterpolationTest {
         assertEquals(90f, centroidX(render(blend, 0.5f), width = 320), 1.5f)
     }
 
-    @Test fun staticFramesStayUnchanged() {
+    @Test fun identicalFramesCheckTheDeadlineButSkipBothMatchers() {
         val frame = raster(Blob(40f, 48f), Blob(90f, 30f))
-        val blend = checkNotNull(RadarInterpolation.create(frame, raster(Blob(40f, 48f), Blob(90f, 30f))))
+        val copy = RadarRaster(frame.width, frame.height, frame.pixels.copyOf())
+        for (useBlood in listOf(false, true)) {
+            var checks = 0
+            val blend = checkNotNull(RadarInterpolation.create(frame, copy, useBlood) { checks++; true })
+            assertEquals(1, checks)
+            assertFalse(blend.usesMotion)
+            assertArrayEquals(frame.pixels, render(blend, 0.5f))
+        }
+    }
+
+    @Test fun aChangeAtTheLastPixelStillRunsMatchingAndCrossfades() {
+        val from = raster(width = 320, height = 202)
+        val to = raster(width = 320, height = 202)
+        to.pixels[to.pixels.lastIndex] = 0xff807000.toInt()
+        var checks = 0
+        val blend = checkNotNull(RadarInterpolation.create(from, to, useBlood = false) { checks++; true })
+        assertTrue(checks > 1)
         assertFalse(blend.usesMotion)
-        assertArrayEquals(frame.pixels, render(blend, 0.5f))
+        assertArrayEquals(from.pixels, render(blend, 0f))
+        assertEquals(0x80807000.toInt(), render(blend, 0.5f).last())
+        assertArrayEquals(to.pixels, render(blend, 1f))
     }
 
     @Test fun uncorrelatedSparseOrDenseNoiseFallsBackToCrossfade() {
@@ -102,6 +120,7 @@ class RadarInterpolationTest {
 
     @Test fun differentRasterSizesAreNotBlended() {
         assertNull(RadarInterpolation.create(raster(width = 128), raster(width = 64)))
+        assertNull(RadarInterpolation.create(raster(width = 128, height = 96), raster(width = 96, height = 128)))
     }
 
     private data class Blob(val x: Float, val y: Float, val radius: Float = 12f)

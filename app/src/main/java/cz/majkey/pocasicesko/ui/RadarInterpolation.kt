@@ -141,8 +141,8 @@ internal class RadarInterpolation private constructor(
             canContinue: () -> Boolean = { true },
         ): RadarInterpolation? {
             if (from.width != to.width || from.height != to.height) return null
+            if (!canContinue() || from.pixels.contentEquals(to.pixels)) return RadarInterpolation(from, to, null)
             if (useBlood && max(from.width, from.height) <= RadarBlood.MAX_EDGE) {
-                if (!canContinue()) return RadarInterpolation(from, to, null)
                 val block = CELL * CELL
                 val columns = ceilDiv(from.width, block)
                 val rows = ceilDiv(from.height, block)

@@ -3,6 +3,7 @@ package cz.majkey.pocasicesko.data
 import java.time.LocalDateTime
 import org.json.JSONObject
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNotEquals
 import org.junit.Assert.assertNull
 import org.junit.Test
 
@@ -11,6 +12,39 @@ class ForecastConfidenceTest {
     private val evidence = HourlyModelAgreement(5, 1.0, 2.0, 10.0, 5, 0, 0.0, 0.0, WeatherKind.CLEAR)
     private fun hour(time: String = "2026-10-07T13:00") = HourlyWeather(time, 20.0, 50, 0, 0.0, 0, 1013.0, 10.0, 180, true,
         modelAgreement = evidence)
+
+    @Test
+    fun confidenceKeySeparatesTheExactHourFromTheRestOfTheHourAcrossTheFullHorizon() {
+        val offsets = -7L * 24 until 14L * 24
+        val hours = offsets.associateWith { hour(now.plusHours(it).toString()) }
+        val rain = hourlyPrecipitationByStart(hours.values.toList())
+        fun ratings(at: LocalDateTime) = hours.mapValues { (_, row) -> hourlyForecastConfidence(row, rain[row.time], at, 0) }
+
+        val justAfter = now.plusNanos(1)
+        val justBeforeNext = now.plusHours(1).minusNanos(1)
+        val exact = ratings(now)
+        val after = ratings(justAfter)
+        // The previous hour becomes historical and the two long-range cutoffs move by one hour.
+        assertEquals(listOf(-1L, 49L, 169L), offsets.filter { exact[it] != after[it] })
+        assertNotEquals(confidenceTimeKey(now, 0), confidenceTimeKey(justAfter, 0))
+        assertEquals(after, ratings(justBeforeNext))
+        assertEquals(confidenceTimeKey(justAfter, 0), confidenceTimeKey(justBeforeNext, 0))
+        assertNotEquals(confidenceTimeKey(now, 0), confidenceTimeKey(now.plusHours(1), 0))
+        assertNotEquals(confidenceTimeKey(now, 0), confidenceTimeKey(now.plusDays(1), 0))
+        assertNull(confidenceTimeKey(null, 0))
+    }
+
+    @Test
+    fun confidenceKeyTracksTheSameInclusiveAgeLimitsAsTheRating() {
+        val hourMillis = 3_600_000L
+        val ages = listOf(-1L, 0L, 3 * hourMillis, 3 * hourMillis + 1, 12 * hourMillis, 12 * hourMillis + 1)
+        val keys = ages.map { confidenceTimeKey(now, it) }
+        val levels = ages.map { hourlyForecastConfidence(hour(), hour(), now, it).level }
+        assertEquals(listOf(ConfidenceLevel.LIMITED, ConfidenceLevel.HIGH, ConfidenceLevel.HIGH,
+            ConfidenceLevel.MODERATE, ConfidenceLevel.MODERATE, ConfidenceLevel.LOW), levels)
+        assertEquals(4, keys.distinct().size)
+        assertEquals(levels.zipWithNext { a, b -> a == b }, keys.zipWithNext { a, b -> a == b })
+    }
 
     @Test
     fun copiedTimesAreRegroupedAndRepeatedOrInvalidSlotsDoNotIncreaseCoverage() {

@@ -3,6 +3,7 @@ package cz.majkey.pocasicesko.data
 import java.time.Duration
 import java.time.LocalDate
 import java.time.LocalDateTime
+import java.time.temporal.ChronoUnit
 import kotlin.math.roundToInt
 import org.json.JSONObject
 import org.json.JSONArray
@@ -89,6 +90,24 @@ internal data class ForecastConfidence(
     val evidenceIsDay: Boolean = true,
 )
 
+internal enum class ConfidenceAge { FUTURE, FRESH, OVER_3_HOURS, OVER_12_HOURS }
+private const val HOUR_MILLIS = 60 * 60 * 1_000L
+
+private fun confidenceAge(fetchedAgeMillis: Long): ConfidenceAge = when {
+    fetchedAgeMillis < 0 -> ConfidenceAge.FUTURE
+    fetchedAgeMillis > 12 * HOUR_MILLIS -> ConfidenceAge.OVER_12_HOURS
+    fetchedAgeMillis > 3 * HOUR_MILLIS -> ConfidenceAge.OVER_3_HOURS
+    else -> ConfidenceAge.FRESH
+}
+
+internal data class ConfidenceTimeKey(val hour: LocalDateTime, val onTheHour: Boolean, val age: ConfidenceAge)
+
+internal fun confidenceTimeKey(localNow: LocalDateTime?, fetchedAgeMillis: Long): ConfidenceTimeKey? {
+    val hour = localNow?.truncatedTo(ChronoUnit.HOURS) ?: return null
+    // At exactly HH:00 the previous hour is still valid and forecast leads are whole hours.
+    return ConfidenceTimeKey(hour, localNow == hour, confidenceAge(fetchedAgeMillis))
+}
+
 /**
  * The 80% of models closest to the middle, the share the rain check already requires.
  * A full range only widens as models are added, so one outlier among ten would mark almost every hour as uncertain.
@@ -124,8 +143,9 @@ internal fun hourlyForecastConfidence(
     shownConditionTime: String? = hour.time,
 ): ForecastConfidence {
     val time = hour.localTime
+    val age = confidenceAge(fetchedAgeMillis)
     val shownTime = if (shownConditionTime == hour.time) time else shownConditionTime?.let { runCatching { LocalDateTime.parse(it) }.getOrNull() }
-    if (time == null || shownConditionTime != null && shownTime == null || localNow == null || fetchedAgeMillis < 0 || time.minute != 0 || time.second != 0 || time.nano != 0 ||
+    if (time == null || shownConditionTime != null && shownTime == null || localNow == null || age == ConfidenceAge.FUTURE || time.minute != 0 || time.second != 0 || time.nano != 0 ||
         !hour.temperature.isFinite() || hour.temperature !in -100.0..70.0 || !hour.windSpeed.isFinite() || hour.windSpeed !in 0.0..500.0) {
         return ForecastConfidence(ConfidenceLevel.LIMITED, ConfidenceReason.MISSING_MODELS)
     }
@@ -196,12 +216,12 @@ internal fun hourlyForecastConfidence(
         evidence.cloudRangePercent <= 25 && (conditionShare >= 0.8 || skyAgreement) && (wetConsensus || dryConsensus) &&
         !amountsConflict(fullRainfall)
     val (level, reason) = when {
-        fetchedAgeMillis > Duration.ofHours(12).toMillis() -> ConfidenceLevel.LOW to ConfidenceReason.FETCH_AGE
+        age == ConfidenceAge.OVER_12_HOURS -> ConfidenceLevel.LOW to ConfidenceReason.FETCH_AGE
         lead > 168 -> ConfidenceLevel.LOW to ConfidenceReason.LONG_RANGE
         conflicting -> ConfidenceLevel.LOW to ConfidenceReason.DISAGREEMENT
         shownCondition.kind == WeatherKind.UNKNOWN -> ConfidenceLevel.LIMITED to ConfidenceReason.UNKNOWN_CONDITION
         lead > 48 -> ConfidenceLevel.MODERATE to ConfidenceReason.LONG_RANGE
-        fetchedAgeMillis > Duration.ofHours(3).toMillis() -> ConfidenceLevel.MODERATE to ConfidenceReason.FETCH_AGE
+        age == ConfidenceAge.OVER_3_HOURS -> ConfidenceLevel.MODERATE to ConfidenceReason.FETCH_AGE
         shownTime == null || !compareConditions -> ConfidenceLevel.MODERATE to ConfidenceReason.MISSING_MODELS
         conditionMismatch -> ConfidenceLevel.MODERATE to ConfidenceReason.DISAGREEMENT
         agreeing -> ConfidenceLevel.HIGH to ConfidenceReason.AGREEMENT

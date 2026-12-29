@@ -167,7 +167,9 @@ test("manual selection cancels the previous hour and keeps playback disabled unt
 
 async function startDrag(t) {
   const controls = await playback(t);
-  t.mock.timers.enable({ apis: ["setTimeout"] });
+  const start = Date.now();
+  t.mock.timers.enable({ apis: ["setTimeout", "Date"], now: start });
+  t.mock.method(performance, "now", () => Date.now() - start);
   const { slider, events, frames } = controls;
   const select = i => { slider.value = String(i); slider.oninput(); };
   const release = (type, pointerId = 1) => events.dispatchEvent(Object.assign(new Event(type), { pointerId }));
@@ -213,11 +215,9 @@ for (const [gap, latency] of [[100, 60], [150, 100]]) {
 
 test("a slow first image does not keep faster previews waiting for the sampling timer", async t => {
   const { frames, snapshot, select, release } = await startDrag(t);
+  setTimeout(frames[1].onload, 180);
   t.mock.timers.tick(101);
-  select(2);
-  t.mock.timers.tick(101);
-  assert.equal(frames.length, 3); // The timeout started the queued image.
-  for (let i = 3; i <= 12; i++) {
+  for (let i = 2; i <= 12; i++) {
     select(i % 3);
     assert.equal(frames.length, i + 1);
     t.mock.timers.tick(60);
@@ -228,6 +228,33 @@ test("a slow first image does not keep faster previews waiting for the sampling 
   }
   release("pointerup");
 });
+
+for (const [gaps, limit, end] of [
+  [[16], 12, "pointerup"],
+  [[101, 40, 120], 49, "pointercancel"], // An uneven drag must not get an early request in every window.
+]) {
+  test(`a 72-step drag at ${gaps} ms stays bounded and commits once on ${end}`, async t => {
+    const { frames, snapshot, select, release, slider } = await startDrag(t);
+    for (let i = 2; i <= 72; i++) {
+      t.mock.timers.tick(gaps[(i - 2) % gaps.length]);
+      select(i % 3);
+      if (gaps[0] === 16 && i === 14) assert.equal(frames.length, 4); // 0, 200 and 208 ms.
+    }
+    const before = frames.length;
+    release(end);
+    assert.equal(frames.length, before + 1);
+    assert.ok(frames.length - 1 <= limit);
+    const last = frames.at(-1);
+    assert.equal(last.url, frames[0].url);
+    assert.ok(frames.slice(1, -1).every(frame => frame.srcRemoved));
+    last.onload();
+    await flush();
+    slider.onchange();
+    t.mock.timers.tick(1000);
+    assert.equal(frames.length, before + 1);
+    assert.equal(snapshot()[0], last);
+  });
+}
 
 test("a long drag keeps the selected time current and periodically loads only the latest frame", async t => {
   const { frames, play, slider, snapshot, initial, select, release } = await startDrag(t);

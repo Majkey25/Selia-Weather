@@ -117,16 +117,23 @@ export function setupRadar(initialPlace) {
    const pointer=drag;
    if (pointer && !playing) {
      if (pointer.timer) {
+       // Let the first replacement through halfway into a slow load. Keep the
+       // original deadline and allow another early request only after success.
+       const preview=performance.now()>=pointer.previewAt;
+       pointer.previewAt=Infinity;
+       if (preview) return loadFrame(i);
        pointer.queued=true;
        return false;
      }
+     const sampleMs=200;
+     if (pointer.previewAt!==Infinity) pointer.previewAt=performance.now()+sampleMs/2;
      pointer.timer=setTimeout(()=>{
        pointer.timer=0;
        if (drag===pointer && pointer.queued) {
          pointer.queued=false;
          loadFrame(index);
        }
-     },200);
+     },sampleMs);
    }
    return loadFrame(i);
  }
@@ -146,6 +153,7 @@ export function setupRadar(initialPlace) {
      if (pointer && drag===pointer) {
        clearTimeout(pointer.timer);
        pointer.timer=0;
+       pointer.previewAt=null;
      }
      if (useMotion && im.crossOrigin!=="anonymous") canvasAllowed=false;
      const ready=performance.now();

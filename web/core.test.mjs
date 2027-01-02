@@ -52,6 +52,7 @@ test("snow depth uses the instant and shows only future peaks in local days, inc
   assert.equal(snowOutlook(data,time*1000,false).depth,12.5);
   assert.equal(snowOutlook(data,(time+3600)*1000,true).depth,12);
   assert.equal(snowOutlook(data,(time+7200)*1000,true),null);
+  assert.equal(snowOutlook(data,(time+7200)*1000,false),null);
   for (const bad of [null,undefined,-1,Infinity,"0.1"]) assert.equal(snowDepthCm(bad),null);
 });
 

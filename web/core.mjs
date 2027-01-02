@@ -67,7 +67,6 @@ export function snowOutlook(data, now, expired) {
   const key = formatters(data.timezone).key;
   hourly.time.forEach((time,i)=>{
     const cm = snowDepthCm(hourly.snow_depth?.[i]);
-    if (cm === null) return;
     if (time*1000 <= now) {
       if ((time+3600)*1000 > now && (depth === null || time > asOf)) {
         depth = cm;
@@ -75,7 +74,7 @@ export function snowOutlook(data, now, expired) {
       }
       return;
     }
-    if (time <= current.time) return;
+    if (cm === null || time <= current.time) return;
     const day = key(time*1000);
     if (!peaks.has(day) || cm > peaks.get(day).cm) peaks.set(day,{time,cm});
   });

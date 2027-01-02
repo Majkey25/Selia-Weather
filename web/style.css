@@ -105,7 +105,6 @@ footer p { margin:5px 0 }
 }
 @media(max-width:370px) {
   dl { grid-template-columns:repeat(2,1fr); row-gap:12px }
-  dl div:nth-child(even) { border-left:1px solid #ffffff3d }
   dl div:nth-child(odd) { border-left:0 }
   .brand { font-size:1rem; gap:5px }
   .brand img { width:28px; height:28px }

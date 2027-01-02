@@ -136,6 +136,13 @@ class HourlyDetailsTest {
     }
 
     @Test
+    fun snowCoverUsesTheSelectedInstantEvenWithoutTheFollowingInterval() {
+        val snow = hour(null, 0.0).copy(snowDepthCm = 8.0)
+        assertTrue(HourMetricKind.SNOW_DEPTH in availableHourMetricKinds(snow, null))
+        assertFalse(HourMetricKind.SNOW_DEPTH in availableHourMetricKinds(snow.copy(snowDepthCm = 0.0), snow))
+    }
+
+    @Test
     fun upcomingRainAndMissingComponentsDoNotBorrowPreviousHourData() {
         val instant = hour(18.0, 7.0).copy(precipitation = 0.0, rain = 1.0, snowfall = 0.2)
         val next = instant.copy(precipitation = 1.0, rain = null, snowfall = null, showers = 1.0)

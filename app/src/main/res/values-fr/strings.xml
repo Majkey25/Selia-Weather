@@ -29,6 +29,8 @@
     <string name="visibility">Visibilité</string>
     <string name="rain">Pluie</string>
     <string name="snowfall">Chutes de neige</string>
+    <string name="snow_depth">Épaisseur de neige</string>
+    <string name="snow_depth_note">Estimation de la hauteur de neige au sol. Pour chaque jour, le maximum porte sur les heures restantes.</string>
     <string name="snow_water_equivalent">Équivalent en eau de la neige</string>
     <string name="low_clouds">Nuages bas</string>
     <string name="middle_clouds">Nuages moyens</string>

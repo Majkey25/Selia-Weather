@@ -478,6 +478,24 @@ class ForecastLayoutTest {
     }
 
     @Test
+    fun currentWindAndGustsStayTogetherAtLargeFontAndMissingGustsAreNotZero() {
+        val base = snapshot()
+        val gusts = mutableStateOf<Double?>(70.0)
+        compose.setContent {
+            TestSurface {
+                val forecast = base.copy(current = base.current.copy(windSpeed = 30.0, windGusts = gusts.value))
+                WeatherHero(forecast, units, LocalDateTime.parse(forecast.current.time))
+            }
+        }
+        val both = context.getString(R.string.daily_wind_and_gusts, "30 km/h", "70 km/h")
+        compose.onNodeWithText(both).assertIsDisplayed()
+        assertTextFits(both)
+        compose.runOnIdle { gusts.value = null }
+        compose.onNodeWithText(both).assertDoesNotExist()
+        compose.onNodeWithText(context.getString(R.string.wind) + " 30 km/h").assertIsDisplayed()
+    }
+
+    @Test
     fun longHeroTemperatureFitsAtLargeFont() {
         val forecast = snapshot().let { it.copy(current = it.current.copy(temperature = -100.0)) }
         compose.setContent {

@@ -30,6 +30,7 @@ import androidx.compose.material.icons.rounded.History
 import androidx.compose.material.icons.rounded.CalendarToday
 import androidx.compose.material.icons.rounded.Thermostat
 import androidx.compose.material.icons.rounded.WaterDrop
+import androidx.compose.material.icons.rounded.AcUnit
 import androidx.compose.material.icons.rounded.Air
 import androidx.compose.material.icons.rounded.Cloud
 import androidx.compose.material.icons.rounded.Speed
@@ -134,6 +135,9 @@ internal fun WeatherDetailSheet(
 ) {
     val locale = LocalConfiguration.current.locales[0]
     val today = snapshot.daily.firstOrNull { it.date == currentTime?.toLocalDate()?.toString() }
+    val snow = remember(snapshot, currentTime, detail) {
+        if (detail == WeatherDetail.CONDITIONS) snapshot.snowOutlook(currentTime) else null
+    }
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     val shareChooserTitle = stringResource(R.string.history_share_chooser)
@@ -337,6 +341,17 @@ internal fun WeatherDetailSheet(
                             }
                         }
                     }
+                    if (snow != null) item {
+                        DetailSection(stringResource(R.string.snow_depth), collapsible = true, icon = Icons.Rounded.AcUnit) {
+                            Text(stringResource(R.string.snow_depth_note), fontSize = 13.sp, lineHeight = 18.sp,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant)
+                            OptionalDetailRow(stringResource(R.string.now), snow.currentCm?.let(units::snowfall))
+                            val dateTime = DateTimeFormatter.ofPattern("EEE d MMM · HH:mm", locale)
+                            snow.peaks.forEach { (time, cm) ->
+                                DetailRow(time.format(dateTime), units.snowfall(cm))
+                            }
+                        }
+                    }
                     item {
                         DetailSection(stringResource(R.string.wind), collapsible = true, icon = Icons.Rounded.Air) {
                             Row(
@@ -366,9 +381,9 @@ internal fun WeatherDetailSheet(
                                     )
                                 }
                             }
-                            DetailRow(
+                            OptionalDetailRow(
                                 stringResource(R.string.wind_gusts),
-                                units.windSpeed(snapshot.current.windGusts),
+                                snapshot.current.windGusts?.let(units::windSpeed),
                             )
                             OptionalDetailRow(
                                 stringResource(R.string.daily_wind_speed),
@@ -1189,6 +1204,21 @@ private fun MoonSection(moon: MoonDetails?, locale: java.util.Locale) {
             modifier = Modifier.padding(top = 10.dp),
         )
     }
+}
+
+internal data class SnowOutlook(val currentCm: Double?, val peaks: List<Pair<LocalDateTime, Double>>)
+
+internal fun WeatherSnapshot.snowOutlook(now: LocalDateTime?): SnowOutlook? {
+    val reference = LocalDateTime.parse(current.time)
+    val cutoff = maxOf(now ?: reference, reference)
+    val currentCm = current.snowDepthCm?.takeIf { isCurrentForecastHour(current.time, now ?: reference) }
+    val peaks = hourly.mapNotNull { hour ->
+        val time = hour.localTime ?: return@mapNotNull null
+        val cm = hour.snowDepthCm ?: return@mapNotNull null
+        if (time > cutoff) time to cm else null
+    }.groupBy { it.first.toLocalDate() }.values.map { day -> day.maxBy { it.second } }
+    if ((currentCm ?: 0.0) <= 0.0 && peaks.none { it.second > 0.0 }) return null
+    return SnowOutlook(currentCm, peaks)
 }
 
 @Composable

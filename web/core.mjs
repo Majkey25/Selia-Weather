@@ -8,8 +8,8 @@ export const modelFor=(p,preferred)=>preferred==="chmi"&&p.country==="CZ"?"chmi"
 export function makeURL(p,model) {
   if(!validPlace(p))throw Error("Neplatné místo");
   const url=new URL("https://api.open-meteo.com/v1/forecast");
-  const params={latitude:p.lat.toFixed(3),longitude:p.lon.toFixed(3),timezone:"auto",timeformat:"unixtime",forecast_days:model==="chmi"?"2":"7",current:"temperature_2m,relative_humidity_2m,apparent_temperature,weather_code,wind_speed_10m,is_day",hourly:"temperature_2m,weather_code,wind_speed_10m,wind_gusts_10m,is_day,cloud_cover,precipitation,precipitation_probability",daily:"weather_code,temperature_2m_max,temperature_2m_min,precipitation_sum"};
-  if(model==="chmi"){params.models="chmi_aladin_cz_1km";params.hourly="temperature_2m,weather_code,wind_speed_10m,wind_gusts_10m,is_day,cloud_cover,precipitation";}
+  const params={latitude:p.lat.toFixed(3),longitude:p.lon.toFixed(3),timezone:"auto",timeformat:"unixtime",forecast_days:model==="chmi"?"2":"7",current:"temperature_2m,relative_humidity_2m,apparent_temperature,weather_code,wind_speed_10m,wind_gusts_10m,snow_depth,is_day",hourly:"temperature_2m,weather_code,wind_speed_10m,wind_gusts_10m,snow_depth,is_day,cloud_cover,precipitation,precipitation_probability",daily:"weather_code,temperature_2m_max,temperature_2m_min,precipitation_sum"};
+  if(model==="chmi"){params.models="chmi_aladin_cz_1km";params.hourly="temperature_2m,weather_code,wind_speed_10m,wind_gusts_10m,snow_depth,is_day,cloud_cover,precipitation";}
   for(const [k,v] of Object.entries(params))url.searchParams.set(k,v);
   return url;
 }
@@ -52,12 +52,35 @@ function intervalCode(start, clouds, end) {
   return clouds<20 ? 0 : clouds<50 ? 1 : clouds<80 ? 2 : 3;
 }
 
+// Snow depth is an instantaneous model estimate in metres, not accumulated snowfall.
+export function snowDepthCm(metres) {
+  if (!finite(metres) || metres < 0) return null;
+  const cm = metres * 100;
+  return finite(cm) ? cm : null;
+}
+
+export function snowOutlook(data, now, expired) {
+  const {hourly, current} = data;
+  const depth = expired ? null : snowDepthCm(current.snow_depth);
+  const peaks = new Map();
+  const key = formatters(data.timezone).key;
+  hourly.time.forEach((time,i)=>{
+    const cm = snowDepthCm(hourly.snow_depth?.[i]);
+    if (cm === null || time*1000 <= now || time <= current.time) return;
+    const day = key(time*1000);
+    if (!peaks.has(day) || cm > peaks.get(day).cm) peaks.set(day,{time,cm});
+  });
+  const days = [...peaks.values()];
+  return depth > 0 || days.some(day=>day.cm>0) ? {depth,days} : null;
+}
+
 // Rain, probability and peak gusts refer to the hour ending at the next timestamp.
 function row(group, i) {
   const t = group.time[i];
   const next = group.time[i+1] === t + 3600;
   return {t, temp:group.temperature_2m[i], code:intervalCode(group.weather_code[i],group.cloud_cover?.[i],next ? group.weather_code[i+1] : null),
     wind:group.wind_speed_10m?.[i],
+    snow:snowDepthCm(group.snow_depth?.[i]),
     night:group.is_day?.[i] === 0,
     gust:next ? group.wind_gusts_10m?.[i+1] ?? null : null,
     rain:next ? group.precipitation?.[i+1] ?? null : null,

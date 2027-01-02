@@ -1,8 +1,8 @@
 import {setupRadar} from "./radar.mjs?v=8";
 import {
   HOME, validPlace, samePlace, canRefreshPlace, modelFor, makeURL, validateData, metric, sky, hourRows,
-  providerName, cacheAge, glyph, hoursForDay, formatters, rainWindow, savedCity, readSnapshot
-} from "./core.mjs?v=5.1";
+  providerName, cacheAge, glyph, hoursForDay, formatters, rainWindow, savedCity, readSnapshot, snowOutlook
+} from "./core.mjs?v=6";
 
 const $ = id => document.getElementById(id);
 const radar = setupRadar(null);
@@ -67,10 +67,28 @@ const clock = t => fmt.clock(t*1000);
 const amount = value => metric(value," mm",1);
 const speed = value => metric(value," km/h");
 
+const depthLabel = cm => cm>0 && cm<0.1 ? "<0,1 cm" : metric(cm," cm",1);
+
+function drawSnow(data, now, expired) {
+  const outlook = snowOutlook(data, now, expired);
+  const depths = $("depths");
+  depths.replaceChildren();
+  $("snow").hidden = !outlook;
+  if (!outlook) return;
+  function add(label,cm) {
+    const row = el("div");
+    row.append(el("span",label),el("strong",depthLabel(cm)));
+    depths.append(row);
+  }
+  if (!expired) add("Stav v " + clock(data.current.time),outlook.depth);
+  for (const {time,cm} of outlook.days) add(fmt.day(time*1000)+" · "+clock(time),cm);
+}
+
 function detail(h) {
   return [fmt.day(h.t*1000),clock(h.t)+"–"+clock(h.t+3600),sky(h.code),metric(h.temp," °C"),
     "srážky "+amount(h.rain), "pravděpodobnost "+metric(h.pop," %"),
-    "vítr "+speed(h.wind), "nárazy "+speed(h.gust)].join(" · ");
+    "vítr "+speed(h.wind), "nárazy "+speed(h.gust),
+    h.snow>0 ? "výška sněhu "+depthLabel(h.snow) : null].filter(Boolean).join(" · ");
 }
 function buildMode() {
   const points = rows.map(r=>r[mode]).filter(Number.isFinite);
@@ -212,6 +230,7 @@ function render(forceStatus=false) {
   $("temp").textContent = expired?"—":metric(c.temperature_2m,"°");
   $("feels").textContent = expired?"—":metric(c.apparent_temperature," °C");
   $("wind").textContent = expired?"—":speed(c.wind_speed_10m);
+  $("gust").textContent = !expired && c.wind_gusts_10m>=0 && c.wind_gusts_10m<=500 ? speed(c.wind_gusts_10m) : "—";
   $("humidity").textContent = expired?"—":metric(c.relative_humidity_2m," %");
   document.querySelector(".hero").classList.toggle("night",!expired && c.is_day===0);
   document.querySelector(".hero-sky").replaceChildren(skyIcon(expired?null:c.weather_code,c.is_day===0));
@@ -222,6 +241,7 @@ function render(forceStatus=false) {
     complete ? "Bez srážek do "+fmt.day((rows.at(-1).t+3600)*1000)+" "+clock(rows.at(-1).t+3600)+"." : "";
   drawHours();
   drawDays(data,today);
+  drawSnow(data,now,expired);
 }
 
 async function json(url, signal) {
@@ -284,13 +304,15 @@ function select(p,snapshot=null) {
   failed = false;
   $("hours").replaceChildren();
   $("days").replaceChildren();
+  $("snow").open = false;
+  $("depths").replaceChildren();
   $("place").textContent = p.name;
   $("choose-place").setAttribute("aria-label",p.name+" · Změnit místo");
   $("model").value = model;
   $("model").querySelector('[value="chmi"]').disabled = p.country!=="CZ";
   $("forecast").hidden = $("welcome").hidden = true;
   $("current").hidden = $("refresh").hidden = false;
-  for (const id of ["temp","wind","feels","humidity","condition"]) $(id).textContent="—";
+  for (const id of ["temp","wind","gust","feels","humidity","condition"]) $(id).textContent="—";
   document.querySelector(".hero").classList.remove("night");
   document.querySelector(".hero-sky").replaceChildren();
   picker(false);
@@ -437,7 +459,7 @@ $("erase").onclick = ()=>{
   $("choose-place").removeAttribute("aria-expanded");
   $("locations").hidden = $("welcome").hidden = false;
   $("refresh").hidden = $("current").hidden = $("forecast").hidden = $("cancel").hidden = true;
-  for (const id of ["place","condition","temp","feels","humidity","wind","hours","days","hour-detail","outlook","timezone"]) $(id).replaceChildren();
+  for (const id of ["place","condition","temp","feels","humidity","wind","gust","depths","hours","days","hour-detail","outlook","timezone"]) $(id).replaceChildren();
   document.querySelector(".hero").classList.remove("night");
   document.querySelector(".hero-sky").replaceChildren(skyIcon(2,false));
   favorites();

@@ -154,10 +154,10 @@ dependencies {
     implementation("androidx.compose.material3:material3")
     implementation("androidx.compose.material:material-icons-extended")
     implementation("org.shredzone.commons:commons-suncalc:3.11")
-    compileOnly("com.android.billingclient:billing-ktx:9.1.0")
+    compileOnly("com.android.billingclient:billing-ktx:9.2.1")
     compileOnly("com.google.android.gms:play-services-ads:25.4.0")
     compileOnly("com.google.android.ump:user-messaging-platform:4.0.0")
-    debugImplementation("com.android.billingclient:billing-ktx:9.1.0")
+    debugImplementation("com.android.billingclient:billing-ktx:9.2.1")
     debugImplementation("com.google.android.gms:play-services-ads:25.4.0")
     debugImplementation("com.google.android.ump:user-messaging-platform:4.0.0")
 

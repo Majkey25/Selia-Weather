@@ -97,6 +97,7 @@ internal enum class HourMetricKind {
     RAIN,
     SHOWERS,
     SNOWFALL,
+    SNOW_DEPTH,
     SNOW_WATER,
     HUMIDITY,
     WIND,
@@ -132,6 +133,7 @@ internal fun availableHourMetricKinds(hour: HourlyWeather, precipitationHour: Ho
     if (precipitationHour?.rain != null) add(HourMetricKind.RAIN)
     if (precipitationHour?.showers != null) add(HourMetricKind.SHOWERS)
     if (precipitationHour?.snowfall != null) add(HourMetricKind.SNOWFALL)
+    if ((hour.snowDepthCm ?: 0.0) > 0.0) add(HourMetricKind.SNOW_DEPTH)
     if (hour.snowDepthWaterEquivalent != null) add(HourMetricKind.SNOW_WATER)
     add(HourMetricKind.HUMIDITY)
     add(HourMetricKind.WIND)
@@ -262,6 +264,10 @@ internal fun ExpandedHourDetails(
             HourMetricKind.SNOWFALL -> HourMetric(
                 R.string.snowfall,
                 units.snowfall(requireNotNull(precipitationHour?.snowfall)),
+            )
+            HourMetricKind.SNOW_DEPTH -> HourMetric(
+                R.string.snow_depth,
+                units.snowfall(requireNotNull(hour.snowDepthCm)),
             )
             HourMetricKind.SNOW_WATER -> HourMetric(
                 R.string.snow_water_equivalent,
@@ -558,7 +564,7 @@ private fun hourMetricIcon(@StringRes label: Int): ImageVector = when (label) {
     R.string.temperature, R.string.feels_like, R.string.dew_point, R.string.wet_bulb_temperature,
     R.string.surface_temperature, R.string.soil_temperature, R.string.freezing_level -> Icons.Rounded.Thermostat
     R.string.precipitation, R.string.precipitation_probability, R.string.rain, R.string.showers,
-    R.string.snowfall, R.string.snow_water_equivalent, R.string.humidity, R.string.integrated_water_vapour,
+    R.string.snowfall, R.string.snow_depth, R.string.snow_water_equivalent, R.string.humidity, R.string.integrated_water_vapour,
     R.string.vapour_pressure_deficit, R.string.et0_evapotranspiration, R.string.soil_moisture -> Icons.Rounded.WaterDrop
     R.string.wind, R.string.wind_gusts -> Icons.Rounded.Air
     R.string.cloud_cover, R.string.low_clouds, R.string.middle_clouds, R.string.high_clouds -> Icons.Rounded.Cloud

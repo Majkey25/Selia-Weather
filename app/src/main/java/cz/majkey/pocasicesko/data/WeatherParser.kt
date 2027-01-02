@@ -90,6 +90,7 @@ object WeatherParser {
                         wetBulbTemperature = hourlyJson.optionalDoubleAt("wet_bulb_temperature_2m", index),
                         rain = hourlyJson.optionalDoubleAt("rain", index),
                         snowfall = hourlyJson.optionalDoubleAt("snowfall", index),
+                        snowDepthCm = hourlyJson.optJSONArray("snow_depth")?.opt(index).snowDepthCm(),
                         snowDepthWaterEquivalent = hourlyJson.optionalDoubleAt(
                             "snow_depth_water_equivalent",
                             index,
@@ -100,7 +101,7 @@ object WeatherParser {
                         cloudCover = hourlyJson.optionalDoubleAt("cloud_cover", index)?.takeIf { it in 0.0..100.0 }?.roundToInt(),
                         visibilityMeters = hourlyJson.optionalDoubleAt("visibility", index),
                         surfacePressure = hourlyJson.optionalDoubleAt("surface_pressure", index),
-                        windGusts = hourlyJson.optionalDoubleAt("wind_gusts_10m", index),
+                        windGusts = hourlyJson.optionalDoubleAt("wind_gusts_10m", index)?.takeIf { it in 0.0..500.0 },
                         cape = hourlyJson.optionalDoubleAt("cape", index),
                         vapourPressureDeficit = hourlyJson.optionalDoubleAt(
                             "vapour_pressure_deficit",
@@ -168,12 +169,13 @@ object WeatherParser {
                 pressure = currentJson.requiredDouble("pressure_msl"),
                 windSpeed = currentJson.requiredDouble("wind_speed_10m"),
                 windDirection = currentJson.requiredInt("wind_direction_10m"),
-                windGusts = currentJson.requiredDouble("wind_gusts_10m"),
+                windGusts = currentJson.optionalDouble("wind_gusts_10m")?.takeIf { it in 0.0..500.0 },
                 isDay = currentJson.requiredInt("is_day") == 1,
                 dewPoint = currentJson.optionalDouble("dew_point_2m"),
                 wetBulbTemperature = currentJson.optionalDouble("wet_bulb_temperature_2m"),
                 rain = currentJson.optionalDouble("rain"),
                 snowfall = currentJson.optionalDouble("snowfall"),
+                snowDepthCm = currentJson.opt("snow_depth").snowDepthCm(),
                 snowDepthWaterEquivalent = currentJson.optionalDouble("snow_depth_water_equivalent"),
                 cloudCoverLow = currentJson.optionalDouble("cloud_cover_low")?.takeIf { it in 0.0..100.0 }?.toInt(),
                 cloudCoverMid = currentJson.optionalDouble("cloud_cover_mid")?.takeIf { it in 0.0..100.0 }?.toInt(),
@@ -279,6 +281,10 @@ object WeatherParser {
         if (isNull(index)) throw JSONException("Hodnota $name[$index] chybí.")
         return getString(index)
     }
+
+    // Open-Meteo supplies instantaneous snow depth in metres. Snowfall is already in centimetres.
+    private fun Any?.snowDepthCm(): Double? =
+        (this as? Number)?.toDouble()?.times(100.0)?.takeIf { it.isFinite() && it >= 0.0 }
 
     private fun JSONObject.optionalDouble(name: String): Double? =
         if (!has(name) || isNull(name)) null else requiredDouble(name)

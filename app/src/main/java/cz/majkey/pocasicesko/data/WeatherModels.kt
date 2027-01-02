@@ -22,7 +22,7 @@ data class CurrentWeather(
     val pressure: Double,
     val windSpeed: Double,
     val windDirection: Int,
-    val windGusts: Double,
+    val windGusts: Double?,
     val isDay: Boolean,
     val dewPoint: Double? = null,
     val wetBulbTemperature: Double? = null,
@@ -47,7 +47,11 @@ data class CurrentWeather(
     val soilMoisture0To1Cm: Double? = null,
     val showers: Double? = null,
     val skyObservationTime: java.time.Instant? = null,
-)
+    val snowDepthCm: Double? = null,
+) {
+    // Station corrections can raise sustained wind above the model gust, also in older caches.
+    val displayWindGusts: Double? get() = windGusts?.takeIf { it >= windSpeed }
+}
 
 /** Descriptive spread of contributing hourly totals, not a precipitation probability. */
 data class PrecipitationModelSpread(
@@ -107,6 +111,7 @@ data class HourlyWeather(
     val cloudCover: Int? = null,
     val modelAgreement: HourlyModelAgreement? = null,
     val skySourceModelId: String? = null,
+    val snowDepthCm: Double? = null,
 ) {
     // All consumers use the same local forecast time. A copy with a new time parses it again.
     internal val localTime: LocalDateTime? = try {

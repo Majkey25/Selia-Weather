@@ -464,6 +464,17 @@ internal fun WeatherHero(snapshot: WeatherSnapshot, units: WeatherUnitFormatter,
             Text(stringResource(R.string.feels_like_temperature, units.temperature(snapshot.current.feelsLike)),
                 color = muted, fontSize = 14.sp, textAlign = TextAlign.Center)
         }
+        val wind = units.windSpeed(snapshot.current.windSpeed)
+        val gusts = snapshot.current.displayWindGusts?.let(units::windSpeed)
+        Text(
+            text = if (gusts != null) stringResource(R.string.daily_wind_and_gusts, wind, gusts)
+                else "${stringResource(R.string.wind)} $wind",
+            modifier = Modifier.padding(top = 6.dp),
+            color = MaterialTheme.colorScheme.onSurface,
+            fontWeight = FontWeight.Medium,
+            fontSize = 15.sp,
+            textAlign = TextAlign.Center,
+        )
     }
 }
 
@@ -747,7 +758,7 @@ private fun dailyNewSnowLabel(day: DailyWeather, units: WeatherUnitFormatter): S
     units.positiveSnowfall(day.snowfallSum)?.let { stringResource(R.string.daily_new_snow_amount, it) }
 
 private data class CurrentMetric(val icon: ImageVector, val label: String, val value: String, val note: String,
-    val arrowRotation: Float? = null)
+    val arrowRotation: Float? = null, val gusts: String? = null)
 
 @Composable
 internal fun CurrentMetrics(snapshot: WeatherSnapshot, units: WeatherUnitFormatter, localNow: LocalDateTime?) {
@@ -767,6 +778,7 @@ internal fun CurrentMetrics(snapshot: WeatherSnapshot, units: WeatherUnitFormatt
             stringResource(windDirectionResource(snapshot.current.windDirection))
                 .replaceFirstChar { it.uppercase(LocalConfiguration.current.locales[0]) },
             windArrowRotation(snapshot.current.windDirection),
+            snapshot.current.displayWindGusts?.let(units::windSpeed),
         ),
         CurrentMetric(Icons.Rounded.Opacity, stringResource(R.string.humidity), "${snapshot.current.humidity} %",
             stringResource(R.string.relative)),
@@ -794,6 +806,12 @@ internal fun CurrentMetrics(snapshot: WeatherSnapshot, units: WeatherUnitFormatt
                                     Text(metric.label, color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 12.sp)
                                 }
                                 Text(metric.value, fontSize = 20.sp, fontWeight = FontWeight.Medium)
+                                metric.gusts?.let { gusts ->
+                                    FlowRow(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                                        Text(stringResource(R.string.wind_gusts), fontSize = 12.sp, lineHeight = 17.sp)
+                                        Text(gusts, fontSize = 12.sp, lineHeight = 17.sp, fontWeight = FontWeight.Medium)
+                                    }
+                                }
                                 Row(verticalAlignment = Alignment.CenterVertically) {
                                     if (metric.arrowRotation != null) Icon(Icons.Rounded.Navigation, contentDescription = null,
                                         modifier = Modifier.padding(end = 4.dp).size(12.dp).rotate(metric.arrowRotation),

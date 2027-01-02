@@ -30,6 +30,8 @@
     <string name="visibility">Visibility</string>
     <string name="rain">Rain</string>
     <string name="snowfall">Snowfall</string>
+    <string name="snow_depth">Snow depth</string>
+    <string name="snow_depth_note">Model estimate of snow on the ground. Each day shows the highest depth in the remaining forecast hours.</string>
     <string name="snow_water_equivalent">Snow water equivalent</string>
     <string name="low_clouds">Low clouds</string>
     <string name="middle_clouds">Middle clouds</string>

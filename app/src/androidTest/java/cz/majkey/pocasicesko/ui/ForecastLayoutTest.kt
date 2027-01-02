@@ -478,6 +478,46 @@ class ForecastLayoutTest {
     }
 
     @Test
+    fun snowSectionShowsCurrentAndForecastDepthOnlyWhereRelevant() {
+        val base = snapshot()
+        val state = mutableStateOf(base.copy(current = base.current.copy(snowDepthCm = 8.0),
+            hourly = listOf(hour(11).copy(snowDepthCm = 12.0))))
+        compose.setContent {
+            WeatherTheme {
+                WeatherDetailSheet(state.value, cz.majkey.pocasicesko.data.CzechLocation("Praha", "", 50.08, 14.4),
+                    units, loadHistory = { error("History is not requested") },
+                    currentTime = LocalDateTime.parse(base.current.time), onDismiss = {})
+            }
+        }
+        val snow = context.getString(R.string.snow_depth)
+        compose.onNode(hasScrollToIndexAction()).performScrollToIndex(2)
+        compose.onNodeWithText("8.0 cm").assertDoesNotExist()
+        compose.onNodeWithText(snow).performClick()
+        compose.onNodeWithText("8.0 cm").performScrollTo().assertIsDisplayed()
+        compose.onNodeWithText("12.0 cm").performScrollTo().assertIsDisplayed()
+        compose.runOnIdle { state.value = base }
+        compose.onNodeWithText(snow).assertDoesNotExist()
+    }
+
+    @Test
+    fun currentWindAndGustsStayTogetherAtLargeFontAndMissingGustsAreNotZero() {
+        val base = snapshot()
+        val gusts = mutableStateOf<Double?>(70.0)
+        compose.setContent {
+            TestSurface {
+                val forecast = base.copy(current = base.current.copy(windSpeed = 30.0, windGusts = gusts.value))
+                WeatherHero(forecast, units, LocalDateTime.parse(forecast.current.time))
+            }
+        }
+        val both = context.getString(R.string.daily_wind_and_gusts, "30 km/h", "70 km/h")
+        compose.onNodeWithText(both).assertIsDisplayed()
+        assertTextFits(both)
+        compose.runOnIdle { gusts.value = null }
+        compose.onNodeWithText(both).assertDoesNotExist()
+        compose.onNodeWithText(context.getString(R.string.wind) + " 30 km/h").assertIsDisplayed()
+    }
+
+    @Test
     fun longHeroTemperatureFitsAtLargeFont() {
         val forecast = snapshot().let { it.copy(current = it.current.copy(temperature = -100.0)) }
         compose.setContent {

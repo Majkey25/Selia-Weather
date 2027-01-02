@@ -525,7 +525,7 @@ class WeatherRepository(context: Context) {
             putFloat(KEY_WIDGET_DEW_POINT, snapshot.current.dewPoint?.toFloat() ?: Float.NaN)
             putFloat(KEY_WIDGET_PRESSURE, snapshot.current.pressure.toFloat())
             putFloat(KEY_WIDGET_VISIBILITY, snapshot.current.visibilityMeters?.toFloat() ?: Float.NaN)
-            putFloat(KEY_WIDGET_WIND_GUSTS, snapshot.current.windGusts.toFloat())
+            putFloat(KEY_WIDGET_WIND_GUSTS, snapshot.current.displayWindGusts?.toFloat() ?: Float.NaN)
             putString(KEY_WIDGET_MOON_PHASE, moon?.phase?.name.orEmpty())
             putFloat(KEY_WIDGET_MOON_ILLUMINATION, moon?.illuminatedFraction?.toFloat() ?: Float.NaN)
             putLong(KEY_WIDGET_UPDATED_AT, snapshot.updatedAtEpochMillis)
@@ -672,7 +672,7 @@ class WeatherRepository(context: Context) {
         private const val CURRENT_VARIABLES =
             "temperature_2m,relative_humidity_2m,dew_point_2m,apparent_temperature," +
                 "wet_bulb_temperature_2m,is_day,precipitation,rain,snowfall," +
-                "snow_depth_water_equivalent,weather_code,cloud_cover,cloud_cover_low," +
+                "snow_depth,snow_depth_water_equivalent,weather_code,cloud_cover,cloud_cover_low," +
                 "cloud_cover_mid,cloud_cover_high,visibility,pressure_msl,surface_pressure," +
                 "wind_speed_10m,wind_direction_10m,wind_gusts_10m,cape," +
                 "vapour_pressure_deficit,surface_temperature,uv_index,freezing_level_height," +

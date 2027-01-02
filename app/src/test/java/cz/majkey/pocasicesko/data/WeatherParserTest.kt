@@ -3,6 +3,7 @@ package cz.majkey.pocasicesko.data
 import cz.majkey.pocasicesko.ui.ForecastHourRow
 import cz.majkey.pocasicesko.ui.hourlyForDay
 import cz.majkey.pocasicesko.ui.hourlyForecastRows
+import cz.majkey.pocasicesko.ui.snowOutlook
 import cz.majkey.pocasicesko.ui.toggleExpandedHour
 import cz.majkey.pocasicesko.ui.upcomingHours
 import java.time.LocalDateTime
@@ -445,6 +446,48 @@ class WeatherParserTest {
             val forecast = JSONObject(VALID_FORECAST).put("utc_offset_seconds", offset).toString()
             assertThrows(JSONException::class.java) { WeatherParser.parseForecast(forecast, 123L) }
         }
+    }
+
+    @Test
+    fun snowDepthUsesMetresAtTheGivenInstantAndGustsStaySeparateFromWind() {
+        val root = JSONObject(VALID_FORECAST)
+        val current = root.getJSONObject("current").put("snow_depth", 0.125)
+            .put("wind_speed_10m", 30).put("wind_gusts_10m", 70)
+        val hourly = root.getJSONObject("hourly").put("snow_depth", JSONArray("[0.08,0]"))
+            .put("snowfall", JSONArray("[3,4]")).put("snow_depth_water_equivalent", JSONArray("[15,9]"))
+        val snapshot = WeatherParser.parseForecast(root, 0)
+        assertEquals(30.0, snapshot.current.windSpeed, 0.0)
+        assertEquals(70.0, snapshot.current.windGusts)
+        assertEquals(12.5, snapshot.current.snowDepthCm)
+        assertEquals(listOf(8.0, 0.0), snapshot.hourly.map { it.snowDepthCm })
+        assertEquals(3.0, snapshot.hourly.first().snowfall)
+        assertEquals(15.0, snapshot.hourly.first().snowDepthWaterEquivalent)
+
+        current.put("wind_gusts_10m", JSONObject.NULL).put("snow_depth", -1)
+        hourly.put("snow_depth", JSONArray("[null]"))
+        val missing = WeatherParser.parseForecast(root, 0)
+        assertEquals(null, missing.current.windGusts)
+        assertEquals(null, missing.current.snowDepthCm)
+        assertEquals(null, missing.snowOutlook(null))
+        assertEquals(null, WeatherParser.parseForecast(VALID_FORECAST, 0).snowOutlook(null))
+    }
+
+    @Test
+    fun snowOutlookKeepsFutureLocalPeaksAndZeroAfterMeltButIgnoresPastSnow() {
+        val base = WeatherParser.parseForecast(VALID_FORECAST, 0)
+        val now = LocalDateTime.parse(base.current.time)
+        fun hour(offset: Long, cm: Double?) = base.hourly.first().copy(
+            time = now.plusHours(offset).toString(), snowDepthCm = cm)
+        val snapshot = base.copy(current = base.current.copy(snowDepthCm = 0.0),
+            hourly = listOf(hour(-1, 50.0), hour(0, 8.0), hour(1, 3.0), hour(11, 12.0),
+                hour(12, 4.0), hour(13, null), hour(36, 0.0)))
+        val snow = requireNotNull(snapshot.snowOutlook(now.plusMinutes(15)))
+        assertEquals(0.0, snow.currentCm)
+        assertEquals(listOf(now.plusHours(11) to 12.0, now.plusHours(12) to 4.0,
+            now.plusHours(36) to 0.0), snow.peaks)
+        assertEquals(4.0, snapshot.snowOutlook(now.plusHours(12).plusMinutes(2))?.currentCm)
+        assertEquals(null, snapshot.snowOutlook(now.plusHours(13)))
+        assertEquals(null, snapshot.copy(hourly = emptyList()).snowOutlook(now))
     }
 
     @Test

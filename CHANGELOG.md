@@ -1,5 +1,10 @@
 # Changelog
 
+## [0.7.58] - 2027-01-02
+
+- The current forecast shows wind speed and gusts together on Android and the web.
+- When there is snow on the ground or the forecast shows snow cover, open Snow depth in the weather details to see the current estimate and the highest remaining hourly estimate for each day.
+
 ## [0.7.57] - 2026-12-29
 
 - Radar playback reuses motion estimates on short loops and skips motion detection when two frames are identical. Nearby lightning searches skip empty rows.

@@ -39,6 +39,7 @@ class ChmiCurrentConditionsTest {
         val observation = parseCurrentStationObservation(STATION_JSON, station)
 
         requireNotNull(observation)
+        assertEquals(36.0, observation.windGusts)
         assertEquals(Instant.parse("2026-08-29T09:00:00Z"), observation.time)
         assertEquals(20.4, requireNotNull(observation.temperature), 0.0)
         assertEquals(64, observation.humidity)
@@ -244,6 +245,7 @@ class ChmiCurrentConditionsTest {
                   ["0-203-0-11775","H","2026-08-29T09:00:00Z",64,"",5],
                   ["0-203-0-11775","SRA10M","2026-08-29T09:00:00Z",0.0,"",5],
                   ["0-203-0-11775","F","2026-08-29T09:00:00Z",2.0,"",5],
+                  ["0-203-0-11775","Fmax","2026-08-29T09:00:00Z",10.0,"",5],
                   ["0-203-0-11775","D","2026-08-29T09:00:00Z",270,"",5],
                   ["0-203-0-11775","SSV10M","2026-08-29T09:00:00Z",600,"",5],
                   ["0-203-0-11775","RGLB10","2026-08-29T09:00:00Z",575,"",5]

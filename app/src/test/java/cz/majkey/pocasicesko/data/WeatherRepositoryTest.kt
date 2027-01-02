@@ -167,6 +167,11 @@ class WeatherRepositoryTest {
     fun requestsSevenPastDaysAndFourteenForecastDays() {
         val url = WeatherRepository.forecastUrl(CzechLocation("Praha", REGION_PRAGUE, 50.0755, 14.4378))
 
+        for (group in listOf("current", "hourly")) {
+            val fields = url.substringAfter("&$group=").substringBefore('&').split(',')
+            assertTrue("Missing snow depth in $group", "snow_depth" in fields)
+            assertTrue("Missing gusts in $group", "wind_gusts_10m" in fields)
+        }
         assertTrue(url.contains("past_days=7"))
         assertTrue(url.contains("forecast_days=14"))
         assertTrue(url.contains("timezone=auto"))

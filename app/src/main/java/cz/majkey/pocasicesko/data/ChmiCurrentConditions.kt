@@ -109,6 +109,7 @@ internal fun parseCurrentStationObservation(
         humidity = values["H"]?.toInt(),
         precipitation = requireNotNull(values["SRA10M"]),
         windSpeed = values["F"]?.times(3.6),
+        windGusts = values["Fmax"]?.takeIf { it >= (values["F"] ?: 0.0) }?.times(3.6)?.takeIf { it <= 500.0 },
         windDirection = values["D"],
         sunshineSeconds = sunshine,
         elevationMeters = station.elevation,
@@ -136,6 +137,6 @@ private fun distanceKm(
 }
 
 private val REQUIRED_CURRENT_ELEMENTS = setOf("T", "SRA10M")
-private val CURRENT_ELEMENTS = REQUIRED_CURRENT_ELEMENTS + setOf("H", "F", "D", "SSV10M")
+private val CURRENT_ELEMENTS = REQUIRED_CURRENT_ELEMENTS + setOf("H", "F", "Fmax", "D", "SSV10M")
 private val STATION_ID_PATTERN = Regex("[0-9-]+")
 private const val SUNSHINE_SAMPLE_COUNT = 6

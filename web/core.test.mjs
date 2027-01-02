@@ -28,7 +28,33 @@ test("hourly and daily detail keep null unknown; associate totals with following
  const hs=hourRows(data,time*1000);assert.equal(hs[0].rain,0.6);assert.equal(hs[1].rain,null);assert.equal(hs[0].pop,30);assert.equal(hs[2].wind,0);assert.equal(hoursForDay(data,time)[0].rain,0.6);assert.equal(glyph(null),"·");assert.equal(glyph(71),"❄");
 });
 
-import {rainWindow, readSnapshot, savedCity} from "./core.mjs";
+import {rainWindow, readSnapshot, savedCity, snowOutlook, snowDepthCm} from "./core.mjs";
+
+test("snow depth uses the instant and shows only future peaks in local days, including melt",()=>{
+  for (const model of ["chmi","best"]) {
+    const params = makeURL(HOME,model).searchParams;
+    for (const group of ["current","hourly"]) {
+      assert.ok(params.get(group).split(",").includes("snow_depth"));
+      assert.ok(params.get(group).split(",").includes("wind_gusts_10m"));
+    }
+  }
+  const time = Date.parse("2027-01-02T21:00Z")/1000;
+  const hourly = {time:[time-3600,time,time+3600,time+7200,time+10800],
+    temperature_2m:[0,0,0,0,0],weather_code:[3,3,3,3,3],snow_depth:[1,0.08,0.12,null,0]};
+  const data = {timezone:"Europe/Prague",current:{time,snow_depth:0},hourly};
+  assert.equal(hourRows(data,time*1000)[0].snow,8);
+  assert.deepEqual(snowOutlook(data,time*1000,false),{depth:0,asOf:time,
+    days:[{time:time+3600,cm:12},{time:time+10800,cm:0}]});
+  const next = snowOutlook(data,(time+3600)*1000,false);
+  assert.equal(next.depth,12);
+  assert.equal(next.asOf,time+3600);
+  data.current.snow_depth = 0.125;
+  assert.equal(snowOutlook(data,time*1000,false).depth,12.5);
+  assert.equal(snowOutlook(data,(time+3600)*1000,true).depth,12);
+  assert.equal(snowOutlook(data,(time+7200)*1000,true),null);
+  assert.equal(snowOutlook(data,(time+7200)*1000,false),null);
+  for (const bad of [null,undefined,-1,Infinity,"0.1"]) assert.equal(snowDepthCm(bad),null);
+});
 
 test("the current interval can start on a fractional UTC hour and gaps do not imply dry weather",()=>{
   const start = t + 1800;
@@ -135,6 +161,28 @@ async function forecastPage(t) {
   const hours = ()=>get("hours").querySelectorAll(".hour");
   return {get,hours,network,fire,presses,data,advance:ms=>{ now+=ms; }};
 }
+
+test("wind and gusts use separate current values and snow details disappear after refresh", async t => {
+  const {get,data,advance,fire} = await forecastPage(t);
+  assert.equal(get("snow").hidden,true);
+  assert.equal(get("gust").textContent,"—");
+  data.current = {...data.current,wind_speed_10m:30,wind_gusts_10m:70,snow_depth:0.08};
+  data.hourly.snow_depth = data.hourly.time.map(()=>0.12);
+  await get("refresh").onclick();
+  assert.equal(get("wind").textContent,"30 km/h");
+  assert.equal(get("gust").textContent,"70 km/h");
+  assert.equal(get("snow").hidden,false);
+  assert.equal(get("depths").children[0].children[1].textContent,"8 cm");
+  assert.match(get("hour-detail").textContent,/výška sněhu 12 cm/);
+  data.hourly.snow_depth.fill(null);
+  data.current.snow_depth = 0;
+  await get("refresh").onclick();
+  assert.equal(get("snow").hidden,true);
+  assert.equal(get("depths").children.length,0);
+  advance(3*3600000);
+  fire("tick");
+  assert.equal(get("gust").textContent,"—");
+});
 
 test("hour selection updates only the changed buttons and survives chart switches", async t => {
   const {get,hours,presses} = await forecastPage(t);

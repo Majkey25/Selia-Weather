@@ -29,6 +29,8 @@
     <string name="visibility">Visibilidad</string>
     <string name="rain">Lluvia</string>
     <string name="snowfall">Nevada</string>
+    <string name="snow_depth">Espesor de la nieve</string>
+    <string name="snow_depth_note">Estimación de la nieve en el suelo. Para cada día se muestra el máximo de las horas restantes.</string>
     <string name="snow_water_equivalent">Equivalente de agua de nieve</string>
     <string name="low_clouds">Nubes bajas</string>
     <string name="middle_clouds">Nubes medias</string>

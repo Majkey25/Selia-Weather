@@ -29,6 +29,8 @@
     <string name="visibility">Dohlednost</string>
     <string name="rain">Déšť</string>
     <string name="snowfall">Sněžení</string>
+    <string name="snow_depth">Sněhová pokrývka</string>
+    <string name="snow_depth_note">Modelový odhad výšky sněhu na zemi. Pro každý den uvádíme maximum ze zbývajících hodin.</string>
     <string name="snow_water_equivalent">Vodní hodnota sněhu</string>
     <string name="low_clouds">Nízká oblačnost</string>
     <string name="middle_clouds">Střední oblačnost</string>

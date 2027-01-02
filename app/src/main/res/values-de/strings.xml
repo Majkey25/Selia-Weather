@@ -29,6 +29,8 @@
     <string name="visibility">Sichtweite</string>
     <string name="rain">Regen</string>
     <string name="snowfall">Schneefall</string>
+    <string name="snow_depth">Schneehöhe</string>
+    <string name="snow_depth_note">Geschätzte Schneehöhe am Boden. Für jeden Tag wird der höchste Wert der verbleibenden Stunden angezeigt.</string>
     <string name="snow_water_equivalent">Schneewasseräquivalent</string>
     <string name="low_clouds">Tiefe Wolken</string>
     <string name="middle_clouds">Mittelhohe Wolken</string>

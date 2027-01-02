@@ -1,5 +1,5 @@
 <!doctype html>
-<html lang="cs"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover"><meta name="theme-color" content="#153d48"><meta name="color-scheme" content="light dark"><meta name="referrer" content="no-referrer"><meta http-equiv="Content-Security-Policy" content="default-src 'self'; connect-src 'self' https://api.open-meteo.com https://geocoding-api.open-meteo.com https://geo.weather.gc.ca https://view.eumetsat.int; img-src https://view.eumetsat.int 'self' https://opendata.chmi.cz https://geo.weather.gc.ca; frame-src https://map.blitzortung.org; object-src 'none'; base-uri 'none'; form-action 'none'"><link rel="manifest" href="./manifest.webmanifest"><link rel="icon" href="./icon.svg"><link rel="apple-touch-icon" href="./icon.png"><link rel="stylesheet" href="./style.css?v=7"><title>RainReel · Počasí</title><script type="module" src="./app.mjs?v=9"></script></head><body><main>
+<html lang="cs"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover"><meta name="theme-color" content="#153d48"><meta name="color-scheme" content="light dark"><meta name="referrer" content="no-referrer"><meta http-equiv="Content-Security-Policy" content="default-src 'self'; connect-src 'self' https://api.open-meteo.com https://geocoding-api.open-meteo.com https://geo.weather.gc.ca https://view.eumetsat.int; img-src https://view.eumetsat.int 'self' https://opendata.chmi.cz https://geo.weather.gc.ca; frame-src https://map.blitzortung.org; object-src 'none'; base-uri 'none'; form-action 'none'"><link rel="manifest" href="./manifest.webmanifest"><link rel="icon" href="./icon.svg"><link rel="apple-touch-icon" href="./icon.png"><link rel="stylesheet" href="./style.css?v=8"><title>RainReel · Počasí</title><script type="module" src="./app.mjs?v=10"></script></head><body><main>
 <header>
   <div class="brand"><img src="./icon.svg" width="36" height="36" alt="">RainReel</div>
   <a href="../index.html#web">Soukromí</a>
@@ -19,7 +19,7 @@
     <div class="place"><button id="choose-place" aria-controls="locations"><span id="place"></span> <span aria-hidden="true">⌄</span></button>
     <button id="star" aria-label="Oblíbené místo" aria-pressed="false">☆</button></div>
     <strong id="temp"></strong><p id="condition"></p>
-    <dl><div><dt>Pocitově</dt><dd id="feels"></dd></div><div><dt>Vítr</dt><dd id="wind"></dd></div><div><dt>Vlhkost</dt><dd id="humidity"></dd></div></dl>
+    <dl><div><dt>Vítr</dt><dd id="wind"></dd></div><div><dt>Nárazy</dt><dd id="gust"></dd></div><div><dt>Pocitově</dt><dd id="feels"></dd></div><div><dt>Vlhkost</dt><dd id="humidity"></dd></div></dl>
   </div>
 </section>
 <section id="locations">
@@ -50,6 +50,11 @@
   </section>
   <section id="week"><div class="heading"><h2>Denní výhled</h2><label>Model <select id="model"><option value="best">Best Match</option><option value="chmi">ČHMÚ ALADIN · 2 dny</option></select></label></div>
     <div id="days"></div>
+    <details id="snow" hidden>
+      <summary>Sněhová pokrývka</summary>
+      <p>Modelový odhad výšky sněhu na zemi. Pro každý den uvádíme maximum ze zbývajících hodin.</p>
+      <div id="depths"></div>
+    </details>
   </section>
 </div>
 <section id="radar-panel"><div class="heading"><div><h2>Srážky na mapě</h2><small>Česko a okolí · místní čas Prahy</small></div><button type="button" id="radar-open" aria-controls="radar-content" aria-expanded="false">Otevřít radar</button></div>

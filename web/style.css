@@ -39,7 +39,7 @@ h1 { font-size:clamp(2rem,6vw,3rem); letter-spacing:-.04em; line-height:1.2; mar
 #star { min-width:44px; font-size:1.55rem; color:#ffe09a }
 #temp { display:block; font-size:4.7rem; font-weight:520; line-height:1; letter-spacing:-.06em; margin:4px 0 8px }
 #condition { font-weight:600; font-size:1.04rem; margin-bottom:21px; text-shadow:0 1px 5px #113e46 }
-dl { display:grid; grid-template-columns:repeat(3,1fr); margin:0 -22px; background:#0a3b46e6; text-align:center; padding:13px 0 15px }
+dl { display:grid; grid-template-columns:repeat(4,1fr); margin:0 -22px; background:#0a3b46e6; text-align:center; padding:13px 0 15px }
 dl div+div { border-left:1px solid #ffffff3d }
 dt { font-size:.78rem; color:#c5e0e3 }
 dd { font-weight:650; margin-top:2px }
@@ -81,6 +81,8 @@ main>details { padding-block:6px }
 .day::after { content:""; width:7px; height:7px; border-right:2px solid var(--muted); border-bottom:2px solid var(--muted); transform:rotate(45deg) }
 .daily[open] .day::after { transform:rotate(225deg) }
 .day small { display:block }
+#snow { border-top:1px solid var(--line); margin-top:5px }
+#depths>div { display:flex; justify-content:space-between; gap:12px; padding:8px 0 }
 .day-hours>div { display:grid; grid-template-columns:1fr 2fr .65fr 1.25fr 1.5fr; gap:5px; align-items:center; font-size:.82rem; padding:9px 3px; border-top:1px solid var(--line) }
 .files label { font-size:1rem; margin-top:16px }
 .files button,.files input { margin:4px 0 }
@@ -102,6 +104,8 @@ footer p { margin:5px 0 }
   .day { grid-template-columns:1fr 30px 1.5fr auto 12px }
 }
 @media(max-width:370px) {
+  dl { grid-template-columns:repeat(2,1fr); row-gap:12px }
+  dl div:nth-child(odd) { border-left:0 }
   .brand { font-size:1rem; gap:5px }
   .brand img { width:28px; height:28px }
   section:not(.hero),main>details { padding-inline:12px }

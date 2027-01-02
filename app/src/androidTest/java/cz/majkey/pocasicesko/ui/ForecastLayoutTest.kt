@@ -478,6 +478,28 @@ class ForecastLayoutTest {
     }
 
     @Test
+    fun snowSectionShowsCurrentAndForecastDepthOnlyWhereRelevant() {
+        val base = snapshot()
+        val state = mutableStateOf(base.copy(current = base.current.copy(snowDepthCm = 8.0),
+            hourly = listOf(hour(11).copy(snowDepthCm = 12.0))))
+        compose.setContent {
+            WeatherTheme {
+                WeatherDetailSheet(state.value, cz.majkey.pocasicesko.data.CzechLocation("Praha", "", 50.08, 14.4),
+                    units, loadHistory = { error("History is not requested") },
+                    currentTime = LocalDateTime.parse(base.current.time), onDismiss = {})
+            }
+        }
+        val snow = context.getString(R.string.snow_depth)
+        compose.onNode(hasScrollToIndexAction()).performScrollToIndex(2)
+        compose.onNodeWithText("8.0 cm").assertDoesNotExist()
+        compose.onNodeWithText(snow).performClick()
+        compose.onNodeWithText("8.0 cm").performScrollTo().assertIsDisplayed()
+        compose.onNodeWithText("12.0 cm").performScrollTo().assertIsDisplayed()
+        compose.runOnIdle { state.value = base }
+        compose.onNodeWithText(snow).assertDoesNotExist()
+    }
+
+    @Test
     fun currentWindAndGustsStayTogetherAtLargeFontAndMissingGustsAreNotZero() {
         val base = snapshot()
         val gusts = mutableStateOf<Double?>(70.0)

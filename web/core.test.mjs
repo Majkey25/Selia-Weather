@@ -43,12 +43,15 @@ test("snow depth uses the instant and shows only future peaks in local days, inc
     temperature_2m:[0,0,0,0,0],weather_code:[3,3,3,3,3],snow_depth:[1,0.08,0.12,null,0]};
   const data = {timezone:"Europe/Prague",current:{time,snow_depth:0},hourly};
   assert.equal(hourRows(data,time*1000)[0].snow,8);
-  assert.deepEqual(snowOutlook(data,time*1000,false),{depth:0,
+  assert.deepEqual(snowOutlook(data,time*1000,false),{depth:0,asOf:time,
     days:[{time:time+3600,cm:12},{time:time+10800,cm:0}]});
-  assert.equal(snowOutlook(data,(time+3600)*1000,false),null);
+  const next = snowOutlook(data,(time+3600)*1000,false);
+  assert.equal(next.depth,12);
+  assert.equal(next.asOf,time+3600);
   data.current.snow_depth = 0.125;
-  assert.equal(snowOutlook(data,(time+3600)*1000,false).depth,12.5);
-  assert.equal(snowOutlook(data,(time+3600)*1000,true),null);
+  assert.equal(snowOutlook(data,time*1000,false).depth,12.5);
+  assert.equal(snowOutlook(data,(time+3600)*1000,true).depth,12);
+  assert.equal(snowOutlook(data,(time+7200)*1000,true),null);
   for (const bad of [null,undefined,-1,Infinity,"0.1"]) assert.equal(snowDepthCm(bad),null);
 });
 

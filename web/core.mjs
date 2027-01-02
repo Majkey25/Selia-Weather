@@ -61,17 +61,26 @@ export function snowDepthCm(metres) {
 
 export function snowOutlook(data, now, expired) {
   const {hourly, current} = data;
-  const depth = expired ? null : snowDepthCm(current.snow_depth);
+  let depth = expired ? null : snowDepthCm(current.snow_depth);
+  let asOf = current.time;
   const peaks = new Map();
   const key = formatters(data.timezone).key;
   hourly.time.forEach((time,i)=>{
     const cm = snowDepthCm(hourly.snow_depth?.[i]);
-    if (cm === null || time*1000 <= now || time <= current.time) return;
+    if (cm === null) return;
+    if (time*1000 <= now) {
+      if ((time+3600)*1000 > now && (depth === null || time > asOf)) {
+        depth = cm;
+        asOf = time;
+      }
+      return;
+    }
+    if (time <= current.time) return;
     const day = key(time*1000);
     if (!peaks.has(day) || cm > peaks.get(day).cm) peaks.set(day,{time,cm});
   });
   const days = [...peaks.values()];
-  return depth > 0 || days.some(day=>day.cm>0) ? {depth,days} : null;
+  return depth > 0 || days.some(day=>day.cm>0) ? {depth,asOf,days} : null;
 }
 
 // Rain, probability and peak gusts refer to the hour ending at the next timestamp.

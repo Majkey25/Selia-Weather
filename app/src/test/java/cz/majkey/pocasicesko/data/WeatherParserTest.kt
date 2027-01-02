@@ -485,7 +485,8 @@ class WeatherParserTest {
         assertEquals(0.0, snow.currentCm)
         assertEquals(listOf(now.plusHours(11) to 12.0, now.plusHours(12) to 4.0,
             now.plusHours(36) to 0.0), snow.peaks)
-        assertEquals(null, snapshot.snowOutlook(now.plusHours(12)))
+        assertEquals(4.0, snapshot.snowOutlook(now.plusHours(12).plusMinutes(2))?.currentCm)
+        assertEquals(null, snapshot.snowOutlook(now.plusHours(13)))
         assertEquals(null, snapshot.copy(hourly = emptyList()).snowOutlook(now))
     }
 

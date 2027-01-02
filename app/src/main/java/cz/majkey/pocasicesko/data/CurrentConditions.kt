@@ -31,6 +31,7 @@ internal data class CurrentStationObservation(
     val isMetarReport: Boolean = false,
     val skyObscured: Boolean = false,
     val elevationMeters: Double? = null,
+    val windGusts: Double? = null,
 ) {
     init {
         require(stationId.isNotBlank())
@@ -40,6 +41,7 @@ internal data class CurrentStationObservation(
         require(humidity == null || humidity in 0..100)
         require(precipitation == null || precipitation.isFinite() && precipitation >= 0)
         require(windSpeed == null || windSpeed.isFinite() && windSpeed >= 0)
+        require(windGusts == null || windGusts in 0.0..500.0)
         require(windDirection == null || windDirection.isFinite() && windDirection in 0.0..360.0)
         require(sunshineSeconds == null || sunshineSeconds.isFinite() && sunshineSeconds in 0.0..600.0)
         require(dewPoint == null || dewPoint.isFinite() && dewPoint in -120.0..70.0)
@@ -134,6 +136,11 @@ internal fun fuseCurrentConditions(
         val speed = values.sumOf { (speed, _, weight) -> speed * weight } / totalWeight
         speed to (Math.toDegrees(kotlin.math.atan2(east, north)) + 360.0) % 360.0
     }
+    // A peak belongs to one report. Do not average it across stations.
+    val windSpeed = windVector?.first ?: model.windSpeed
+    val gusts = localWeather.firstNotNullOfOrNull { (station, _) ->
+        station.windGusts?.takeIf { station.atSimilarAltitude() && it >= windSpeed }
+    } ?: model.windGusts
     val (weatherCode, cloudCover, skyObservationTime) = when {
         // A nearby airport cannot disprove a localized storm or its hail intensity.
         reportedWeatherCode != null && (model.weatherCode !in 95..99 || reportedWeatherCode >= model.weatherCode) ->
@@ -157,7 +164,8 @@ internal fun fuseCurrentConditions(
         cloudCoverLow = if (cloudCover == model.cloudCover) model.cloudCoverLow else null,
         cloudCoverMid = if (cloudCover == model.cloudCover) model.cloudCoverMid else null,
         cloudCoverHigh = if (cloudCover == model.cloudCover) model.cloudCoverHigh else null,
-        windSpeed = windVector?.first ?: model.windSpeed,
+        windSpeed = windSpeed,
+        windGusts = gusts,
         windDirection = windVector?.second?.roundToInt() ?: model.windDirection,
         dewPoint = dewPoint ?: model.dewPoint,
         pressure = pressure ?: model.pressure,
@@ -186,6 +194,7 @@ internal fun JSONObject.putCurrentConditions(current: CurrentWeather): JSONObjec
         "pressure_msl" to current.pressure,
         "visibility" to current.visibilityMeters,
         "wind_speed_10m" to current.windSpeed,
+        "wind_gusts_10m" to current.windGusts,
         "wind_direction_10m" to current.windDirection,
     )
     values.forEach { (name, value) -> if (value != null) currentJson.put(name, value) }

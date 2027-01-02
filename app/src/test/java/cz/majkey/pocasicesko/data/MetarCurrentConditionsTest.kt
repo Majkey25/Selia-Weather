@@ -14,6 +14,17 @@ import org.junit.Test
 
 class MetarCurrentConditionsTest {
     @Test
+    fun metarGustUsesKnotsAndInvalidPeaksDoNotDiscardTheReport() {
+        val report = JSONObject().put("icaoId", "KHTS").put("obsTime", 1792056600)
+            .put("lat", 38.37).put("lon", -82.56).put("qcField", 16).put("wspd", 8)
+        fun gust(knots: Int) = parseMetarCurrentConditions(JSONArray().put(report.put("wgst", knots)).toString())
+            .single().windGusts
+        assertEquals(17 * 1.852, requireNotNull(gust(17)), 1e-6)
+        assertNull(gust(4))
+        assertNull(gust(999))
+    }
+
+    @Test
     fun obscuredSkyDoesNotInventACloudAmountOrFog() {
         for (cover in listOf("OVX", "VV")) {
             val report = JSONObject().put("icaoId", "WIOO").put("obsTime", 1792056600)

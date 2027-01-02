@@ -383,7 +383,7 @@ internal fun WeatherDetailSheet(
                             }
                             OptionalDetailRow(
                                 stringResource(R.string.wind_gusts),
-                                snapshot.current.windGusts?.let(units::windSpeed),
+                                snapshot.current.displayWindGusts?.let(units::windSpeed),
                             )
                             OptionalDetailRow(
                                 stringResource(R.string.daily_wind_speed),
@@ -1210,8 +1210,11 @@ internal data class SnowOutlook(val currentCm: Double?, val peaks: List<Pair<Loc
 
 internal fun WeatherSnapshot.snowOutlook(now: LocalDateTime?): SnowOutlook? {
     val reference = LocalDateTime.parse(current.time)
-    val cutoff = maxOf(now ?: reference, reference)
-    val currentCm = current.snowDepthCm?.takeIf { isCurrentForecastHour(current.time, now ?: reference) }
+    val localNow = now ?: reference
+    val cutoff = maxOf(localNow, reference)
+    val hourStart = localNow.truncatedTo(ChronoUnit.HOURS)
+    val currentCm = current.snowDepthCm?.takeIf { reference.truncatedTo(ChronoUnit.HOURS) == hourStart }
+        ?: hourly.singleOrNull { it.localTime == hourStart }?.snowDepthCm
     val peaks = hourly.mapNotNull { hour ->
         val time = hour.localTime ?: return@mapNotNull null
         val cm = hour.snowDepthCm ?: return@mapNotNull null

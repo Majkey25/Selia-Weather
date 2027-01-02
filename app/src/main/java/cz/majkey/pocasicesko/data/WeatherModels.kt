@@ -48,7 +48,10 @@ data class CurrentWeather(
     val showers: Double? = null,
     val skyObservationTime: java.time.Instant? = null,
     val snowDepthCm: Double? = null,
-)
+) {
+    // Station corrections can raise sustained wind above the model gust, also in older caches.
+    val displayWindGusts: Double? get() = windGusts?.takeIf { it >= windSpeed }
+}
 
 /** Descriptive spread of contributing hourly totals, not a precipitation probability. */
 data class PrecipitationModelSpread(

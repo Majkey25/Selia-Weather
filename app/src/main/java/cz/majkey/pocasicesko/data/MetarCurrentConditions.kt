@@ -54,6 +54,8 @@ private fun parseMetarObservation(value: JSONObject): CurrentStationObservation?
             humidity = humidity,
             precipitation = null,
             windSpeed = windSpeed,
+            windGusts = value.numberOrNull("wgst")?.times(KNOTS_TO_KILOMETRES_PER_HOUR)
+                ?.takeIf { it in (windSpeed ?: 0.0)..500.0 },
             windDirection = windDirection,
             sunshineSeconds = null,
             dewPoint = dewPoint,

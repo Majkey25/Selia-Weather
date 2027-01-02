@@ -465,7 +465,7 @@ internal fun WeatherHero(snapshot: WeatherSnapshot, units: WeatherUnitFormatter,
                 color = muted, fontSize = 14.sp, textAlign = TextAlign.Center)
         }
         val wind = units.windSpeed(snapshot.current.windSpeed)
-        val gusts = snapshot.current.windGusts?.let(units::windSpeed)
+        val gusts = snapshot.current.displayWindGusts?.let(units::windSpeed)
         Text(
             text = if (gusts != null) stringResource(R.string.daily_wind_and_gusts, wind, gusts)
                 else "${stringResource(R.string.wind)} $wind",
@@ -778,7 +778,7 @@ internal fun CurrentMetrics(snapshot: WeatherSnapshot, units: WeatherUnitFormatt
             stringResource(windDirectionResource(snapshot.current.windDirection))
                 .replaceFirstChar { it.uppercase(LocalConfiguration.current.locales[0]) },
             windArrowRotation(snapshot.current.windDirection),
-            snapshot.current.windGusts?.let { stringResource(R.string.daily_gust_peak, units.windSpeed(it)) },
+            snapshot.current.displayWindGusts?.let(units::windSpeed),
         ),
         CurrentMetric(Icons.Rounded.Opacity, stringResource(R.string.humidity), "${snapshot.current.humidity} %",
             stringResource(R.string.relative)),
@@ -806,7 +806,12 @@ internal fun CurrentMetrics(snapshot: WeatherSnapshot, units: WeatherUnitFormatt
                                     Text(metric.label, color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 12.sp)
                                 }
                                 Text(metric.value, fontSize = 20.sp, fontWeight = FontWeight.Medium)
-                                metric.gusts?.let { Text(it, fontSize = 13.sp, fontWeight = FontWeight.Medium) }
+                                metric.gusts?.let { gusts ->
+                                    FlowRow(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                                        Text(stringResource(R.string.wind_gusts), fontSize = 12.sp, lineHeight = 17.sp)
+                                        Text(gusts, fontSize = 12.sp, lineHeight = 17.sp, fontWeight = FontWeight.Medium)
+                                    }
+                                }
                                 Row(verticalAlignment = Alignment.CenterVertically) {
                                     if (metric.arrowRotation != null) Icon(Icons.Rounded.Navigation, contentDescription = null,
                                         modifier = Modifier.padding(end = 4.dp).size(12.dp).rotate(metric.arrowRotation),

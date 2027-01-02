@@ -418,12 +418,30 @@ class CurrentConditionsTest {
             assertEquals(temperature, fused.temperature, 0.0)
             assertEquals(90, fused.humidity)
             assertEquals(36.0, fused.windSpeed, 1e-9)
+            assertEquals(null, fused.displayWindGusts)
             assertEquals(model.feelsLike, fused.feelsLike, 0.0)
             val parsed = WeatherParser.parseForecast(
                 applyCurrentConditionsToForecastJson(FORECAST_WITH_CLOUD_LAYERS, fused), 0L,
             )
             assertEquals(model.feelsLike, parsed.current.feelsLike, 0.0)
+            assertEquals(null, parsed.current.displayWindGusts)
         }
+    }
+
+    @Test
+    fun closestFreshLocalGustSurvivesCacheAndDoesNotAverageAwayThePeak() {
+        val now = Instant.parse("2026-08-29T09:10:00Z")
+        val model = current(0, 0.0, 0).copy(windGusts = 45.0)
+        val location = CzechLocation("Point", REGION_PRAGUE, 50.0, 14.0)
+        val near = observation(50.001, 14.0, now).copy(windSpeed = 30.0, windDirection = 180.0, windGusts = 70.0)
+        val other = near.copy(latitude = 50.02, windGusts = 55.0)
+        val fused = fuseCurrentConditions(model, location, listOf(other, near), now)
+        assertEquals(70.0, fused.displayWindGusts)
+        val json = applyCurrentConditionsToForecastJson(FORECAST_WITH_CLOUD_LAYERS, fused)
+        assertEquals(70.0, WeatherParser.parseForecast(json, 0).current.displayWindGusts)
+        val ignored = listOf(near.copy(latitude = 50.2), near.copy(time = now.minusSeconds(1900)),
+            near.copy(elevationMeters = 1000.0))
+        assertEquals(45.0, fuseCurrentConditions(model, location, ignored, now, 200.0).displayWindGusts)
     }
 
     @Test

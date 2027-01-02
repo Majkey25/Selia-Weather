@@ -80,7 +80,7 @@ function drawSnow(data, now, expired) {
     row.append(el("span",label),el("strong",depthLabel(cm)));
     depths.append(row);
   }
-  if (!expired) add("Stav v " + clock(data.current.time),outlook.depth);
+  if (outlook.depth !== null) add("Stav v " + clock(outlook.asOf),outlook.depth);
   for (const {time,cm} of outlook.days) add(fmt.day(time*1000)+" · "+clock(time),cm);
 }
 
@@ -230,7 +230,7 @@ function render(forceStatus=false) {
   $("temp").textContent = expired?"—":metric(c.temperature_2m,"°");
   $("feels").textContent = expired?"—":metric(c.apparent_temperature," °C");
   $("wind").textContent = expired?"—":speed(c.wind_speed_10m);
-  $("gust").textContent = !expired && c.wind_gusts_10m>=0 && c.wind_gusts_10m<=500 ? speed(c.wind_gusts_10m) : "—";
+  $("gust").textContent = !expired && c.wind_gusts_10m>=(c.wind_speed_10m ?? 0) && c.wind_gusts_10m<=500 ? speed(c.wind_gusts_10m) : "—";
   $("humidity").textContent = expired?"—":metric(c.relative_humidity_2m," %");
   document.querySelector(".hero").classList.toggle("night",!expired && c.is_day===0);
   document.querySelector(".hero-sky").replaceChildren(skyIcon(expired?null:c.weather_code,c.is_day===0));

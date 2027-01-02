@@ -277,6 +277,7 @@ class HourlyDetailsTest {
                 rain = 0.2,
                 showers = 0.1,
                 snowfall = 0.3,
+                snowDepthCm = 8.0,
                 snowDepthWaterEquivalent = 0.0,
                 surfacePressure = 990.0,
                 cloudCover = 60,

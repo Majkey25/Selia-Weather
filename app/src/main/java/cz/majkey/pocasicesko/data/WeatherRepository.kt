@@ -525,7 +525,7 @@ class WeatherRepository(context: Context) {
             putFloat(KEY_WIDGET_DEW_POINT, snapshot.current.dewPoint?.toFloat() ?: Float.NaN)
             putFloat(KEY_WIDGET_PRESSURE, snapshot.current.pressure.toFloat())
             putFloat(KEY_WIDGET_VISIBILITY, snapshot.current.visibilityMeters?.toFloat() ?: Float.NaN)
-            putFloat(KEY_WIDGET_WIND_GUSTS, snapshot.current.windGusts?.toFloat() ?: Float.NaN)
+            putFloat(KEY_WIDGET_WIND_GUSTS, snapshot.current.displayWindGusts?.toFloat() ?: Float.NaN)
             putString(KEY_WIDGET_MOON_PHASE, moon?.phase?.name.orEmpty())
             putFloat(KEY_WIDGET_MOON_ILLUMINATION, moon?.illuminatedFraction?.toFloat() ?: Float.NaN)
             putLong(KEY_WIDGET_UPDATED_AT, snapshot.updatedAtEpochMillis)
